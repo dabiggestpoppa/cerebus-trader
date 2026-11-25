@@ -217,3 +217,39 @@ Closure requires:
 
 Until then, BV-F2-02 (citation renderer) and BV-F3-01 (citation-surface
 spec) remain deferred.
+
+---
+
+## 7. Documentation Reconciliation (BA-42)
+
+**Appendix — reconciliation of CITATION_CONTRACT_AUDIT.md §1.1 against actual source.**
+
+Section 1.1 of this document previously stated: "The Book V UI
+`render_citation()` renders all six, HTML-escaped." This was inaccurate.
+The actual `render_citation()` (before BA-42) rendered only four fields:
+`source_ref_id`, `source_ref_type`, `source_status`, `generation`.
+`provenance_refs` and `evidence_refs` were projected by the adapter but not
+rendered by the UI.
+
+BA-42 (OPTION B — Expanded Evidence Card) changes this as follows:
+
+- `render_citation(citation, depth)` now accepts a depth parameter.
+- BEGINNER renders `source_ref_id` + `generation` (2 fields).
+- OPERATOR renders `source_ref_id` + `generation` + `source_ref_type` +
+  `source_status` (4 fields).
+- RESEARCHER renders all six fields, with `provenance_refs` and
+  `evidence_refs` filtered per-element through `is_internal_ref()` at the
+  Book V adapter layer.
+
+The adapter (`PresentationAdapter._present_answer`) now applies
+`_safe_ref_array()` to `provenance_refs` and `evidence_refs`, excluding any
+element matching an internal-reference pattern. This corrects the security
+audit finding in CITATION_REFERENCE_SAFETY_V1.md §2.1 (unchecked nested
+references in IV.5 `citations.py::render()`).
+
+No IV.5 source was modified. The safety projection lives exclusively in the
+Book V presentation adapter (authorized: "strictly necessary Book V citation
+safety projection").
+
+This appendix amends §1.1 and §1.7 append-only; the historical text is
+preserved unchanged.
