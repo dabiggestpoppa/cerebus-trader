@@ -68,28 +68,64 @@ def render_depth_badge(depth: str) -> str:
     )
 
 
-def render_citation(citation: BookVCitation) -> str:
-    """Render a single citation with safe provenance fields.
+def render_citation(citation: BookVCitation, depth: str = "BEGINNER") -> str:
+    """Render a single citation with depth-aware safe provenance fields.
 
     Implements BV-F1-04: preserve model generation in citations. The
     ``source_ref_id`` is an authorized package reference, never an
     internal row or object id. All fields are escaped before rendering.
+
+    Depth behavior (OPTION B):
+      BEGINNER: source_ref_id + generation
+      OPERATOR: + source_ref_type + source_status
+      RESEARCHER: + provenance_refs + evidence_refs
     """
-    return (
-        f'<div class="citation" {_attr("data-ref-id", citation.source_ref_id)}>'
+    if depth not in VALID_DEPTHS:
+        raise ValueError(f"Invalid answer depth: {depth!r}")
+    parts = [
         f'<span class="citation-ref-id">{_escape(citation.source_ref_id)}</span>'
-        f'<span class="citation-type">{_escape(citation.source_ref_type)}</span>'
-        f'<span class="citation-status">{_escape(citation.source_status)}</span>'
-        f'<span class="citation-generation">{_escape(citation.generation)}</span>'
-        f"</div>"
+    ]
+    if depth in ("OPERATOR", "RESEARCHER"):
+        parts.append(
+            f'<span class="citation-type">{_escape(citation.source_ref_type)}</span>'
+        )
+        parts.append(
+            f'<span class="citation-status">{_escape(citation.source_status)}</span>'
+        )
+    parts.append(f'<span class="citation-generation">{_escape(citation.generation)}</span>')
+    if depth == "RESEARCHER":
+        if citation.provenance_refs:
+            prov = "".join(
+                f'<span class="provenance-ref">{_escape(r)}</span>'
+                for r in citation.provenance_refs
+            )
+            parts.append(f'<span class="citation-provenance-refs">{prov}</span>')
+        if citation.evidence_refs:
+            ev = "".join(
+                f'<span class="evidence-ref">{_escape(r)}</span>'
+                for r in citation.evidence_refs
+            )
+            parts.append(f'<span class="citation-evidence-refs">{ev}</span>')
+    return (
+        f'<div class="citation citation-depth-{depth.lower()}" '
+        f'{_attr("data-ref-id", citation.source_ref_id)}>'
+        f'{"".join(parts)}</div>'
     )
 
 
-def render_citations(citations: tuple[BookVCitation, ...]) -> str:
-    """Render all citations as a bounded, attributed list."""
+def render_citations(
+    citations: tuple[BookVCitation, ...], depth: str = "BEGINNER"
+) -> str:
+    """Render all citations as a bounded, attributed list.
+
+    Depth is passed through to each citation renderer so the correct
+    field set is shown per citation depth.
+    """
+    if depth not in VALID_DEPTHS:
+        raise ValueError(f"Invalid answer depth: {depth!r}")
     if not citations:
         return '<div class="citations" aria-label="No citations"></div>'
-    items = "".join(render_citation(c) for c in citations)
+    items = "".join(render_citation(c, depth=depth) for c in citations)
     return f'<div class="citations">{items}</div>'
 
 
@@ -242,7 +278,7 @@ def render_validated_answer(response: BookVInterfaceResponse) -> str:
     """
     sections_html = render_answer_sections(response.sections)
     claims_html = "".join(render_claim(c) for c in response.claims)
-    citations_html = render_citations(response.citations)
+    citations_html = render_citations(response.citations, depth=response.depth)
     numbers_html = render_numbers(response.numbers)
     limitations_html = render_limitations(response.limitations)
     depth_html = render_depth_badge(response.depth)

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.forge.ask_cerebus.answer.citations import is_internal_ref
 from app.forge.ask_cerebus.answer.enums import AnswerOutcome
 from app.forge.ask_cerebus.answer.schema import GovernedAnswerRefusal, ValidatedAnswer
 
@@ -108,8 +109,8 @@ class PresentationAdapter:
                 source_ref_id=citation.source_ref_id,
                 source_ref_type=citation.source_ref_type,
                 source_status=citation.source_status,
-                provenance_refs=citation.provenance_refs,
-                evidence_refs=citation.evidence_refs,
+                provenance_refs=self._safe_ref_array(citation.provenance_refs),
+                evidence_refs=self._safe_ref_array(citation.evidence_refs),
                 generation=citation.generation,
             )
             for citation in answer.citations
@@ -153,6 +154,17 @@ class PresentationAdapter:
             limitations=refusal.limitations,
             record=record,
         )
+
+    @staticmethod
+    def _safe_ref_array(refs: tuple[str, ...]) -> tuple[str, ...]:
+        """Filter each reference element through IV.5 ``is_internal_ref``.
+
+        Any element matching an internal-reference pattern (PKG.*, MFD.*,
+        CTX.*, ROW.*, ITEM.*, UUID prefixes, object_id, item_id, row_id,
+        table:, sql:, traceback, ../, backslash) is excluded from the
+        projected surface. Empty arrays remain valid.
+        """
+        return tuple(ref for ref in refs if ref and not is_internal_ref(ref))
 
     @staticmethod
     def _safe_record(record: Any) -> dict[str, Any]:

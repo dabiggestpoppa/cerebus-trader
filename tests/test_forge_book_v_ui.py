@@ -615,7 +615,7 @@ def test_bv_ui_component_citation_safe_fields() -> None:
         evidence_refs=("EV.001",),
         generation="XAU.GAME",
     )
-    html = render_citation(citation)
+    html = render_citation(citation, depth="OPERATOR")
     assert "CL.XAU.GAME.001" in html
     assert "CLAIM" in html
     assert "VALIDATED" in html
