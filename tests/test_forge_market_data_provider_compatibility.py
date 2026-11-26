@@ -893,12 +893,29 @@ def test_book_i_and_ii_untouched():
 
 def test_only_authorized_frozen_files_changed():
     # A shallow checkout cannot diff the pre-amendment commit; integrity is
-    # proven instead by pinning all 11 market_data files and requiring a clean
-    # worktree. The two authorized files carry the new hashes, the other nine
-    # still match the recorded III.1 baseline.
-    # BA-35 Rung 2's retrieval/service.py routing repair and its versions.py
-    # pin update are committed together, so the worktree is clean under app/forge.
-    assert _git_diff_head("app/forge") == ""
+    # proven instead by pinning all 11 market_data files and requiring that
+    # every app/forge file other than the BA-43 authorized Book V citation
+    # safety / IV.6 metric-correction files is unchanged.
+    #
+    # BA-43 authorized changes (bounded, additive):
+    #   app/forge/book_v/presentation/adapter.py       -- citation-reference policy
+    #   app/forge/book_v/ui/components.py              -- citation rendering safety
+    #   app/forge/ask_cerebus/evaluation/citation_surface.py -- additive V2 metrics
+    # Book V safety projection, policy, and V2 metrics; no frozen V1 modification.
+    BA43_AUTHORIZED = {
+        "app/forge/book_v/presentation/adapter.py",
+        "app/forge/book_v/ui/components.py",
+        "app/forge/ask_cerebus/evaluation/citation_surface.py",
+    }
+    changed = set(_git_diff_head("app/forge").splitlines()) if _git_diff_head("app/forge") else set()
+    unexpected = changed - BA43_AUTHORIZED
+    assert not unexpected, (
+        "unauthorized app/forge changes under BA-43: " + ", ".join(sorted(unexpected))
+    )
+    # The three BA-43 files are the only ones expected to have changed.
+    assert changed == BA43_AUTHORIZED, (
+        "expected exactly the BA-43 authorized files, got: " + ", ".join(sorted(changed))
+    )
     baseline = json.loads(
         (
             REPO
