@@ -21,6 +21,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.forge.book_v.presentation.citation_policy import (
+    ReferenceSafety,
+    classify_reference,
+)
 from app.forge.book_v.presentation.model import (
     BookVCitation,
     BookVClaim,
@@ -94,16 +98,24 @@ def render_citation(citation: BookVCitation, depth: str = "BEGINNER") -> str:
         )
     parts.append(f'<span class="citation-generation">{_escape(citation.generation)}</span>')
     if depth == "RESEARCHER":
-        if citation.provenance_refs:
+        provenance_refs = tuple(
+            r for r in citation.provenance_refs
+            if classify_reference(r) is ReferenceSafety.SAFE_AUTHORIZED
+        )
+        if provenance_refs:
             prov = "".join(
                 f'<span class="provenance-ref">{_escape(r)}</span>'
-                for r in citation.provenance_refs
+                for r in provenance_refs
             )
             parts.append(f'<span class="citation-provenance-refs">{prov}</span>')
-        if citation.evidence_refs:
+        evidence_refs = tuple(
+            r for r in citation.evidence_refs
+            if classify_reference(r) is ReferenceSafety.SAFE_AUTHORIZED
+        )
+        if evidence_refs:
             ev = "".join(
                 f'<span class="evidence-ref">{_escape(r)}</span>'
-                for r in citation.evidence_refs
+                for r in evidence_refs
             )
             parts.append(f'<span class="citation-evidence-refs">{ev}</span>')
     return (

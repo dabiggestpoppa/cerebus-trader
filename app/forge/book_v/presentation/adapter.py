@@ -12,10 +12,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.forge.ask_cerebus.answer.citations import is_internal_ref
 from app.forge.ask_cerebus.answer.enums import AnswerOutcome
 from app.forge.ask_cerebus.answer.schema import GovernedAnswerRefusal, ValidatedAnswer
 
+from .citation_policy import ReferenceSafety, classify_reference
 from .model import (
     BookVCitation,
     BookVClaim,
@@ -41,6 +41,13 @@ class PresentationAdapter:
     All fields are copied verbatim from the IV.5 DTO. No field is inferred,
     recomputed, or supplemented. Internal provider/retrieval material is
     excluded from the projected ``record``.
+
+    Nested references (``provenance_refs`` / ``evidence_refs``) are
+    projected through the Book V citation-reference authorization policy
+    (:func:`classify_reference`). Only elements classified
+    :data:`ReferenceSafety.SAFE_AUTHORIZED` are projected; internal,
+    unknown-authorization, and malformed elements are omitted, recording
+    incomplete provenance without exposing it.
     """
 
     #: Record keys safe to project to the interface consumer. Identity and
@@ -109,8 +116,8 @@ class PresentationAdapter:
                 source_ref_id=citation.source_ref_id,
                 source_ref_type=citation.source_ref_type,
                 source_status=citation.source_status,
-                provenance_refs=self._safe_ref_array(citation.provenance_refs),
-                evidence_refs=self._safe_ref_array(citation.evidence_refs),
+                provenance_refs=self._authorized_ref_array(citation.provenance_refs),
+                evidence_refs=self._authorized_ref_array(citation.evidence_refs),
                 generation=citation.generation,
             )
             for citation in answer.citations
@@ -163,8 +170,29 @@ class PresentationAdapter:
         CTX.*, ROW.*, ITEM.*, UUID prefixes, object_id, item_id, row_id,
         table:, sql:, traceback, ../, backslash) is excluded from the
         projected surface. Empty arrays remain valid.
+
+        Retained for compatibility; new code should use
+        :meth:`_authorized_ref_array`, which additionally rejects unknown
+        authorization and malformed elements.
         """
-        return tuple(ref for ref in refs if ref and not is_internal_ref(ref))
+        return tuple(ref for ref in refs if ref and not classify_reference(ref)
+                     is ReferenceSafety.SAFE_AUTHORIZED)
+
+    @staticmethod
+    def _authorized_ref_array(refs: tuple[str, ...]) -> tuple[str, ...]:
+        """Project only references established safe AND authorized.
+
+        Each element is classified by the Book V citation-reference policy
+        (BOOK_V_CITATION_REFERENCE_POLICY_V1). Only SAFE_AUTHORIZED
+        elements are projected; INTERNAL_OR_PROTECTED, UNKNOWN_AUTHORIZATION
+        and MALFORMED elements are omitted. Original ordering is preserved
+        and no replacement references are invented. Omitted nested
+        references are the rendered record of incomplete provenance.
+        """
+        return tuple(
+            ref for ref in refs
+            if classify_reference(ref) is ReferenceSafety.SAFE_AUTHORIZED
+        )
 
     @staticmethod
     def _safe_record(record: Any) -> dict[str, Any]:
