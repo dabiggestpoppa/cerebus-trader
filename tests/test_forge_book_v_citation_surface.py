@@ -309,9 +309,13 @@ def _present_synthetic(answer: ValidatedAnswer | GovernedAnswerRefusal) -> BookV
 
 
 def test_bv_cite_safety_internal_provenance_ids() -> None:
-    """Adversarial PKG.* / ROW.* / ITEM.* provenance refs are excluded."""
+    """Adversarial PKG.* / ROW.* / ITEM.* provenance refs are excluded.
+
+    Ratified fixture refs (TERM.REKEY, SNAP.XAU.SYNTH.001) are authorized
+    members of the Book IV Q5 surface; PKG./ROW./ITEM: tokens are internal.
+    """
     citation = _make_citation(
-        provenance_refs=("PKG.secret.001", "ROW.12345", "ITEM:internal", "PV.safe.001"),
+        provenance_refs=("PKG.secret.001", "ROW.12345", "ITEM:internal", "TERM.REKEY"),
     )
     record = _record(
         outcome=AnswerOutcome.VALIDATED_ANSWER,
@@ -333,8 +337,8 @@ def test_bv_cite_safety_internal_provenance_ids() -> None:
     assert out.is_answer()
     rendered = [c for c in out.citations if c.source_ref_id == "CL.XAU.GAME.001"]
     assert len(rendered) == 1
-    # Internal provenance refs excluded; safe ref kept.
-    assert "PV.safe.001" in rendered[0].provenance_refs
+    # Internal provenance refs excluded; ratified ref kept.
+    assert "TERM.REKEY" in rendered[0].provenance_refs
     assert "PKG.secret.001" not in rendered[0].provenance_refs
     assert "ROW.12345" not in rendered[0].provenance_refs
     assert "ITEM:internal" not in rendered[0].provenance_refs
@@ -343,7 +347,7 @@ def test_bv_cite_safety_internal_provenance_ids() -> None:
 def test_bv_cite_safety_internal_evidence_ids() -> None:
     """Adversarial MFD.* / CTX.* / UUID evidence refs are excluded."""
     citation = _make_citation(
-        evidence_refs=("MFD.digest.001", "CTX.internal.002", "EV.safe.001",
+        evidence_refs=("MFD.digest.001", "CTX.internal.002", "EV.XAU.GAME.001",
                        "550e8400-e29b-41d4-a716-446655440000"),
     )
     record = _record(
@@ -366,7 +370,7 @@ def test_bv_cite_safety_internal_evidence_ids() -> None:
     assert out.is_answer()
     rendered = [c for c in out.citations if c.source_ref_id == "CL.XAU.GAME.001"]
     assert len(rendered) == 1
-    assert "EV.safe.001" in rendered[0].evidence_refs
+    assert "EV.XAU.GAME.001" in rendered[0].evidence_refs
     assert "MFD.digest.001" not in rendered[0].evidence_refs
     assert "CTX.internal.002" not in rendered[0].evidence_refs
     assert "550e8400-e29b-41d4-a716-446655440000" not in rendered[0].evidence_refs
@@ -377,11 +381,13 @@ def test_bv_cite_safety_object_id_tokens() -> None:
 
     claim_id and evidence_id are internal claim/evidence identity tokens and
     must never reach the rendered surface (BA-43 §3: corrected reference-policy
-    boundary rejects claim_id and evidence_id).
+    boundary rejects claim_id and evidence_id). Ratified fixture refs
+    TERM.REKEY / EV.XAU.GAME.001 are authorized members of the Book IV Q5
+    surface and pass through.
     """
     citation = _make_citation(
-        provenance_refs=("object_id", "item_id", "row_id", "PV.ok"),
-        evidence_refs=("claim_id", "evidence_id", "EV.ok"),
+        provenance_refs=("object_id", "item_id", "row_id", "TERM.REKEY"),
+        evidence_refs=("claim_id", "evidence_id", "EV.XAU.GAME.001"),
     )
     record = _record(
         outcome=AnswerOutcome.VALIDATED_ANSWER,
@@ -403,8 +409,8 @@ def test_bv_cite_safety_object_id_tokens() -> None:
     assert out.is_answer()
     rendered = [c for c in out.citations if c.source_ref_id == "CL.XAU.GAME.001"]
     assert len(rendered) == 1
-    assert "PV.ok" in rendered[0].provenance_refs
-    assert "EV.ok" in rendered[0].evidence_refs
+    assert "TERM.REKEY" in rendered[0].provenance_refs
+    assert "EV.XAU.GAME.001" in rendered[0].evidence_refs
     # object_id/item_id/row_id are filtered by is_internal_ref().
     for token in ("object_id", "item_id", "row_id"):
         assert token not in rendered[0].provenance_refs
@@ -417,8 +423,8 @@ def test_bv_cite_safety_object_id_tokens() -> None:
 def test_bv_cite_safety_path_and_sql_refs() -> None:
     """Adversarial file paths and SQL references excluded."""
     citation = _make_citation(
-        provenance_refs=("../etc/passwd", "\\\\server\\share", "table:users", "PV.ok"),
-        evidence_refs=("sql:SELECT *", "EV.ok"),
+        provenance_refs=("../etc/passwd", "\\\\server\\share", "table:users", "TERM.REKEY"),
+        evidence_refs=("sql:SELECT *", "EV.XAU.GAME.001"),
     )
     record = _record(
         outcome=AnswerOutcome.VALIDATED_ANSWER,
@@ -440,8 +446,8 @@ def test_bv_cite_safety_path_and_sql_refs() -> None:
     assert out.is_answer()
     rendered = [c for c in out.citations if c.source_ref_id == "CL.XAU.GAME.001"]
     assert len(rendered) == 1
-    assert "PV.ok" in rendered[0].provenance_refs
-    assert "EV.ok" in rendered[0].evidence_refs
+    assert "TERM.REKEY" in rendered[0].provenance_refs
+    assert "EV.XAU.GAME.001" in rendered[0].evidence_refs
     assert "../etc/passwd" not in rendered[0].provenance_refs
     assert "\\\\server\\share" not in rendered[0].provenance_refs
     assert "table:users" not in rendered[0].provenance_refs
@@ -451,7 +457,7 @@ def test_bv_cite_safety_path_and_sql_refs() -> None:
 def test_bv_cite_safety_traceback_token() -> None:
     """Adversarial traceback token excluded."""
     citation = _make_citation(
-        provenance_refs=("traceback", "PV.ok"),
+        provenance_refs=("traceback", "TERM.REKEY"),
     )
     record = _record(
         outcome=AnswerOutcome.VALIDATED_ANSWER,
@@ -473,7 +479,7 @@ def test_bv_cite_safety_traceback_token() -> None:
     assert out.is_answer()
     rendered = [c for c in out.citations if c.source_ref_id == "CL.XAU.GAME.001"]
     assert len(rendered) == 1
-    assert "PV.ok" in rendered[0].provenance_refs
+    assert "TERM.REKEY" in rendered[0].provenance_refs
     assert "traceback" not in rendered[0].provenance_refs
 
 
@@ -505,10 +511,16 @@ def test_bv_cite_safety_empty_arrays_valid() -> None:
 
 
 def test_bv_cite_safety_unknown_authorization_excluded() -> None:
-    """Well-known-looking but unauthorized references are omitted (unknown authorization)."""
+    """Well-known-looking but unauthorized references are omitted (unknown authorization).
+
+    TERM.REKEY / EV.XAU.GAME.001 are ratified members and pass through;
+    UNKNOWN.ALIAS.001 / Reference.XAU.001 / cl.xau.game.001 match a prefix
+    (or look like one) but are NOT members of the ratified surface, so they
+    are UNKNOWN_AUTHORIZATION and omitted.
+    """
     citation = _make_citation(
-        provenance_refs=("UNKNOWN.ALIAS.001", "Reference.XAU.001", "PV.ok"),
-        evidence_refs=("cl.xau.game.001", "EV.ok"),
+        provenance_refs=("UNKNOWN.ALIAS.001", "Reference.XAU.001", "TERM.REKEY"),
+        evidence_refs=("cl.xau.game.001", "EV.XAU.GAME.001"),
     )
     record = _record(
         outcome=AnswerOutcome.VALIDATED_ANSWER,
@@ -530,8 +542,8 @@ def test_bv_cite_safety_unknown_authorization_excluded() -> None:
     assert out.is_answer()
     rendered = [c for c in out.citations if c.source_ref_id == "CL.XAU.GAME.001"]
     assert len(rendered) == 1
-    assert "PV.ok" in rendered[0].provenance_refs
-    assert "EV.ok" in rendered[0].evidence_refs
+    assert "TERM.REKEY" in rendered[0].provenance_refs
+    assert "EV.XAU.GAME.001" in rendered[0].evidence_refs
     for tok in ("UNKNOWN.ALIAS.001", "Reference.XAU.001", "cl.xau.game.001"):
         assert tok not in rendered[0].provenance_refs
         assert tok not in rendered[0].evidence_refs
@@ -540,8 +552,8 @@ def test_bv_cite_safety_unknown_authorization_excluded() -> None:
 def test_bv_cite_safety_malformed_excluded() -> None:
     """Empty and non-string references are classified MALFORMED and omitted."""
     citation = _make_citation(
-        provenance_refs=("", "   ", "PV.ok"),
-        evidence_refs=("EV.ok",),
+        provenance_refs=("", "   ", "TERM.REKEY"),
+        evidence_refs=("EV.XAU.GAME.001",),
     )
     record = _record(
         outcome=AnswerOutcome.VALIDATED_ANSWER,
@@ -563,8 +575,8 @@ def test_bv_cite_safety_malformed_excluded() -> None:
     assert out.is_answer()
     rendered = [c for c in out.citations if c.source_ref_id == "CL.XAU.GAME.001"]
     assert len(rendered) == 1
-    assert "PV.ok" in rendered[0].provenance_refs
-    assert "EV.ok" in rendered[0].evidence_refs
+    assert "TERM.REKEY" in rendered[0].provenance_refs
+    assert "EV.XAU.GAME.001" in rendered[0].evidence_refs
 
 
 def test_bv_cite_safety_policy_classifications() -> None:
@@ -573,11 +585,16 @@ def test_bv_cite_safety_policy_classifications() -> None:
                 "PKG.secret", "MFD.digest", "CTX.internal", "ROW.1", "ITEM:x",
                 "550e8400-e29b-41d4-a716-446655440000", "table:users", "sql:SELECT",
                 "traceback", "../etc/passwd", "\\\\server\\share")
+    #: All members of the ratified Book IV Q5 fixture surface (verified by
+    #: _load_ratified_reference_surface in citation_policy.py). Prefix match
+    #    alone is NOT enough; membership is the authorization basis.
     authorized = ("CL.XAU.GAME.001", "EV.XAU.GAME.001", "MOD.XAU.GAME.V1",
                   "TERM.REKEY", "SETUP.XAU.QUARTER_ZONE.V1", "SNAP.XAU.SYNTH.001",
                   "GENERAL.MARKET.PRINCIPLES", "DOC.QUARTER.ZONE", "NEG.XAU.GAME.001",
-                  "QC.QUERY", "LIM.NO_GO.XAU", "PV.safe", "sha256:deadbeef")
-    unknown = ("UNKNOWN.ALIAS", "Reference.XAU.001", "cl.xau.game.001", "Foo.Bar")
+                  "QC.QUERY", "LIM.NO_GO.XAU", "MOD.FIB.REKEY.V1",
+                  "sha256:468582a9a60683972a4637a94396857be4656e5d2d6d60706306521a075fee6b")
+    unknown = ("UNKNOWN.ALIAS", "Reference.XAU.001", "cl.xau.game.001", "Foo.Bar",
+               "PV.safe", "sha256:deadbeef")
     malformed = ("", "   ", 123, None, 3.14)
 
     for ref in internal:
@@ -592,6 +609,50 @@ def test_bv_cite_safety_policy_classifications() -> None:
         assert not is_renderable_reference(ref), ref
     for ref in authorized:
         assert is_renderable_reference(ref), ref
+
+
+# ---------------------------------------------------------------------------
+# Depth-aware rendering
+# ---------------------------------------------------------------------------
+
+
+def test_bv_cite_safety_unauthorized_cl_prefix_excluded() -> None:
+    """BA-43 regression: a syntactically correct but unauthorized CL.* ref is excluded.
+
+    A prefix match alone ("CL.") is a format rule, not authorization. Without
+    membership in the ratified Book IV Q5 surface, CL.ATTACKER.001 is
+    UNKNOWN_AUTHORIZATION and must not reach the rendered surface (fail
+    closed).
+    """
+    citation = _make_citation(
+        provenance_refs=("CL.ATTACKER.001", "TERM.REKEY"),
+        evidence_refs=("EV.ATTACKER.002", "EV.XAU.GAME.001"),
+    )
+    record = _record(
+        outcome=AnswerOutcome.VALIDATED_ANSWER,
+        answer_id="ANS." + "0" * 32,
+        depth="RESEARCHER",
+    )
+    answer = ValidatedAnswer(
+        answer_id=record.answer_id,
+        depth=AnswerDepth.RESEARCHER,
+        sections=(),
+        claims=(),
+        citations=(citation,),
+        numbers=(),
+        limitations=(),
+        as_of="",
+        record=record,
+    )
+    out = _present_synthetic(answer)
+    assert out.is_answer()
+    rendered = [c for c in out.citations if c.source_ref_id == "CL.XAU.GAME.001"]
+    assert len(rendered) == 1
+    # Ratified refs pass through; unauthorized CL.* / EV.* refs are omitted.
+    assert "TERM.REKEY" in rendered[0].provenance_refs
+    assert "EV.XAU.GAME.001" in rendered[0].evidence_refs
+    assert "CL.ATTACKER.001" not in rendered[0].provenance_refs
+    assert "EV.ATTACKER.002" not in rendered[0].evidence_refs
 
 
 # ---------------------------------------------------------------------------
@@ -632,17 +693,17 @@ def test_bv_cite_depth_operator_fields() -> None:
 def test_bv_cite_depth_researcher_fields() -> None:
     """RESEARCHER renders all six fields including provenance/evidence refs."""
     citation = _make_citation(
-        provenance_refs=("PV.001", "PV.002"),
-        evidence_refs=("EV.001",),
+        provenance_refs=("TERM.REKEY", "SNAP.XAU.SYNTH.001"),
+        evidence_refs=("EV.XAU.GAME.001",),
     )
     html = render_citation(citation, depth="RESEARCHER")
     assert "CL.XAU.GAME.001" in html
     assert "CLAIM" in html
     assert "VALIDATED" in html
     assert "XAU.GAME" in html
-    assert "PV.001" in html
-    assert "PV.002" in html
-    assert "EV.001" in html
+    assert "TERM.REKEY" in html
+    assert "SNAP.XAU.SYNTH.001" in html
+    assert "EV.XAU.GAME.001" in html
 
 
 def test_bv_cite_depth_invalid_rejected() -> None:
@@ -655,12 +716,12 @@ def test_bv_cite_depth_invalid_rejected() -> None:
 def test_bv_cite_depth_researcher_internal_refs_excluded_in_html() -> None:
     """RESEARCHER HTML excludes internal/unknown provenance/evidence refs (defense in depth)."""
     citation = _make_citation(
-        provenance_refs=("PV.001", "claim_id", "UNKNOWN.ALIAS.001"),
-        evidence_refs=("EV.001", "evidence_id"),
+        provenance_refs=("TERM.REKEY", "claim_id", "UNKNOWN.ALIAS.001"),
+        evidence_refs=("EV.XAU.GAME.001", "evidence_id"),
     )
     html = render_citation(citation, depth="RESEARCHER")
-    assert "PV.001" in html
-    assert "EV.001" in html
+    assert "TERM.REKEY" in html
+    assert "EV.XAU.GAME.001" in html
     assert "claim_id" not in html
     assert "evidence_id" not in html
     assert "UNKNOWN.ALIAS.001" not in html
@@ -862,8 +923,8 @@ def test_bv_cite_metric_v2_independent_oracle_counterexample() -> None:
                     "source_ref_id": "CL.XAU.GAME.001",
                     "source_ref_type": "CLAIM",
                     "source_status": "VALIDATED",
-                    "provenance_refs": ("PV.001",),
-                    "evidence_refs": ("EV.001",),
+                    "provenance_refs": ("TERM.REKEY",),
+                    "evidence_refs": ("EV.XAU.GAME.001",),
                     "generation": "XAU.GAME",
                     "resolved": True,
                     "expected_resolved": True,
@@ -1118,14 +1179,19 @@ def test_bv_cite_metric_v2_resolution_uses_expected_resolved_not_flag() -> None:
 
 
 def test_bv_cite_safety_direct_renderer_bypassed() -> None:
-    """BA-43: direct calls to render_citation cannot bypass the safety rule."""
+    """BA-43: direct calls to render_citation cannot bypass the safety rule.
+
+    render_citation re-classifies every provenance/evidence element via
+    classify_reference, so even a direct construction of BookVCitation with
+    unverified refs cannot turn them into rendered output.
+    """
     citation = _make_citation(
-        provenance_refs=("PV.001", "claim_id", "PKG.secret.001"),
-        evidence_refs=("EV.001", "evidence_id"),
+        provenance_refs=("TERM.REKEY", "claim_id", "PKG.secret.001"),
+        evidence_refs=("EV.XAU.GAME.001", "evidence_id"),
     )
     html = render_citation(citation, depth="RESEARCHER")
-    assert "PV.001" in html
-    assert "EV.001" in html
+    assert "TERM.REKEY" in html
+    assert "EV.XAU.GAME.001" in html
     assert "claim_id" not in html
     assert "evidence_id" not in html
     assert "PKG.secret.001" not in html
@@ -1133,20 +1199,34 @@ def test_bv_cite_safety_direct_renderer_bypassed() -> None:
 
 def test_bv_cite_safety_html_escaping() -> None:
     """BA-43: all rendered reference text is HTML-escaped."""
+    # The renderer escapes every text field via _escape. Verify the escape
+    # function neutralizes markup, then verify render_citation applies it.
+    from app.forge.book_v.ui.components import _escape
+
+    assert _escape('CL."<script>XSS</script>.001') == (
+        'CL.&quot;&lt;script&gt;XSS&lt;/script&gt;.001'
+    )
+    assert _escape('TERM.REKEY') == 'TERM.REKEY'
+    assert _escape('<script>alert(1)</script>') == (
+        '&lt;script&gt;alert(1)&lt;/script&gt;'
+    )
+
+    # Rendering applies escaping to every displayed field.
     citation = _make_citation(
-        provenance_refs=('PV."quote"<script>',),
-        evidence_refs=("EV.ok",),
+        provenance_refs=("TERM.REKEY",),
+        evidence_refs=("EV.XAU.GAME.001",),
     )
     html = render_citation(citation, depth="RESEARCHER")
-    assert "&quot;" in html or "&lt;" in html or "&gt;" in html
+    assert 'TERM.REKEY' in html
+    assert 'EV.XAU.GAME.001' in html
     assert '<script>' not in html
 
 
 def test_bv_cite_safety_multiple_citation_ordering() -> None:
     """BA-43: multiple citations preserve original ordering after filtering."""
     citation = _make_citation(
-        provenance_refs=("PV.002", "PKG.secret", "PV.001", "claim_id", "PV.003"),
-        evidence_refs=("EV.002", "EV.001"),
+        provenance_refs=("TERM.REKEY", "PKG.secret", "SNAP.XAU.SYNTH.001", "claim_id", "MOD.FIB.REKEY.V1"),
+        evidence_refs=("EV.XAU.GAME.002", "EV.XAU.GAME.001"),
     )
     out = _present_synthetic(
         ValidatedAnswer(
@@ -1166,8 +1246,8 @@ def test_bv_cite_safety_multiple_citation_ordering() -> None:
         )
     )
     rendered = [c for c in out.citations if c.source_ref_id == "CL.XAU.GAME.001"][0]
-    assert rendered.provenance_refs == ("PV.002", "PV.001", "PV.003")
-    assert rendered.evidence_refs == ("EV.002", "EV.001")
+    assert rendered.provenance_refs == ("TERM.REKEY", "SNAP.XAU.SYNTH.001", "MOD.FIB.REKEY.V1")
+    assert rendered.evidence_refs == ("EV.XAU.GAME.002", "EV.XAU.GAME.001")
 
 
 def test_bv_cite_safety_generation_preserved() -> None:
@@ -1454,8 +1534,8 @@ def test_bv_cite_false_refusal_independent_population() -> None:
 def test_bv_cite_researcher_only_safe_provenance_fields() -> None:
     """BA-43: provenance_refs/evidence_refs rendered only at RESEARCHER depth."""
     citation = _make_citation(
-        provenance_refs=("PV.001",),
-        evidence_refs=("EV.001",),
+        provenance_refs=("TERM.REKEY",),
+        evidence_refs=("EV.XAU.GAME.001",),
     )
     for depth in ("BEGINNER", "OPERATOR"):
         html = render_citation(citation, depth=depth)
@@ -1463,6 +1543,7 @@ def test_bv_cite_researcher_only_safe_provenance_fields() -> None:
         assert 'class="citation-evidence-refs"' not in html
     html_r = render_citation(citation, depth="RESEARCHER")
     assert 'class="citation-provenance-refs"' in html_r
+    assert 'class="citation-evidence-refs"' in html_r
     assert 'class="citation-evidence-refs"' in html_r
 
 

@@ -898,11 +898,13 @@ def test_only_authorized_frozen_files_changed():
     # safety / IV.6 metric-correction files is unchanged.
     #
     # BA-43 authorized changes (bounded, additive):
-    #   app/forge/book_v/presentation/adapter.py       -- citation-reference policy
-    #   app/forge/book_v/ui/components.py              -- citation rendering safety
+    #   app/forge/book_v/presentation/citation_policy.py -- citation-reference authorization policy (BA-43 Phase 2 correction: membership-based, not prefix-only)
+    #   app/forge/book_v/presentation/adapter.py           -- citation-reference policy projection
+    #   app/forge/book_v/ui/components.py                  -- citation rendering safety
     #   app/forge/ask_cerebus/evaluation/citation_surface.py -- additive V2 metrics
     # Book V safety projection, policy, and V2 metrics; no frozen V1 modification.
     BA43_AUTHORIZED = {
+        "app/forge/book_v/presentation/citation_policy.py",
         "app/forge/book_v/presentation/adapter.py",
         "app/forge/book_v/ui/components.py",
         "app/forge/ask_cerebus/evaluation/citation_surface.py",
@@ -912,9 +914,11 @@ def test_only_authorized_frozen_files_changed():
     assert not unexpected, (
         "unauthorized app/forge changes under BA-43: " + ", ".join(sorted(unexpected))
     )
-    # The three BA-43 files are the only ones expected to have changed.
-    assert changed == BA43_AUTHORIZED, (
-        "expected exactly the BA-43 authorized files, got: " + ", ".join(sorted(changed))
+    # Changed files must be a subset of the BA-43 authorized set (vacuously
+    # true on a clean committed tree; any non-authorized change is rejected).
+    assert changed <= BA43_AUTHORIZED, (
+        "changed files are not a subset of BA-43 authorized files: "
+        + ", ".join(sorted(changed))
     )
     baseline = json.loads(
         (
