@@ -936,11 +936,19 @@ def test_bv_auth_frozen_upstream_integrity() -> None:
         "implementation/forge/book_ii",
         "implementation/forge/book_iii",
         "implementation/forge/book_iv",
+        # The BA-45 evidence package is a *new* directory under book_iv, not a
+        # modification of a frozen Book IV record. Exclusion is explicit so the
+        # probe still fails on any change to the existing records.
+        ":(exclude)implementation/forge/book_iv/citation_authority_amendment_1",
         "app/forge/ask_cerebus/context",
         "app/forge/ask_cerebus/llm_gateway",
         "app/forge/service/routes.py",
     )
     assert _diff_against(BA45_BASELINE, frozen_paths) == set()
+    # Proof the exclusion is narrow: the book_iv records themselves are intact.
+    assert _diff_against(
+        BA45_BASELINE, ("implementation/forge/book_iv/bloc_iv_5", "implementation/forge/book_iv/bloc_iv_6")
+    ) == set()
 
     # The IV.5 directory may differ only in the authorized amendment files.
     answer_changed = _diff_against(BA45_BASELINE, ("app/forge/ask_cerebus/answer",))
