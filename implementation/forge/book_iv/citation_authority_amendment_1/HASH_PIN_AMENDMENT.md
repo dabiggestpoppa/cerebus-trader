@@ -1,0 +1,79 @@
+# HASH_PIN_AMENDMENT — BA-45
+
+**Book IV.5 citation authority amendment 1 — governed hash-pin reconciliation.**
+**Append-only record. No earlier evidence document is overwritten.**
+
+## 1. Authorization
+
+BA-45 §0 authorizes a narrowly scoped amendment to Book IV.5 for citation and
+supporting-evidence authorization, and §9 authorizes a narrow, documented
+reconciliation of the hash guards that the authorized amendment invalidates.
+Nothing else in IV.5 is authorized to change.
+
+## 2. Amended identities (authoritative pins)
+
+The canonical identity is SHA-256 over the file content with CRLF normalised to
+LF, matching `regression.blob_id`'s text-filter semantics. Every line below is
+parsed and verified by
+`test_ba45_frozen_fixture_and_hash_pin_integrity`.
+
+```text
+app/forge/ask_cerebus/answer/citation_authority.py 564e051c730453329faa11c6680e0f8446b9d395d52d920e9311b3e4a1f82927
+app/forge/ask_cerebus/answer/schema.py 39eb630a80cfcd1c287624f0ff690c8a497afb6692a0102429153c4982ff65c8
+app/forge/ask_cerebus/answer/service.py 432719af46a853c4a7784cdf3624e1b5a1bcdbc123add890bd7313c4a4b2035a
+app/forge/ask_cerebus/answer/__init__.py e91d6812694d3b61fbb773dfe41a392984ca9035d35d708e411a7aba5e7fb878
+```
+
+## 3. Original identities and permitted diffs
+
+| File | Pre-amendment SHA-256 | Permitted diff | Requirement |
+| --- | --- | --- | --- |
+| `app/forge/ask_cerebus/answer/citation_authority.py` | *(absent)* | New module. `CitationAuthority`, `build_citation_authority`, `authority_for`, `source_identity_digest`, contract version, completeness states. | §3, §5 |
+| `app/forge/ask_cerebus/answer/schema.py` | `18bdb6133f0f23f4c7be4d8906a0f3b50e5bdb9ea08031bf7445e9af3c7753e7` | One defaulted field on `ValidatedAnswer` plus its `TYPE_CHECKING` import. Not serialized. | §3, §4 |
+| `app/forge/ask_cerebus/answer/service.py` | `12d438945ec19c6feb32caac794ccfdd54f52c19fef53c6b2e1e23912c979d92` | Build the sidecar in `_validated_answer`; no change to `answer_id`, record, outcome or refusal path. | §5 |
+| `app/forge/ask_cerebus/answer/__init__.py` | `99ed90fc953d08957f5b3b360cf16901646bc8a7ec7549cf79caa2800a82dc4a` | Export the amended contract. | §5 |
+
+No other file in `app/forge/ask_cerebus/answer/` differs from the BA-44 baseline
+`fbf220a1f23e62814b11de95677746266d8db4ec`; that is asserted against the pinned
+baseline commit, not against a clean working tree.
+
+## 4. Upstream pin reconciliation (IV.6 guard)
+
+`app/forge/ask_cerebus/evaluation/versions.py::UPSTREAM_PINS` pins the git blob
+identity of `answer/service.py`. The authorized diff invalidates the recorded
+identity, so the pin is reconciled — not removed, not widened, not made to accept
+arbitrary hashes.
+
+| Guard (test) | Protected file | Hash kind | Original | Amended | Action |
+| --- | --- | --- | --- | --- | --- |
+| `test_x006_frozen_upstream_hashes_are_unchanged` | `app/forge/ask_cerebus/answer/service.py` | git blob SHA-1 (`UPSTREAM_PINS`) | `dd6e3792b169c2b1db59cc107e580582bef31155` | `141b5b4967c59a3619ee6427975dd727138af8a0` | Update one value |
+
+`test_x006` still asserts exactly ten pins and zero changed pins;
+`test_am1_r27`'s canonical-content guard and `test_c88` do not protect this file
+and are unchanged. No guard was deleted or weakened; the discriminator is
+unchanged (an unauthorized byte anywhere in any pinned file still fails).
+
+## 5. Mutation verification
+
+Performed in a throwaway checkout (`C:/tmp/wt-ba45-mutation`), never in the
+working tree:
+
+| Check | Method | Result |
+| --- | --- | --- |
+| Amended source matches the recorded pin | `test_ba45_frozen_fixture_and_hash_pin_integrity` on the committed tree | PASS |
+| One-byte uncommitted mutation of `schema.py` | appended a comment; digest assertion | FAILS as required |
+| **Committed** mutation of `service.py` | `git commit` inside the temporary checkout, then the same assertions | FAILS as required |
+| Restoring the original bytes | `git checkout --` inside the temporary checkout | PASS again |
+| Unrelated IV.5 files unchanged | `git diff --name-only fbf220a -- app/forge/ask_cerebus/answer` | only the four authorized paths |
+| Unrelated frozen trees unchanged | `git diff --name-only fbf220a -- book_i..book_iv, context, llm_gateway, routes.py` | empty |
+
+A clean working tree alone is not accepted as evidence: the committed-mutation
+case is the one that matters, and it fails.
+
+## 6. Scope
+
+- Only the four authorized IV.5 files are re-pinned.
+- Exactly one `UPSTREAM_PINS` value changes.
+- No historical ratification document is edited.
+- Migrations, routes, Book I–III, IV.1–IV.4, IV.6 evaluation source, providers and
+  entitlements are untouched.
