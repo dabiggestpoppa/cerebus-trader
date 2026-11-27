@@ -1,6 +1,13 @@
 """Book IV / Bloc IV.5 — answer compiler, validators and citations."""
 
 from app.forge.ask_cerebus.answer.admission import Admission, AnswerPolicy, admit
+from app.forge.ask_cerebus.answer.citation_authority import (
+    CITATION_AUTHORITY_CONTRACT_V1,
+    CitationAuthority,
+    authority_for,
+    build_citation_authority,
+    source_identity_digest,
+)
 from app.forge.ask_cerebus.answer.enums import (
     AnswerDepth,
     AnswerOutcome,
@@ -34,6 +41,11 @@ __all__ = [
     "AnswerDepth",
     "AnswerOutcome",
     "AnswerRefusalCode",
+    "CITATION_AUTHORITY_CONTRACT_V1",
+    "CitationAuthority",
+    "authority_for",
+    "build_citation_authority",
+    "source_identity_digest",
     "REFUSAL_PRECEDENCE",
     "SectionId",
     "ValidationCode",

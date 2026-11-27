@@ -8,6 +8,7 @@ from app.forge.ask_cerebus.answer.admission import (
     AnswerPolicy,
     admit,
 )
+from app.forge.ask_cerebus.answer.citation_authority import build_citation_authority
 from app.forge.ask_cerebus.answer.citations import claim_sources, collect
 from app.forge.ask_cerebus.answer.compilers import answer_limitations, compile_answer
 from app.forge.ask_cerebus.answer.enums import AnswerDepth, AnswerOutcome
@@ -83,6 +84,15 @@ def _validated_answer(
         citations=citations,
         claims=claims,
     )
+    #: BA-45: the layer that validated the claims is the layer that establishes
+    #: the per-citation evidence relationship. Consumers receive it as an
+    #: additive sidecar; ``answer_id`` and the V1 payload are unaffected.
+    authority = build_citation_authority(
+        index=admission.index,
+        prepared=prepared,
+        citations=citations,
+        answer_id=identifier,
+    )
     return ValidatedAnswer(
         answer_id=identifier,
         depth=admission.depth,
@@ -93,6 +103,7 @@ def _validated_answer(
         limitations=answer_limitations(admission),
         as_of=as_of_value(admission),
         record=record,
+        citation_authority=authority,
     )
 
 

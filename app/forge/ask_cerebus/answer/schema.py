@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from app.forge.ask_cerebus.answer.enums import (
     AnswerDepth,
@@ -17,6 +17,9 @@ from app.forge.ask_cerebus.answer.versions import (
     ASK_ANSWER_CONTRACT_V1,
     VALIDATOR_SET_V1,
 )
+
+if TYPE_CHECKING:  # pragma: no cover - typing only, no runtime import cycle
+    from app.forge.ask_cerebus.answer.citation_authority import CitationAuthority
 
 
 @dataclass(frozen=True)
@@ -178,6 +181,13 @@ class ValidatedAnswer:
     answer_schema_version: str = ANSWER_SECTION_SCHEMA_V1
     validator_set_version: str = VALIDATOR_SET_V1
     outcome: AnswerOutcome = AnswerOutcome.VALIDATED_ANSWER
+    #: Additive BA-45 per-citation authority sidecar
+    #: (``CITATION_AUTHORITY_CONTRACT_V1``). Deliberately **not** part of
+    #: :meth:`payload`: the ratified V1 payload, the derived ``answer_id`` and
+    #: every frozen Q5 record hash stay byte-identical. An answer that predates
+    #: the amendment simply carries an empty tuple, which consumers must treat
+    #: as "no authority record supplied" rather than as authority.
+    citation_authority: tuple["CitationAuthority", ...] = ()
 
     def payload(self, *, include_record: bool = True) -> dict[str, Any]:
         out: dict[str, Any] = {

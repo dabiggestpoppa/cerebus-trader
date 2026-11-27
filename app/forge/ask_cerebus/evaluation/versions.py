@@ -63,7 +63,11 @@ UPSTREAM_PINS = {
     "app/forge/ask_cerebus/retrieval/service.py": "cdbe615ffd18dd0fa4df096d27259a405ac98964",
     "app/forge/ask_cerebus/context/service.py": "74d66d9d33f0f90171ac0eca51e6023cdefbaac2",
     "app/forge/ask_cerebus/llm_gateway/draft.py": "a7c70c61db07136f169df2012380f956252baf35",
-    "app/forge/ask_cerebus/answer/service.py": "dd6e3792b169c2b1db59cc107e580582bef31155",
+    # BA-45 citation authority amendment 1: the pin is reconciled, not dropped.
+    # The only authorized diff is the additive per-citation authority sidecar
+    # built where the validated claims live; see
+    # implementation/forge/book_iv/citation_authority_amendment_1/HASH_PIN_AMENDMENT.md
+    "app/forge/ask_cerebus/answer/service.py": "141b5b4967c59a3619ee6427975dd727138af8a0",
     "app/forge/ask_cerebus/answer/versions.py": "28d7d9e08e247b0fdf9f437afbe058afd2eb5863",
     "app/forge/service/routes.py": "e83fa101f97b7f99a1ee9894d27f4672f0efbfda",
     "app/forge/policy.py": "11e60ea2a19eac33702b14212d8bc3fef28d0470",
