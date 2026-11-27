@@ -4,17 +4,42 @@ Appends to the BA-41/42/43/44 evidence without rewriting any of it.
 
 ## 1. Commit ladder (append-only, fast-forward)
 
-See the final report for the recorded SHAs. No amend, squash, rebase, reset or
-force-push; the starting baseline
-`fbf220a1f23e62814b11de95677746266d8db4ec` is preserved verbatim in history.
+No amend, squash, rebase, reset or force-push. The starting baseline
+`fbf220a1f23e62814b11de95677746266d8db4ec` is preserved verbatim in history; the
+push was fast-forward `fbf220a..606e38f`.
 
-1. amendment contract and acceptance inventory
-2. defect reproduction
-3. authorized IV.5 implementation
-4. Book V authority consumption
-5. independent evaluation amendment
-6. narrow hash-pin reconciliation
-7. evidence and supplemental ratification
+| # | SHA | Subject |
+| --- | --- | --- |
+| 1 | `ceae373016a0564963af4731b6077e5114162de3` | amendment contract and acceptance inventory |
+| 2 | `bc73306f64edc6e65b66c59d5577fbd41503c769` | IV.5 per-citation authority + pin reconciliation |
+| 3 | `895faca6a6bee6ddf246ecc82b4dd27154a6446c` | V3 defect reproduction + corrected V4 metric |
+| 4 | `6d460fa0e94361a1fecc35248f2d3ab1aa52b72c` | Book V authority consumption and response binding |
+| 5 | `02c5fdfa96fe52057aa3e2a34d93284b349718a1` | acceptance drivers + hash-pin record |
+| 6 | `8a1f83e48b5e568227ed05375b1cb3eb596322f5` | evaluation V4 evidence and harness |
+| 7 | `7a326b671dff43f2344e0f785391581db7d3afcc` | Book V handoff and this supplement |
+| 8 | `471394a8ac5adac5b826f5c3d60470bff2cfd576` | scope the frozen Book IV probe to existing records |
+| 9 | `606e38fe4268ce62c9355e4cac3c13960af13fc0` | prove frozen integrity without the baseline commit |
+
+### Deviations from the prescribed order, stated plainly
+
+1. **IV.5 landed before the defect reproduction (steps 2↔3).** The reproduction
+drivers assert both the V3 defect and its V4 correction, and V4's consumption
+boundary imports the IV.5 contract, so the contract had to exist first. The
+reproduction still demonstrates each defect against the unchanged V3.
+2. **The hash-pin reconciliation travelled with the source change (in step 2),
+not as its own step 6.** Separating them would have left at least one commit
+failing `test_x006`; a pin belongs with the source it pins. The reconciliation
+is nevertheless documented narrowly in `HASH_PIN_AMENDMENT.md`.
+3. **Two corrective commits (8, 9) follow the evidence commit.** Both are test
+only. Commit 8 was a path-scope error in a probe I wrote (the new evidence
+directory counted as frozen Book IV material). Commit 9 fixes a real CI-only
+defect: the probe diffed against the baseline commit, which a shallow CI clone
+does not contain, so it was green locally and red in CI.
+
+CI at commit 9: run **46035510312**, `test` success (job 140629787164), `postgres`
+success (job 140629787526). The run for the final commit is recorded in the
+delivery report rather than here, because recording it here would change the
+commit under test.
 
 ## 2. EV-GATE-02
 
@@ -52,7 +77,16 @@ VI/VII/VIII work.
 4. IV.5 consumers outside Book V remain unprotected.
 5. Legacy DTOs keep the V2 derivation and make no completeness claim.
 
-## 4. Evidence index
+## 4. Self-corrections recorded
+
+- The first CI run (46035174546, head `471394a`) failed both jobs: the frozen
+integrity probe required the baseline commit. The fix records baseline tree
+identities, so a shallow clone proves the same equality. A genuine shallow clone
+(`--depth 1` over `file://`, baseline commit absent) now runs the probe green.
+- Mutation verification was run in a throwaway clone and removed; the committed
+mutation fails the pin assertion as required.
+
+## 5. Evidence index
 
 - `AMENDMENT_CONTRACT.md` — the versioned contract and its exact semantics
 - `AUTHORITY_SOURCE_AUDIT.md` — where authority lives and why
