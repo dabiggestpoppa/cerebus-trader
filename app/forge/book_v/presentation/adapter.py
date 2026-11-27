@@ -15,7 +15,11 @@ from typing import Any
 from app.forge.ask_cerebus.answer.enums import AnswerOutcome
 from app.forge.ask_cerebus.answer.schema import GovernedAnswerRefusal, ValidatedAnswer
 
-from .citation_policy import ReferenceSafety, classify_reference
+from .citation_policy import (
+    ReferenceSurface,
+    answer_reference_surface,
+    authorize_citation,
+)
 from .model import (
     BookVCitation,
     BookVClaim,
@@ -42,12 +46,15 @@ class PresentationAdapter:
     recomputed, or supplemented. Internal provider/retrieval material is
     excluded from the projected ``record``.
 
-    Nested references (``provenance_refs`` / ``evidence_refs``) are
-    projected through the Book V citation-reference authorization policy
-    (:func:`classify_reference`). Only elements classified
-    :data:`ReferenceSafety.SAFE_AUTHORIZED` are projected; internal,
-    unknown-authorization, and malformed elements are omitted, recording
-    incomplete provenance without exposing it.
+    Citation authority is per-response. Each projection derives the
+    authorization surface of the answer being presented
+    (:func:`answer_reference_surface`) and authorizes every citation against
+    that surface (:func:`authorize_citation`). A citation whose primary
+    reference is not authorized for this response is not projected at all;
+    nested provenance/evidence elements that cannot be proven to belong to
+    this response and this source are omitted, which is the visible record of
+    incomplete provenance. No global allowedlist, fixture corpus or prefix
+    convention is consulted.
     """
 
     #: Record keys safe to project to the interface consumer. Identity and
@@ -111,17 +118,7 @@ class PresentationAdapter:
             )
             for claim in answer.claims
         )
-        citations = tuple(
-            BookVCitation(
-                source_ref_id=citation.source_ref_id,
-                source_ref_type=citation.source_ref_type,
-                source_status=citation.source_status,
-                provenance_refs=self._authorized_ref_array(citation.provenance_refs),
-                evidence_refs=self._authorized_ref_array(citation.evidence_refs),
-                generation=citation.generation,
-            )
-            for citation in answer.citations
-        )
+        citations = self._authorized_citations(answer, answer_reference_surface(answer))
         numbers = tuple(
             BookVNumber(
                 value_text=number.value_text,
@@ -163,36 +160,36 @@ class PresentationAdapter:
         )
 
     @staticmethod
-    def _safe_ref_array(refs: tuple[str, ...]) -> tuple[str, ...]:
-        """Filter each reference element through IV.5 ``is_internal_ref``.
+    def _authorized_citations(
+        answer: ValidatedAnswer, surface: ReferenceSurface
+    ) -> tuple[BookVCitation, ...]:
+        """Project only citations authorized for this response.
 
-        Any element matching an internal-reference pattern (PKG.*, MFD.*,
-        CTX.*, ROW.*, ITEM.*, UUID prefixes, object_id, item_id, row_id,
-        table:, sql:, traceback, ../, backslash) is excluded from the
-        projected surface. Empty arrays remain valid.
-
-        Retained for compatibility; new code should use
-        :meth:`_authorized_ref_array`, which additionally rejects unknown
-        authorization and malformed elements.
+        Each citation is authorized against the answer's own surface. An
+        unauthorized primary reference (internal identity, foreign-response
+        identity, or a generation the response does not declare) is omitted
+        entirely -- it is never displayed as an authorized citation. Nested
+        elements are filtered element by element by the policy; the minted
+        :class:`CitationAuthorization` is the only proof the renderer accepts.
+        Original ordering is preserved and no reference is invented.
         """
-        return tuple(ref for ref in refs if ref and not classify_reference(ref)
-                     is ReferenceSafety.SAFE_AUTHORIZED)
-
-    @staticmethod
-    def _authorized_ref_array(refs: tuple[str, ...]) -> tuple[str, ...]:
-        """Project only references established safe AND authorized.
-
-        Each element is classified by the Book V citation-reference policy
-        (BOOK_V_CITATION_REFERENCE_POLICY_V1). Only SAFE_AUTHORIZED
-        elements are projected; INTERNAL_OR_PROTECTED, UNKNOWN_AUTHORIZATION
-        and MALFORMED elements are omitted. Original ordering is preserved
-        and no replacement references are invented. Omitted nested
-        references are the rendered record of incomplete provenance.
-        """
-        return tuple(
-            ref for ref in refs
-            if classify_reference(ref) is ReferenceSafety.SAFE_AUTHORIZED
-        )
+        projected: list[BookVCitation] = []
+        for citation in answer.citations:
+            decision = authorize_citation(citation, surface)
+            if not decision.authorized:
+                continue
+            projected.append(
+                BookVCitation(
+                    source_ref_id=citation.source_ref_id,
+                    source_ref_type=citation.source_ref_type,
+                    source_status=citation.source_status,
+                    provenance_refs=decision.provenance_refs,
+                    evidence_refs=decision.evidence_refs,
+                    generation=citation.generation,
+                    authorization=decision.authorization,
+                )
+            )
+        return tuple(projected)
 
     @staticmethod
     def _safe_record(record: Any) -> dict[str, Any]:

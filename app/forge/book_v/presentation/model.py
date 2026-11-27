@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from .citation_policy import CitationAuthorization
+
 
 @dataclass(frozen=True)
 class BookVSection:
@@ -39,6 +41,11 @@ class BookVClaim:
 class BookVCitation:
     """A bounded, attributed citation projection. source_ref_id is never an
     internal row or object id.
+
+    ``authorization`` is the per-response authorization minted by the
+    presentation adapter for this citation. It is not serialized, and a
+    citation without a valid authorization is not rendered as an authorized
+    citation (BA-44).
     """
 
     source_ref_id: str
@@ -47,6 +54,7 @@ class BookVCitation:
     provenance_refs: tuple[str, ...] = ()
     evidence_refs: tuple[str, ...] = ()
     generation: str = ""
+    authorization: CitationAuthorization | None = None
 
 
 @dataclass(frozen=True)
