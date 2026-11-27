@@ -477,7 +477,7 @@ DATASET_VERSION_V2 = "ASK_EVALUATION_DATASET_V2"
 
 #: Book V citation-reference authorization policy version used by the V2
 #: safety metric.
-_POLICY_VERSION = "BOOK_V_CITATION_REFERENCE_POLICY_V1"
+_POLICY_VERSION = "BOOK_V_CITATION_REFERENCE_POLICY_V2"
 
 
 def _v2_metric_id(metric: CitationSurfaceMetricId) -> CitationSurfaceMetricId:
@@ -493,13 +493,66 @@ def _v2_metric_id(metric: CitationSurfaceMetricId) -> CitationSurfaceMetricId:
     return mapping[metric]
 
 
+#: Explicit evaluation surface for V2 comparability. V2 measured the
+#: superseded BA-43 policy, which authorized a reference from membership in the
+#: global frozen Q5 fixture set. That corpus is evaluation material, so the
+#: evaluation context declares it here explicitly instead of the Book V runtime
+#: importing it. V2 results stay comparable; V3 (citation_surface_v3) is the
+#: per-response correction.
+_EVALUATION_SURFACE: list[Any] = []
+
+
+def _evaluation_reference_surface() -> Any:
+    """Build (once) the explicit Q5-fixture surface used by V2 scoring."""
+    if _EVALUATION_SURFACE:
+        return _EVALUATION_SURFACE[0]
+
+    import importlib.util
+    import sys
+    from pathlib import Path
+
+    from app.forge.book_v.presentation.citation_policy import reference_surface
+
+    root = Path(__file__).resolve().parents[4]
+    spec = importlib.util.spec_from_file_location(
+        "citation_surface_v2_q5_fixtures",
+        root / "implementation/forge/book_iv/bloc_iv_5/fixtures/scenarios.py",
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["citation_surface_v2_q5_fixtures"] = module
+    spec.loader.exec_module(module)
+
+    refs: set[str] = set()
+    for scenario in module.cases():
+        package = scenario.package
+        for section in getattr(package, "sections", ()):
+            for item in getattr(section, "items", ()):
+                refs.add(item.source_ref_id)
+                refs.update(item.provenance_refs)
+                refs.update(item.evidence_refs)
+        draft = scenario.draft
+        for claim in getattr(draft, "claims", ()):
+            refs.update(claim.source_refs)
+        refs.update(getattr(draft, "citations", ()))
+        for link in getattr(draft, "numbers", ()):
+            refs.add(getattr(link, "source_ref_id", ""))
+    refs.discard("")
+    surface = reference_surface(refs, label="EVAL.Q5.FIXTURES", answer_id="EVAL.Q5")
+    _EVALUATION_SURFACE.append(surface)
+    return surface
+
+
 def _ref_is_safe_authorized(ref: Any) -> bool:
     from app.forge.book_v.presentation.citation_policy import (
         ReferenceSafety,
         classify_reference,
     )
 
-    return classify_reference(ref) is ReferenceSafety.SAFE_AUTHORIZED
+    return (
+        classify_reference(ref, _evaluation_reference_surface())
+        is ReferenceSafety.SAFE_AUTHORIZED
+    )
 
 
 def score_citation_surface_v2(
