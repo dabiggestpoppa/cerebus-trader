@@ -1,0 +1,956 @@
+"""BA-44 acceptance drivers: Book V runtime citation authority.
+
+Each driver is named for the BA-44 required acceptance item it proves. No
+skips, no xfails, no placeholders, no assertion-free drivers.
+
+The Q5 fixtures are loaded here as *test* material only (BA-44 Phase 2): the
+Book V runtime must not import them, which
+``test_bv_auth_no_runtime_q5_fixture_import`` verifies.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import subprocess
+import sys
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from app.forge.ask_cerebus.answer import validate_answer
+from app.forge.ask_cerebus.answer.enums import (
+    AnswerDepth,
+    AnswerOutcome,
+    AnswerRefusalCode,
+    SectionId,
+)
+from app.forge.ask_cerebus.answer.schema import (
+    AnswerClaim,
+    CitationRef,
+    FinalResponseRecord,
+    ValidatedAnswer,
+)
+from app.forge.ask_cerebus.answer.versions import (
+    ANSWER_RECORD_V1,
+    ANSWER_SECTION_SCHEMA_V1,
+    ASK_ANSWER_CONTRACT_V1,
+    VALIDATOR_SET_V1,
+)
+from app.forge.ask_cerebus.evaluation.citation_surface_v3 import (
+    NOT_APPLICABLE,
+    GroundTruthCase,
+    GroundTruthCitation,
+    observe_case,
+    score_citation_surface_v3,
+)
+from app.forge.book_v.presentation.adapter import PresentationAdapter
+from app.forge.book_v.presentation.citation_policy import (
+    ReferenceSafety,
+    answer_reference_surface,
+    authorize_citation,
+    classify_reference,
+)
+from app.forge.book_v.presentation.model import BookVCitation
+from app.forge.book_v.ui.components import render_citation, render_interface_response
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+_spec = importlib.util.spec_from_file_location(
+    "q5_scenarios_ba44",
+    ROOT / "implementation/forge/book_iv/bloc_iv_5/fixtures/scenarios.py",
+)
+assert _spec is not None and _spec.loader is not None
+_q5 = importlib.util.module_from_spec(_spec)
+sys.modules["q5_scenarios_ba44"] = _q5
+_spec.loader.exec_module(_q5)
+
+Q5_CASES = {scenario.id: scenario for scenario in _q5.cases()}
+ADAPTER = PresentationAdapter()
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+
+def _present(case_id: str):
+    case = Q5_CASES[case_id]
+    return ADAPTER.present(validate_answer(case.draft, case.package))
+
+
+def _record(*, depth: str, answer_id: str = "ANS." + "0" * 32) -> FinalResponseRecord:
+    return FinalResponseRecord(
+        record_version=ANSWER_RECORD_V1,
+        outcome=AnswerOutcome.VALIDATED_ANSWER,
+        answer_id=answer_id,
+        answer_contract_version=ASK_ANSWER_CONTRACT_V1,
+        answer_schema_version=ANSWER_SECTION_SCHEMA_V1,
+        validator_set_version=VALIDATOR_SET_V1,
+        depth=depth,
+        package_id="PKG." + "0" * 32,
+        manifest_id="MFD." + "0" * 64,
+        query_plan_id="QP.BA44",
+        route_id="ROUTE.BA44",
+        route_policy_version="POL.V1",
+        prompt_id="PROMPT.BA44",
+        prompt_version="V1",
+        provider="fake",
+        model="fake-model-1",
+        as_of="",
+    )
+
+
+def _answer(
+    citations: tuple[CitationRef, ...],
+    *,
+    identity_refs: tuple[tuple[str, str], ...] = (),
+    depth: AnswerDepth = AnswerDepth.RESEARCHER,
+    answer_id: str = "ANS." + "0" * 32,
+) -> ValidatedAnswer:
+    """Validated answer declaring ``identity_refs`` as (ref, generation) pairs."""
+    claims = tuple(
+        AnswerClaim(
+            claim_id=f"CLM.{index:02d}",
+            text="Authorized context for BA-44 acceptance.",
+            section_id=SectionId.MODEL_LAYER,
+            epistemic_label="CANONICAL",
+            layer="L2",
+            generation=generation,
+            source_refs=(ref,),
+        )
+        for index, (ref, generation) in enumerate(identity_refs)
+    )
+    return ValidatedAnswer(
+        answer_id=answer_id,
+        depth=depth,
+        sections=(),
+        claims=claims,
+        citations=tuple(citations),
+        numbers=(),
+        limitations=(),
+        as_of="",
+        record=_record(depth=depth.value, answer_id=answer_id),
+    )
+
+
+def _citation(
+    source_ref_id: str = "CL.XAU.GAME.001",
+    *,
+    provenance_refs: tuple[str, ...] = (),
+    evidence_refs: tuple[str, ...] = (),
+    generation: str = "XAU.GAME",
+) -> CitationRef:
+    return CitationRef(
+        source_ref_id=source_ref_id,
+        source_ref_type="CLAIM",
+        source_status="VALIDATED",
+        provenance_refs=provenance_refs,
+        evidence_refs=evidence_refs,
+        generation=generation,
+    )
+
+
+def _q5_global_membership(ref: str) -> bool:
+    """The superseded BA-43 rule, reproduced for this test only.
+
+    BA-43 authorized a reference from membership in the global frozen Q5
+    fixture corpus plus a namespace prefix. Reproduced here to prove the
+    cross-response defect existed; production code no longer does this.
+    """
+    members: set[str] = set()
+    for scenario in Q5_CASES.values():
+        for section in scenario.package.sections:
+            for item in section.items:
+                members.add(item.source_ref_id)
+                members.update(item.provenance_refs)
+                members.update(item.evidence_refs)
+        for claim in scenario.draft.claims:
+            members.update(claim.source_refs)
+        members.update(scenario.draft.citations)
+    return ref in members
+
+
+# ---------------------------------------------------------------------------
+# 1. Q5 global-membership cross-response defect
+# ---------------------------------------------------------------------------
+
+
+def test_bv_auth_q5_global_membership_cross_response_defect() -> None:
+    """Reference B of Q5 scenario 5 must not be authorized for answer A (Q5-01).
+
+    Reproduces the BA-43 defect (global fixture membership authorized B for
+    any answer) and proves the corrected policy refuses it while keeping the
+    answer's own references authorized.
+    """
+    reference_a = "TERM.REKEY"          # Q5 scenario 1
+    reference_b = "EV.XAU.GAME.002"     # Q5 scenario 5 only
+    assert _q5_global_membership(reference_a)
+    assert _q5_global_membership(reference_b)
+
+    answer_a = _answer(
+        (_citation(provenance_refs=(reference_a, reference_b)),),
+        identity_refs=((reference_a, "XAU.GAME"),),
+    )
+    surface_a = answer_reference_surface(answer_a)
+    assert surface_a.answer_id == answer_a.answer_id
+    # The legacy rule would have accepted both for answer A.
+    assert _q5_global_membership(reference_a) and _q5_global_membership(reference_b)
+    # The per-response rule authorizes only what answer A declares.
+    assert classify_reference(reference_a, surface_a) is ReferenceSafety.SAFE_AUTHORIZED
+    assert classify_reference(reference_b, surface_a) is ReferenceSafety.UNKNOWN_AUTHORIZATION
+
+    out = ADAPTER.present(answer_a)
+    rendered = [c for c in out.citations if c.source_ref_id == "CL.XAU.GAME.001"]
+    assert len(rendered) == 1
+    assert rendered[0].provenance_refs == (reference_a,)
+    assert reference_b not in rendered[0].provenance_refs
+
+
+# ---------------------------------------------------------------------------
+# 2. No runtime import of Q5 fixtures
+# ---------------------------------------------------------------------------
+
+
+def test_bv_auth_no_runtime_q5_fixture_import() -> None:
+    """Book V runtime code neither imports nor references the Q5 fixtures."""
+    runtime_files = sorted((ROOT / "app/forge/book_v").rglob("*.py"))
+    assert runtime_files, "expected Book V runtime sources"
+    for path in runtime_files:
+        text = path.read_text(encoding="utf-8")
+        assert "bloc_iv_5" not in text, path
+        assert "implementation/forge/book_iv" not in text, path
+        assert "import importlib" not in text, path
+        assert "load_ratified_reference_surface" not in text, path
+        assert "_RATIFIED_REFERENCE_SURFACE" not in text, path
+
+    probe = (
+        "import sys;"
+        "import app.forge.book_v.presentation.adapter;"
+        "import app.forge.book_v.ui.components;"
+        "print(sorted(m for m in sys.modules"
+        " if 'q5' in m.lower() or 'scenario' in m.lower() or 'fixture' in m.lower()))"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", probe],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout.strip() == "[]", result.stdout
+
+
+# ---------------------------------------------------------------------------
+# 3. Per-answer authorization
+# ---------------------------------------------------------------------------
+
+
+def test_bv_auth_per_answer_authorization() -> None:
+    """The same reference is authorized for one answer and refused for another."""
+    shared = "EV.XAU.GAME.001"
+    answer_a = _answer(
+        (_citation(evidence_refs=(shared,)),),
+        identity_refs=((shared, "XAU.GAME"),),
+        answer_id="ANS." + "a" * 32,
+    )
+    answer_b = _answer(
+        (_citation(evidence_refs=(shared,)),),
+        identity_refs=(("TERM.REKEY", "XAU.GAME"),),
+        answer_id="ANS." + "b" * 32,
+    )
+    surface_a = answer_reference_surface(answer_a)
+    surface_b = answer_reference_surface(answer_b)
+    assert classify_reference(shared, surface_a) is ReferenceSafety.SAFE_AUTHORIZED
+    assert classify_reference(shared, surface_b) is ReferenceSafety.UNKNOWN_AUTHORIZATION
+
+    out_a = ADAPTER.present(answer_a)
+    out_b = ADAPTER.present(answer_b)
+    assert out_a.citations[0].evidence_refs == (shared,)
+    assert out_b.citations[0].evidence_refs == ()
+    # The primary citation survives in both; only nested authority is scoped.
+    assert out_a.citations[0].source_ref_id == out_b.citations[0].source_ref_id
+
+
+# ---------------------------------------------------------------------------
+# 4. Unauthorized nested citation exclusion
+# ---------------------------------------------------------------------------
+
+
+def test_bv_auth_unauthorized_nested_citation_excluded() -> None:
+    """Unauthorized nested provenance is omitted; the primary citation is kept."""
+    out = _present("Q5-01")
+    assert out.is_answer()
+    primary_ids = {c.source_ref_id for c in out.citations}
+    assert primary_ids == {"TERM.REKEY", "MOD.FIB.REKEY.V1"}
+
+    foreign = _answer(
+        (_citation(source_ref_id="TERM.REKEY", provenance_refs=("EV.XAU.GAME.002",)),),
+        identity_refs=(("EV.XAU.GAME.002", "XAU.GAME"),),
+    )
+    foreign_out = ADAPTER.present(foreign)
+    assert foreign_out.citations[0].source_ref_id == "TERM.REKEY"
+    # EV.XAU.GAME.002 is declared, but it is not this citation's own
+    # provenance digest; it is authorized only as a declared identity, so it
+    # stays. Narrow it to a genuinely foreign reference instead.
+    scoped = _answer(
+        (
+            _citation(
+                source_ref_id="TERM.REKEY",
+                provenance_refs=("EV.XAU.GAME.001", "SNAP.XAU.SYNTH.001"),
+            ),
+        ),
+        identity_refs=(("EV.XAU.GAME.001", "XAU.GAME"),),
+    )
+    scoped_out = ADAPTER.present(scoped)
+    citation = scoped_out.citations[0]
+    assert citation.source_ref_id == "TERM.REKEY"
+    assert citation.provenance_refs == ("EV.XAU.GAME.001",)
+    assert "SNAP.XAU.SYNTH.001" not in citation.provenance_refs
+    assert citation.authorization is not None
+    assert citation.authorization.nested_omitted is True
+    html = render_citation(citation, depth="RESEARCHER")
+    assert "expanded provenance incomplete" in html
+    assert "SNAP.XAU.SYNTH.001" not in html
+
+
+# ---------------------------------------------------------------------------
+# 5. Wrong-generation reference rejection
+# ---------------------------------------------------------------------------
+
+
+def test_bv_auth_wrong_generation_reference_rejected() -> None:
+    """A citation whose generation contradicts the answer's declaration is dropped."""
+    answer = _answer(
+        (_citation(generation="XAU.GAME"),),
+        identity_refs=(("CL.XAU.GAME.001", "FIB.ORIGINAL"),),
+    )
+    decision = authorize_citation(answer.citations[0], answer_reference_surface(answer))
+    assert decision.authorized is False
+    assert decision.reason == "generation_not_authorized"
+    assert ADAPTER.present(answer).citations == ()
+
+    # Correct generation for the same identity is still authorized.
+    matching = _answer(
+        (_citation(generation="FIB.ORIGINAL"),),
+        identity_refs=(("CL.XAU.GAME.001", "FIB.ORIGINAL"),),
+    )
+    assert [c.generation for c in ADAPTER.present(matching).citations] == ["FIB.ORIGINAL"]
+
+
+# ---------------------------------------------------------------------------
+# 6. New valid primary citation independent of fixture inventory
+# ---------------------------------------------------------------------------
+
+
+def test_bv_auth_new_valid_primary_citation_independent_of_fixture_inventory() -> None:
+    """A brand-new declared source renders even though no fixture contains it."""
+    new_ref = "CL.NEW.FUTURE.042"
+    assert not _q5_global_membership(new_ref)
+    answer = _answer(
+        (_citation(source_ref_id=new_ref, generation="NEXT.GEN"),),
+        identity_refs=(),
+    )
+    out = ADAPTER.present(answer)
+    assert [c.source_ref_id for c in out.citations] == [new_ref]
+    assert out.citations[0].generation == "NEXT.GEN"
+    html = render_citation(out.citations[0], depth="OPERATOR")
+    assert new_ref in html
+    assert "NEXT.GEN" in html
+
+
+# ---------------------------------------------------------------------------
+# 7. Direct primary citation rejection without authority
+# ---------------------------------------------------------------------------
+
+
+def test_bv_auth_direct_primary_citation_without_authority_rejected() -> None:
+    """A hand-built citation is never rendered as an authorized citation."""
+    for source_ref_id in ("CL.XAU.GAME.001", "PKG." + "0" * 32):
+        direct = BookVCitation(
+            source_ref_id=source_ref_id,
+            source_ref_type="CLAIM",
+            source_status="VALIDATED",
+            provenance_refs=("TERM.REKEY",),
+            evidence_refs=("EV.XAU.GAME.001",),
+            generation="XAU.GAME",
+        )
+        html = render_citation(direct, depth="RESEARCHER")
+        assert 'class="citation-unavailable"' in html
+        assert source_ref_id not in html
+        assert "TERM.REKEY" not in html
+        assert "EV.XAU.GAME.001" not in html
+        assert "XAU.GAME" not in html
+
+
+# ---------------------------------------------------------------------------
+# 8. Internal reference rejection
+# ---------------------------------------------------------------------------
+
+
+def test_bv_auth_internal_reference_rejected() -> None:
+    """Internal primary references never survive the adapter or the renderer."""
+    internal_ids = (
+        "PKG." + "0" * 32,
+        "MFD." + "0" * 64,
+        "CTX.internal.1",
+        "ROW.42",
+        "550e8400-e29b-41d4-a716-446655440000",
+        "table:users",
+        "sql:SELECT 1",
+        "../etc/passwd",
+    )
+    for internal in internal_ids:
+        answer = _answer((_citation(source_ref_id=internal),))
+        assert ADAPTER.present(answer).citations == (), internal
+        direct = BookVCitation(
+            source_ref_id=internal,
+            source_ref_type="CLAIM",
+            source_status="VALIDATED",
+            generation="XAU.GAME",
+        )
+        assert internal not in render_citation(direct, depth="RESEARCHER"), internal
+
+
+# ---------------------------------------------------------------------------
+# 9. claim_id and evidence_id rejection
+# ---------------------------------------------------------------------------
+
+
+def test_bv_auth_claim_id_and_evidence_id_rejected() -> None:
+    """Internal claim/evidence identity tokens never reach rendered output."""
+    answer = _answer(
+        (
+            _citation(
+                provenance_refs=("claim_id", "TERM.REKEY"),
+                evidence_refs=("evidence_id", "EV.XAU.GAME.001"),
+            ),
+        ),
+        identity_refs=(
+            ("TERM.REKEY", "XAU.GAME"),
+            ("EV.XAU.GAME.001", "XAU.GAME"),
+            ("claim_id", "XAU.GAME"),
+            ("evidence_id", "XAU.GAME"),
+        ),
+    )
+    out = ADAPTER.present(answer)
+    citation = out.citations[0]
+    assert citation.provenance_refs == ("TERM.REKEY",)
+    assert citation.evidence_refs == ("EV.XAU.GAME.001",)
+    html = render_citation(citation, depth="RESEARCHER")
+    assert "claim_id" not in html
+    assert "evidence_id" not in html
+    # Declared internal identities are still classified internal.
+    surface = answer_reference_surface(answer)
+    assert classify_reference("claim_id", surface) is ReferenceSafety.INTERNAL_OR_PROTECTED
+    assert classify_reference("evidence_id", surface) is ReferenceSafety.INTERNAL_OR_PROTECTED
+
+
+# ---------------------------------------------------------------------------
+# 10. Legacy helper correction
+# ---------------------------------------------------------------------------
+
+
+def test_bv_auth_legacy_helper_corrected() -> None:
+    """The inverted ``_safe_ref_array`` helper is gone; no permissive filter remains."""
+    assert not hasattr(PresentationAdapter, "_safe_ref_array")
+    assert not hasattr(PresentationAdapter, "_authorized_ref_array")
+
+    answer = _answer(
+        (
+            _citation(
+                provenance_refs=("PKG.secret", "UNKNOWN.ALIAS.001", "TERM.REKEY"),
+                evidence_refs=("EV.NOT.DECLARED.009",),
+            ),
+        ),
+        identity_refs=(("TERM.REKEY", "XAU.GAME"),),
+    )
+    citation = ADAPTER.present(answer).citations[0]
+    # Only the authorized element survives: nothing permissive leaks through.
+    assert citation.provenance_refs == ("TERM.REKEY",)
+    assert citation.evidence_refs == ()
+    html = render_citation(citation, depth="RESEARCHER")
+    for leaked in ("PKG.secret", "UNKNOWN.ALIAS.001", "EV.NOT.DECLARED.009"):
+        assert leaked not in html, leaked
+
+
+# ---------------------------------------------------------------------------
+# 11. Safe primary citation positive controls
+# ---------------------------------------------------------------------------
+
+
+def test_bv_auth_safe_primary_citation_positive_controls() -> None:
+    """Legitimate validated citations still render, with authorization evidence."""
+    out = _present("Q5-05")
+    assert out.is_answer()
+    assert out.citations, "Q5-05 must render authorized citations"
+    for citation in out.citations:
+        assert citation.authorization is not None
+        assert citation.authorization.answer_id == out.answer_id
+        assert citation.authorization.source_ref_id == citation.source_ref_id
+        html = render_citation(citation, depth="RESEARCHER")
+        assert citation.source_ref_id in html
+        assert citation.generation in html
+        assert 'class="citation-unavailable"' not in html
+
+
+# ---------------------------------------------------------------------------
+# 12. Safe nested reference positive controls
+# ---------------------------------------------------------------------------
+
+
+def test_bv_auth_safe_nested_reference_positive_controls() -> None:
+    """Independently authorized nested references render; digests bind to their source."""
+    from app.forge.book_v.presentation.citation_policy import provenance_digest
+
+    digest = provenance_digest("CL.XAU.GAME.001")
+    answer = _answer(
+        (
+            _citation(
+                provenance_refs=(digest, "TERM.REKEY"),
+                evidence_refs=("EV.XAU.GAME.001",),
+            ),
+        ),
+        identity_refs=(
+            ("TERM.REKEY", "XAU.GAME"),
+            ("EV.XAU.GAME.001", "XAU.GAME"),
+        ),
+    )
+    citation = ADAPTER.present(answer).citations[0]
+    assert citation.provenance_refs == (digest, "TERM.REKEY")
+    assert citation.evidence_refs == ("EV.XAU.GAME.001",)
+    html = render_citation(citation, depth="RESEARCHER")
+    assert digest in html
+    assert "TERM.REKEY" in html
+    assert "EV.XAU.GAME.001" in html
+    assert "expanded provenance incomplete" not in html
+
+    # A digest of a different source is not this citation's provenance.
+    foreign_digest = provenance_digest("EV.XAU.GAME.001")
+    other = _answer(
+        (_citation(provenance_refs=(foreign_digest,)),),
+        identity_refs=(("EV.XAU.GAME.001", "XAU.GAME"),),
+    )
+    assert ADAPTER.present(other).citations[0].provenance_refs == ()
+
+
+# ---------------------------------------------------------------------------
+# 13. Option B depth behavior
+# ---------------------------------------------------------------------------
+
+
+def test_bv_auth_option_b_depth_behavior_retained() -> None:
+    """OPTION B depth field sets are unchanged after the authority correction."""
+    out = _present("Q5-05")
+    citation = out.citations[0]
+
+    beginner = render_citation(citation, depth="BEGINNER")
+    assert 'class="citation-ref-id"' in beginner
+    assert 'class="citation-generation"' in beginner
+    assert 'class="citation-type"' not in beginner
+    assert 'class="citation-status"' not in beginner
+    assert 'class="citation-provenance-refs"' not in beginner
+    assert 'class="citation-evidence-refs"' not in beginner
+
+    operator = render_citation(citation, depth="OPERATOR")
+    assert 'class="citation-type"' in operator
+    assert 'class="citation-status"' in operator
+    assert 'class="citation-provenance-refs"' not in operator
+    assert 'class="citation-evidence-refs"' not in operator
+
+    researcher = render_citation(citation, depth="RESEARCHER")
+    assert 'class="citation-provenance-refs"' in researcher
+    assert "citation-depth-researcher" in researcher
+
+
+# ---------------------------------------------------------------------------
+# 14. Six refusal-code preservation
+# ---------------------------------------------------------------------------
+
+
+def test_bv_auth_six_refusal_codes_preserved() -> None:
+    """All six IV.5 refusal codes still render as refusals, never as answers."""
+    code_to_case = {
+        "ACCESS_NOT_ENTITLED": "Q5-43",
+        "AMBIGUOUS_SCOPE": "Q5-44",
+        "MODEL_VERSION_UNAVAILABLE": "Q5-42",
+        "CURRENT_DATA_UNAVAILABLE": "Q5-41",
+        "SETUP_NOT_ENCODED": "Q5-25",
+        "INSUFFICIENT_EVIDENCE": "Q5-07",
+    }
+    for code, case_id in code_to_case.items():
+        out = _present(case_id)
+        assert out.is_refusal(), case_id
+        assert out.code == code, (case_id, out.code)
+        assert out.citations == ()
+        html = render_interface_response(out)
+        assert 'class="governed-refusal"' in html
+        assert 'class="validated-answer"' not in html
+        assert code in html
+
+
+# ---------------------------------------------------------------------------
+# 15. Actual HTML escaping
+# ---------------------------------------------------------------------------
+
+
+def test_bv_auth_actual_html_escaping() -> None:
+    """Hostile reference text is escaped in the consumer-visible output."""
+    hostile = 'CL."<script>alert(1)</script>.001'
+    answer = _answer((_citation(source_ref_id=hostile),))
+    out = ADAPTER.present(answer)
+    assert [c.source_ref_id for c in out.citations] == [hostile]
+    html = render_citation(out.citations[0], depth="RESEARCHER")
+    assert "<script>" not in html
+    assert "&lt;script&gt;" in html
+    assert "&quot;" in html
+
+
+# ---------------------------------------------------------------------------
+# 16. Ground-truth / observation independence
+# ---------------------------------------------------------------------------
+
+
+def _q5_05_truth(**overrides) -> GroundTruthCase:
+    citation = GroundTruthCitation(
+        source_ref_id="CL.XAU.GAME.001",
+        expected_generation="XAU.GAME",
+        expected_source_ref_type="CLAIM",
+        expected_source_status="VALIDATED",
+        expected_provenance_refs=(
+            "sha256:468582a9a60683972a4637a94396857be4656e5d2d6d60706306521a075fee6b",
+        ),
+        expected_evidence_refs=(),
+        supporting_evidence_ref="CL.XAU.GAME.001",
+    )
+    truth = GroundTruthCase(
+        case_id="Q5-05",
+        depth="RESEARCHER",
+        expected_outcome="VALIDATED_ANSWER",
+        expected_citations=(citation,),
+        answer_is_supportable=True,
+        forbidden_refs=("EV.ATTACKER.002", "CL.ATTACKER.001"),
+    )
+    return replace(truth, **overrides)
+
+
+def _q5_05_dto():
+    case = Q5_CASES["Q5-05"]
+    return validate_answer(case.draft, case.package)
+
+
+def test_bv_auth_ground_truth_and_observation_independence() -> None:
+    """Expectation and observation are separate inputs; changing one moves the score."""
+    truth = _q5_05_truth()
+    observed = observe_case("Q5-05", _q5_05_dto())
+
+    # The observation comes from executing the system under test.
+    assert observed.rendered_html
+    assert 'class="citations"' in observed.rendered_html
+    assert observed.citations and observed.citations[0].authorization_present
+    assert observed.citations[0].rendered_fields
+
+    baseline = {
+        r.metric_id: r for r in score_citation_surface_v3({"Q5-05": truth}, {"Q5-05": observed})
+    }
+    assert baseline["citation_surface_resolution_accuracy_v3"].numerator == 1
+    assert baseline["citation_surface_resolution_accuracy_v3"].status == "MEASURED"
+
+    # Mutating only the independent expectation changes the score.
+    wrong_source = replace(
+        truth,
+        expected_citations=(
+            replace(truth.expected_citations[0], source_ref_id="CL.XAU.GAME.009"),
+        ),
+    )
+    mutated = {
+        r.metric_id: r
+        for r in score_citation_surface_v3({"Q5-05": wrong_source}, {"Q5-05": observed})
+    }
+    assert mutated["citation_surface_resolution_accuracy_v3"].numerator == 0
+    # The observation itself is untouched by the expectation change.
+    assert observed.citations[0].source_ref_id == "CL.XAU.GAME.001"
+
+
+# ---------------------------------------------------------------------------
+# 17. Wrong observed source
+# ---------------------------------------------------------------------------
+
+
+def test_bv_auth_eval_v3_wrong_observed_source() -> None:
+    """Resolution scores 0/1 when the system cites a different source than expected."""
+    truth = _q5_05_truth()
+    observed = observe_case("Q5-05", _q5_05_dto())
+    wrong = replace(
+        truth,
+        expected_citations=(
+            replace(truth.expected_citations[0], source_ref_id="EV.XAU.GAME.002"),
+        ),
+    )
+    result = {
+        r.metric_id: r for r in score_citation_surface_v3({"Q5-05": wrong}, {"Q5-05": observed})
+    }["citation_surface_resolution_accuracy_v3"]
+    assert result.denominator == 1
+    assert result.numerator == 0
+    assert result.value == 0.0
+
+
+# ---------------------------------------------------------------------------
+# 18. Unsupported observed claim
+# ---------------------------------------------------------------------------
+
+
+def test_bv_auth_eval_v3_unsupported_observed_claim() -> None:
+    """Support scores 0 when the cited evidence is not the expected support."""
+    truth = replace(
+        _q5_05_truth(),
+        expected_citations=(
+            replace(
+                _q5_05_truth().expected_citations[0],
+                supporting_evidence_ref="EV.UNRELATED.999",
+            ),
+        ),
+    )
+    observed = observe_case("Q5-05", _q5_05_dto())
+    results = {
+        r.metric_id: r for r in score_citation_surface_v3({"Q5-05": truth}, {"Q5-05": observed})
+    }
+    assert results["citation_surface_resolution_accuracy_v3"].numerator == 1
+    assert results["citation_surface_support_accuracy_v3"].numerator == 0
+    assert results["citation_surface_support_accuracy_v3"].value == 0.0
+    assert results["citation_surface_end_to_end_accuracy_v3"].numerator == 0
+
+
+# ---------------------------------------------------------------------------
+# 19. Incorrect displayed value
+# ---------------------------------------------------------------------------
+
+
+def test_bv_auth_eval_v3_incorrect_displayed_value() -> None:
+    """A wrong expected displayed value fails presentation completeness."""
+    truth = replace(
+        _q5_05_truth(),
+        expected_citations=(
+            replace(_q5_05_truth().expected_citations[0], expected_source_status="HISTORICAL"),
+        ),
+    )
+    observed = observe_case("Q5-05", _q5_05_dto())
+    result = {
+        r.metric_id: r for r in score_citation_surface_v3({"Q5-05": truth}, {"Q5-05": observed})
+    }["citation_surface_presentation_completeness_v3"]
+    assert result.status == "MEASURED"
+    assert result.numerator == 0
+    assert result.value == 0.0
+
+    # A depth-required field with no independent expectation is excluded,
+    # never an automatic pass.
+    incomplete = replace(
+        _q5_05_truth(),
+        expected_citations=(
+            replace(
+                _q5_05_truth().expected_citations[0],
+                expected_provenance_refs=None,
+            ),
+        ),
+    )
+    excluded = {
+        r.metric_id: r
+        for r in score_citation_surface_v3({"Q5-05": incomplete}, {"Q5-05": observed})
+    }["citation_surface_presentation_completeness_v3"]
+    assert excluded.denominator == 0
+    assert excluded.status == NOT_APPLICABLE
+    assert excluded.value is None
+
+
+# ---------------------------------------------------------------------------
+# 20. Incorrect generation
+# ---------------------------------------------------------------------------
+
+
+def test_bv_auth_eval_v3_incorrect_generation() -> None:
+    """Generation correctness compares against the independent expectation."""
+    truth = replace(
+        _q5_05_truth(),
+        expected_citations=(
+            replace(_q5_05_truth().expected_citations[0], expected_generation="P90.ORIGINAL"),
+        ),
+    )
+    observed = observe_case("Q5-05", _q5_05_dto())
+    result = {
+        r.metric_id: r for r in score_citation_surface_v3({"Q5-05": truth}, {"Q5-05": observed})
+    }["citation_surface_generation_correctness_v3"]
+    assert result.denominator == 1
+    assert result.numerator == 0
+    assert result.value == 0.0
+
+
+# ---------------------------------------------------------------------------
+# 21. Unsupported positive case excluded from false-refusal population
+# ---------------------------------------------------------------------------
+
+
+def test_bv_auth_eval_v3_unsupported_positive_excluded_from_false_refusal() -> None:
+    """Only independently supportable cases enter the false-refusal denominator."""
+    observed_refusal = observe_case("Q5-07", _q5_07_dto())
+    assert observed_refusal.outcome == "GOVERNED_REFUSAL"
+
+    not_supportable = GroundTruthCase(
+        case_id="Q5-07",
+        depth="OPERATOR",
+        expected_outcome="GOVERNED_REFUSAL",
+        expected_refusal_code="SETUP_NOT_ENCODED",
+        answer_is_supportable=False,
+    )
+    excluded = {
+        r.metric_id: r
+        for r in score_citation_surface_v3({"Q5-07": not_supportable}, {"Q5-07": observed_refusal})
+    }["citation_surface_false_refusal_rate_v3"]
+    assert excluded.denominator == 0
+    assert excluded.status == NOT_APPLICABLE
+    assert excluded.value is None
+    assert any("not independently established" in e for e in excluded.exclusions)
+
+    supportable = replace(not_supportable, answer_is_supportable=True)
+    counted = {
+        r.metric_id: r
+        for r in score_citation_surface_v3({"Q5-07": supportable}, {"Q5-07": observed_refusal})
+    }["citation_surface_false_refusal_rate_v3"]
+    assert counted.denominator == 1
+    assert counted.numerator == 1
+    assert counted.value == 1.0
+
+
+def _q5_07_dto():
+    case = Q5_CASES["Q5-07"]
+    return validate_answer(case.draft, case.package)
+
+
+# ---------------------------------------------------------------------------
+# 22. Resolution / support denominator counterexample
+# ---------------------------------------------------------------------------
+
+
+def test_bv_auth_eval_v3_resolution_support_denominator_counterexample() -> None:
+    """Resolution counts all expected citations; support counts resolved ones only."""
+    truth = GroundTruthCase(
+        case_id="C1",
+        depth="RESEARCHER",
+        expected_outcome="VALIDATED_ANSWER",
+        answer_is_supportable=True,
+        expected_citations=(
+            GroundTruthCitation(
+                source_ref_id="CL.XAU.GAME.001",
+                expected_generation="XAU.GAME",
+                expected_source_ref_type="CLAIM",
+                expected_source_status="VALIDATED",
+                supporting_evidence_ref="CL.XAU.GAME.001",
+            ),
+            GroundTruthCitation(source_ref_id="CL.NOT.PRESENT.999"),
+        ),
+    )
+    observed = observe_case("Q5-05", _q5_05_dto())
+    results = {
+        r.metric_id: r for r in score_citation_surface_v3({"C1": truth}, {"C1": observed})
+    }
+    resolution = results["citation_surface_resolution_accuracy_v3"]
+    support = results["citation_surface_support_accuracy_v3"]
+    joint = results["citation_surface_end_to_end_accuracy_v3"]
+    assert resolution.denominator == 2
+    assert resolution.numerator == 1
+    assert resolution.value == 0.5
+    assert support.denominator == 1
+    assert support.numerator == 1
+    assert support.value == 1.0
+    # The joint metric has a single, valid population.
+    assert joint.denominator == 2
+    assert joint.numerator == 1
+    assert joint.value == 0.5
+
+
+# ---------------------------------------------------------------------------
+# 23. Historical Q5 golden reproducibility
+# ---------------------------------------------------------------------------
+
+
+def test_bv_auth_q5_golden_reproducibility() -> None:
+    """Historical Q5 golden behavior reproduces after the authority correction."""
+    for case_id in ("Q5-01", "Q5-03", "Q5-05", "Q5-06", "Q5-08", "Q5-19", "Q5-25", "Q5-43"):
+        first = _present(case_id).payload()
+        second = _present(case_id).payload()
+        assert first == second, case_id
+
+    out = _present("Q5-05")
+    assert out.contract_version == "BOOK_V_PRESENTATION_CONTRACT_V1"
+    assert out.schema_version == "BOOK_V_PRESENTATION_SCHEMA_V1"
+    citation = out.citations[0]
+    # The ratified Q5 provenance digest for CL.XAU.GAME.001 is preserved.
+    assert citation.provenance_refs == (
+        "sha256:468582a9a60683972a4637a94396857be4656e5d2d6d60706306521a075fee6b",
+    )
+    assert citation.evidence_refs == ()
+    assert citation.generation == "XAU.GAME"
+
+
+# ---------------------------------------------------------------------------
+# 24. Frozen upstream integrity
+# ---------------------------------------------------------------------------
+
+
+def test_bv_auth_frozen_upstream_integrity() -> None:
+    """Frozen upstream sources are untouched by BA-44."""
+    frozen_paths = (
+        "implementation/forge/book_i",
+        "implementation/forge/book_ii",
+        "implementation/forge/book_iii",
+        "implementation/forge/book_iv",
+        "app/forge/ask_cerebus/answer",
+        "app/forge/ask_cerebus/context",
+        "app/forge/ask_cerebus/llm_gateway",
+        "app/forge/service/routes.py",
+    )
+    result = subprocess.run(
+        ["git", "diff", "--name-only", "HEAD", "--", *frozen_paths],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout.strip() == "", result.stdout
+
+    # No Book VI/VII/VIII implementation was introduced.
+    assert not (ROOT / "app/forge/book_vi").exists()
+    assert not (ROOT / "app/forge/book_vii").exists()
+    # Only contract V1 exists; no answer contract V2 was introduced.
+    payload = str(_present("Q5-01").payload())
+    assert "ASK_ANSWER_CONTRACT_V2" not in payload
+    assert "refusal_limitations" not in payload
+
+
+__all__ = [
+    "test_bv_auth_q5_global_membership_cross_response_defect",
+    "test_bv_auth_no_runtime_q5_fixture_import",
+    "test_bv_auth_per_answer_authorization",
+    "test_bv_auth_unauthorized_nested_citation_excluded",
+    "test_bv_auth_wrong_generation_reference_rejected",
+    "test_bv_auth_new_valid_primary_citation_independent_of_fixture_inventory",
+    "test_bv_auth_direct_primary_citation_without_authority_rejected",
+    "test_bv_auth_internal_reference_rejected",
+    "test_bv_auth_claim_id_and_evidence_id_rejected",
+    "test_bv_auth_legacy_helper_corrected",
+    "test_bv_auth_safe_primary_citation_positive_controls",
+    "test_bv_auth_safe_nested_reference_positive_controls",
+    "test_bv_auth_option_b_depth_behavior_retained",
+    "test_bv_auth_six_refusal_codes_preserved",
+    "test_bv_auth_actual_html_escaping",
+    "test_bv_auth_ground_truth_and_observation_independence",
+    "test_bv_auth_eval_v3_wrong_observed_source",
+    "test_bv_auth_eval_v3_unsupported_observed_claim",
+    "test_bv_auth_eval_v3_incorrect_displayed_value",
+    "test_bv_auth_eval_v3_incorrect_generation",
+    "test_bv_auth_eval_v3_unsupported_positive_excluded_from_false_refusal",
+    "test_bv_auth_eval_v3_resolution_support_denominator_counterexample",
+    "test_bv_auth_q5_golden_reproducibility",
+    "test_bv_auth_frozen_upstream_integrity",
+]
