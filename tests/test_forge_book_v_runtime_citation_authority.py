@@ -898,26 +898,64 @@ def test_bv_auth_q5_golden_reproducibility() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_bv_auth_frozen_upstream_integrity() -> None:
-    """Frozen upstream sources are untouched by BA-44."""
-    frozen_paths = (
-        "implementation/forge/book_i",
-        "implementation/forge/book_ii",
-        "implementation/forge/book_iii",
-        "implementation/forge/book_iv",
-        "app/forge/ask_cerebus/answer",
-        "app/forge/ask_cerebus/context",
-        "app/forge/ask_cerebus/llm_gateway",
-        "app/forge/service/routes.py",
-    )
+BA45_BASELINE = "fbf220a1f23e62814b11de95677746266d8db4ec"
+
+#: Paths BA-45 explicitly authorized IV.5 to amend (§0 of the directive).
+#: Enumerated rather than inferred so nothing else can drift in unnoticed.
+BA45_AUTHORIZED_IV5 = frozenset(
+    {
+        "app/forge/ask_cerebus/answer/citation_authority.py",
+        "app/forge/ask_cerebus/answer/schema.py",
+        "app/forge/ask_cerebus/answer/service.py",
+        "app/forge/ask_cerebus/answer/__init__.py",
+    }
+)
+
+
+def _diff_against(baseline: str, paths: tuple[str, ...]) -> set[str]:
     result = subprocess.run(
-        ["git", "diff", "--name-only", "HEAD", "--", *frozen_paths],
+        ["git", "diff", "--name-only", baseline, "--", *paths],
         cwd=ROOT,
         capture_output=True,
         text=True,
         check=True,
     )
-    assert result.stdout.strip() == "", result.stdout
+    return {line for line in result.stdout.split() if line}
+
+
+def test_bv_auth_frozen_upstream_integrity() -> None:
+    """Frozen upstream sources are untouched by BA-44.
+
+    BA-45 §9: integrity is proven against the pinned BA-44 baseline commit, not
+    against a clean working tree. Book I–III, the IV.5 directory as a whole and
+    every unrelated IV.5 file stay byte-identical; only the BA-45 authorized
+    IV.5 amendment files may differ, and nothing else in ``app/forge`` may.
+    """
+    frozen_paths = (
+        "implementation/forge/book_i",
+        "implementation/forge/book_ii",
+        "implementation/forge/book_iii",
+        "implementation/forge/book_iv",
+        "app/forge/ask_cerebus/context",
+        "app/forge/ask_cerebus/llm_gateway",
+        "app/forge/service/routes.py",
+    )
+    assert _diff_against(BA45_BASELINE, frozen_paths) == set()
+
+    # The IV.5 directory may differ only in the authorized amendment files.
+    answer_changed = _diff_against(BA45_BASELINE, ("app/forge/ask_cerebus/answer",))
+    assert answer_changed <= BA45_AUTHORIZED_IV5, sorted(answer_changed)
+    # Everything outside the authorized amendment is still frozen.
+    assert _diff_against(
+        BA45_BASELINE, ("app/forge",)
+    ) <= BA45_AUTHORIZED_IV5 | {
+        "app/forge/book_v/presentation/citation_policy.py",
+        "app/forge/book_v/presentation/adapter.py",
+        "app/forge/book_v/presentation/model.py",
+        "app/forge/book_v/ui/components.py",
+        "app/forge/ask_cerebus/evaluation/citation_surface_v4.py",
+        "app/forge/ask_cerebus/evaluation/versions.py",
+    }
 
     # No Book VI/VII/VIII implementation was introduced.
     assert not (ROOT / "app/forge/book_vi").exists()

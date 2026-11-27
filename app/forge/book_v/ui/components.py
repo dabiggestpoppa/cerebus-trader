@@ -69,22 +69,45 @@ def render_depth_badge(depth: str) -> str:
     )
 
 
-def _authorization(citation: BookVCitation) -> CitationAuthorization | None:
+def _authorization(
+    citation: BookVCitation, answer_id: str | None = None
+) -> CitationAuthorization | None:
     """Return the citation's authorization proof, or None when it is invalid.
 
     A ``BookVCitation`` is publicly constructible, so the instance alone is
     never treated as proof. The renderer requires a minted
     :class:`CitationAuthorization` that agrees with the citation it is
-    attached to: same response, same primary reference, same generation.
+    attached to on every displayed field: enclosing response, source identity,
+    source type, source status, generation and the exact nested arrays.
+
+    ``answer_id`` is the enclosing response's identity. When supplied -- as it
+    always is on the real rendering path -- a token minted for another response
+    is refused, so authority cannot be transplanted between answers. When a
+    displayed field was mutated after projection, the agreement check fails and
+    the citation renders as unavailable rather than disclosing the mutation.
     """
     authorization = citation.authorization
     if not isinstance(authorization, CitationAuthorization):
         return None
     if not authorization.answer_id:
         return None
+    if answer_id is not None and authorization.answer_id != answer_id:
+        return None
     if authorization.source_ref_id != citation.source_ref_id:
         return None
+    if authorization.source_ref_type != citation.source_ref_type:
+        return None
+    if authorization.source_status != citation.source_status:
+        return None
     if authorization.generation != citation.generation:
+        return None
+    if authorization.provenance_refs != tuple(citation.provenance_refs):
+        return None
+    if authorization.evidence_refs != tuple(citation.evidence_refs):
+        return None
+    if authorization.supporting_evidence_refs != tuple(
+        citation.supporting_evidence_refs
+    ):
         return None
     return authorization
 
@@ -105,7 +128,11 @@ def _render_unavailable_citation(depth: str) -> str:
     )
 
 
-def render_citation(citation: BookVCitation, depth: str = "BEGINNER") -> str:
+def render_citation(
+    citation: BookVCitation,
+    depth: str = "BEGINNER",
+    answer_id: str | None = None,
+) -> str:
     """Render a single citation with depth-aware safe provenance fields.
 
     Implements BV-F1-04: preserve model generation in citations. The
@@ -123,10 +150,15 @@ def render_citation(citation: BookVCitation, depth: str = "BEGINNER") -> str:
       RESEARCHER: + provenance_refs + evidence_refs
 
     At RESEARCHER depth, authorized nested references are rendered per
-    element from the citation's authorization; when elements had to be
-    omitted because they could not be proven to belong to this response, a
-    truthful "expanded provenance incomplete" state is rendered in place of
-    inventing or guessing provenance.
+    element from the citation's authorization, together with the supporting
+    evidence IV.5 validated (which may not be separately cited) and a truthful
+    completeness indicator. When elements had to be omitted because they could
+    not be proven to belong to this response, an "expanded provenance
+    incomplete" state is rendered in place of inventing or guessing provenance.
+
+    ``answer_id`` binds the render to the enclosing response. The real path
+    (:func:`render_validated_answer`) always supplies it, so a citation
+    authorization minted for one answer never renders inside another.
     """
     if depth not in VALID_DEPTHS:
         raise ValueError(f"Invalid answer depth: {depth!r}")
@@ -135,7 +167,7 @@ def render_citation(citation: BookVCitation, depth: str = "BEGINNER") -> str:
             "Book V UI rendering accepts only BookVCitation; "
             f"got {type(citation).__name__!r}"
         )
-    authorization = _authorization(citation)
+    authorization = _authorization(citation, answer_id)
     if authorization is None:
         return _render_unavailable_citation(depth)
 
@@ -151,27 +183,38 @@ def render_citation(citation: BookVCitation, depth: str = "BEGINNER") -> str:
         )
     parts.append(f'<span class="citation-generation">{_escape(citation.generation)}</span>')
     if depth == "RESEARCHER":
-        provenance_refs = tuple(
-            r for r in citation.provenance_refs
-            if r in authorization.authorized_nested
-        )
-        if provenance_refs:
+        if authorization.provenance_refs:
             prov = "".join(
                 f'<span class="provenance-ref">{_escape(r)}</span>'
-                for r in provenance_refs
+                for r in authorization.provenance_refs
             )
             parts.append(f'<span class="citation-provenance-refs">{prov}</span>')
-        evidence_refs = tuple(
-            r for r in citation.evidence_refs
-            if r in authorization.authorized_nested
-        )
-        if evidence_refs:
+        if authorization.evidence_refs:
             ev = "".join(
                 f'<span class="evidence-ref">{_escape(r)}</span>'
-                for r in evidence_refs
+                for r in authorization.evidence_refs
             )
             parts.append(f'<span class="citation-evidence-refs">{ev}</span>')
-        if authorization.nested_omitted:
+        if authorization.supporting_evidence_refs:
+            support = "".join(
+                f'<span class="supporting-evidence-ref">{_escape(r)}</span>'
+                for r in authorization.supporting_evidence_refs
+            )
+            parts.append(
+                f'<span class="citation-supporting-evidence">{support}</span>'
+            )
+        status = authorization.provenance_status
+        if status == "COMPLETE":
+            parts.append(
+                '<span class="citation-provenance-complete">'
+                "expanded provenance verified</span>"
+            )
+        elif status == "UNAVAILABLE":
+            parts.append(
+                '<span class="citation-provenance-unavailable">'
+                "no expanded provenance available</span>"
+            )
+        elif status == "INCOMPLETE" or authorization.nested_omitted:
             parts.append(
                 '<span class="citation-provenance-incomplete">'
                 "expanded provenance incomplete</span>"
@@ -184,18 +227,23 @@ def render_citation(citation: BookVCitation, depth: str = "BEGINNER") -> str:
 
 
 def render_citations(
-    citations: tuple[BookVCitation, ...], depth: str = "BEGINNER"
+    citations: tuple[BookVCitation, ...],
+    depth: str = "BEGINNER",
+    answer_id: str | None = None,
 ) -> str:
     """Render all citations as a bounded, attributed list.
 
     Depth is passed through to each citation renderer so the correct
-    field set is shown per citation depth.
+    field set is shown per citation depth. ``answer_id`` is the enclosing
+    response identity and is forwarded so each citation is bound to it.
     """
     if depth not in VALID_DEPTHS:
         raise ValueError(f"Invalid answer depth: {depth!r}")
     if not citations:
         return '<div class="citations" aria-label="No citations"></div>'
-    items = "".join(render_citation(c, depth=depth) for c in citations)
+    items = "".join(
+        render_citation(c, depth=depth, answer_id=answer_id) for c in citations
+    )
     return f'<div class="citations">{items}</div>'
 
 
@@ -348,7 +396,9 @@ def render_validated_answer(response: BookVInterfaceResponse) -> str:
     """
     sections_html = render_answer_sections(response.sections)
     claims_html = "".join(render_claim(c) for c in response.claims)
-    citations_html = render_citations(response.citations, depth=response.depth)
+    citations_html = render_citations(
+        response.citations, depth=response.depth, answer_id=response.answer_id
+    )
     numbers_html = render_numbers(response.numbers)
     limitations_html = render_limitations(response.limitations)
     depth_html = render_depth_badge(response.depth)

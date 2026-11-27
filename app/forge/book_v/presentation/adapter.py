@@ -169,9 +169,10 @@ class PresentationAdapter:
         unauthorized primary reference (internal identity, foreign-response
         identity, or a generation the response does not declare) is omitted
         entirely -- it is never displayed as an authorized citation. Nested
-        elements are filtered element by element by the policy; the minted
-        :class:`CitationAuthorization` is the only proof the renderer accepts.
-        Original ordering is preserved and no reference is invented.
+        elements come from the policy decision, which consumes the IV.5
+        ``CITATION_AUTHORITY_CONTRACT_V1`` sidecar when the answer carries one;
+        the minted :class:`CitationAuthorization` is the only proof the renderer
+        accepts. Original ordering is preserved and no reference is invented.
         """
         projected: list[BookVCitation] = []
         for citation in answer.citations:
@@ -186,6 +187,8 @@ class PresentationAdapter:
                     provenance_refs=decision.provenance_refs,
                     evidence_refs=decision.evidence_refs,
                     generation=citation.generation,
+                    supporting_evidence_refs=decision.supporting_evidence_refs,
+                    provenance_status=decision.provenance_status,
                     authorization=decision.authorization,
                 )
             )

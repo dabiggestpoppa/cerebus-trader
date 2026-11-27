@@ -1159,8 +1159,13 @@ def test_bv_cite_safety_direct_renderer_bypassed() -> None:
         CitationAuthorization(
             answer_id="ANS." + "0" * 32,
             source_ref_id="CL.XAU.GAME.001",
+            source_ref_type="CLAIM",
+            source_status="VALIDATED",
             generation="XAU.GAME",
-            authorized_nested=frozenset({"TERM.REKEY"}),
+            provenance_refs=("TERM.REKEY",),
+            evidence_refs=(),
+            supporting_evidence_refs=(),
+            provenance_status="COMPLETE",
             nested_omitted=False,
         )
 

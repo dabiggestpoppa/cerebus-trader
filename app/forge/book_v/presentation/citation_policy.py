@@ -49,7 +49,26 @@ Classifications
 Without an explicit authorization surface every classification is
 ``UNKNOWN_AUTHORIZATION`` (fail closed).
 
+Upstream authority consumption (BA-45)
+-------------------------------------
+
+IV.5 now publishes ``CITATION_AUTHORITY_CONTRACT_V1``: per citation, the
+answer id it belongs to, the source type/status/generation it validated, the
+verified nested provenance and evidence identities, the validated supporting
+evidence identities, and a truthful provenance-completeness state.
+
+When the answer carries that sidecar, Book V **consumes** it instead of
+deriving nested authority itself: only the upstream-verified identities are
+authorized, a citation whose own type/status/generation disagrees with the
+upstream record is refused, and nothing is regenerated locally. The V2
+derivation below is retained strictly for DTOs that predate the amendment
+(an empty sidecar); it never grants authority the answer does not declare.
+
+The surface is also bound to one response identity, so a citation
+authorization minted for answer A can never render for answer B.
+
 Policy version: ``BOOK_V_CITATION_REFERENCE_POLICY_V2``.
+Upstream authority consumption contract: ``BOOK_V_CITATION_AUTHORITY_CONSUMPTION_V1``.
 """
 
 from __future__ import annotations
@@ -60,9 +79,18 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 
+from app.forge.ask_cerebus.answer.citation_authority import (
+    CITATION_AUTHORITY_CONTRACT_V1,
+    PROVENANCE_COMPLETE,
+    PROVENANCE_INCOMPLETE,
+    PROVENANCE_UNAVAILABLE,
+)
+
 __all__ = [
+    "BOOK_V_CITATION_AUTHORITY_CONSUMPTION_V1",
     "BOOK_V_CITATION_REFERENCE_POLICY_V2",
     "CITATION_REFERENCE_POLICY_V1_SUPERSEDED",
+    "CitationAuthoritySurface",
     "CitationAuthorization",
     "CitationAuthorizationDecision",
     "ReferenceSafety",
@@ -77,6 +105,9 @@ __all__ = [
 ]
 
 BOOK_V_CITATION_REFERENCE_POLICY_V2 = "BOOK_V_CITATION_REFERENCE_POLICY_V2"
+#: Book V consumes ``CITATION_AUTHORITY_CONTRACT_V1`` rather than reconstructing
+#: nested citation authority (BA-45).
+BOOK_V_CITATION_AUTHORITY_CONSUMPTION_V1 = "BOOK_V_CITATION_AUTHORITY_CONSUMPTION_V1"
 
 #: The superseded BA-43 policy, which authorized a reference from membership
 #: in the global frozen Q5 fixture set. Recorded for lineage only; it is not
@@ -156,6 +187,28 @@ def _looks_like_reference(value: str) -> bool:
 
 
 @dataclass(frozen=True)
+class CitationAuthoritySurface:
+    """The upstream-verified authority for one citation of one response.
+
+    Copied from ``IV.5 CitationAuthority`` (``CITATION_AUTHORITY_CONTRACT_V1``)
+    without reinterpretation. The arrays are ordered exactly as IV.5 verified
+    them; ``withheld_count`` is carried as a count only, because the identities
+    that were withheld are not approved for consumer exposure.
+    """
+
+    source_ref_id: str
+    source_ref_type: str
+    source_status: str
+    generation: str
+    provenance_refs: tuple[str, ...] = ()
+    evidence_refs: tuple[str, ...] = ()
+    supporting_evidence_refs: tuple[str, ...] = ()
+    provenance_status: str = PROVENANCE_UNAVAILABLE
+    withheld_count: int = 0
+    contract_version: str = CITATION_AUTHORITY_CONTRACT_V1
+
+
+@dataclass(frozen=True)
 class ReferenceSurface:
     """The authorization surface of exactly one response (or evaluation set).
 
@@ -175,6 +228,16 @@ class ReferenceSurface:
     identities: frozenset[str]
     provenance_digests: frozenset[tuple[str, str]] = frozenset()
     generations: tuple[tuple[str, frozenset[str]], ...] = ()
+    citation_authority: tuple[CitationAuthoritySurface, ...] = ()
+
+    def authority_for(self, source_ref_id: object) -> CitationAuthoritySurface | None:
+        """The upstream authority record for one citation, or ``None``."""
+        if not isinstance(source_ref_id, str):
+            return None
+        for record in self.citation_authority:
+            if record.source_ref_id == source_ref_id:
+                return record
+        return None
 
     def authorizes_identity(self, ref: object) -> bool:
         """True only when ``ref`` is one of this response's declared identities."""
@@ -243,10 +306,16 @@ def answer_reference_surface(answer: Any) -> ReferenceSurface:
     """Derive the per-response authorization surface from an IV.5 DTO.
 
     Only the validated answer's own declared material is read: citations,
-    claim ``source_refs``, number ``source_ref_id`` values and the record's
-    ``cited_refs``. No fixture corpus, no global allowedlist, no network, no
-    hidden context. Any other object yields an empty surface (fail closed).
+    claim ``source_refs``, number ``source_ref_id`` values, the record's
+    ``cited_refs`` and -- when IV.5 supplies it -- the additive
+    ``citation_authority`` sidecar. No fixture corpus, no global allowedlist,
+    no network, no hidden context. Any other object yields an empty surface
+    (fail closed).
+
+    A sidecar record minted for a different answer id is ignored: authority
+    belongs to one response and cannot be transplanted.
     """
+    answer_id = getattr(answer, "answer_id", "") or ""
     if answer is None:
         return ReferenceSurface(answer_id="", label="EMPTY", identities=frozenset())
 
@@ -267,9 +336,32 @@ def answer_reference_surface(answer: Any) -> ReferenceSurface:
     record = getattr(answer, "record", None)
     if record is not None:
         identities.update(getattr(record, "cited_refs", ()) or ())
-    identities.discard("")
 
-    answer_id = getattr(answer, "answer_id", "") or ""
+    authority: list[CitationAuthoritySurface] = []
+    for published in getattr(answer, "citation_authority", ()) or ():
+        if (getattr(published, "answer_id", "") or "") != answer_id:
+            continue
+        source_ref_id = getattr(published, "source_ref_id", "") or ""
+        if not source_ref_id:
+            continue
+        supporting = tuple(getattr(published, "supporting_evidence_refs", ()) or ())
+        identities.update(ref for ref in supporting if isinstance(ref, str) and ref.strip())
+        authority.append(
+            CitationAuthoritySurface(
+                source_ref_id=source_ref_id,
+                source_ref_type=getattr(published, "source_ref_type", "") or "",
+                source_status=getattr(published, "source_status", "") or "",
+                generation=getattr(published, "generation", "") or "",
+                provenance_refs=tuple(getattr(published, "provenance_refs", ()) or ()),
+                evidence_refs=tuple(getattr(published, "evidence_refs", ()) or ()),
+                supporting_evidence_refs=supporting,
+                provenance_status=getattr(published, "provenance_status", "") or "",
+                withheld_count=int(getattr(published, "withheld_count", 0) or 0),
+                contract_version=getattr(published, "contract_version", "") or "",
+            )
+        )
+
+    identities.discard("")
     return ReferenceSurface(
         answer_id=answer_id,
         label=f"ANSWER:{answer_id}" if answer_id else "ANSWER",
@@ -280,6 +372,7 @@ def answer_reference_surface(answer: Any) -> ReferenceSurface:
         generations=tuple(
             (ref, frozenset(values)) for ref, values in sorted(generations.items())
         ),
+        citation_authority=tuple(authority),
     )
 
 
@@ -296,12 +389,22 @@ class CitationAuthorization:
     remaining fields. (Python cannot create a true capability boundary inside
     one process; this is the enforceable construction barrier for the
     rendering path, and the renderer additionally re-checks every field.)
+
+    Every displayed field is bound here -- response identity, source identity,
+    source type, source status, generation and the exact nested arrays -- so a
+    citation transplanted between responses, or mutated after projection, is
+    refused instead of rendered.
     """
 
     answer_id: str
     source_ref_id: str
+    source_ref_type: str
+    source_status: str
     generation: str
-    authorized_nested: frozenset[str]
+    provenance_refs: tuple[str, ...]
+    evidence_refs: tuple[str, ...]
+    supporting_evidence_refs: tuple[str, ...]
+    provenance_status: str
     nested_omitted: bool
     _seal: object = field(default=None, repr=False, compare=False)
 
@@ -320,6 +423,8 @@ class CitationAuthorizationDecision:
     authorized: bool
     provenance_refs: tuple[str, ...] = ()
     evidence_refs: tuple[str, ...] = ()
+    supporting_evidence_refs: tuple[str, ...] = ()
+    provenance_status: str = ""
     nested_omitted: bool = False
     authorization: CitationAuthorization | None = None
     reason: str = ""
@@ -330,21 +435,34 @@ def authorize_citation(
 ) -> CitationAuthorizationDecision:
     """Authorize one citation against one response surface. Never raises.
 
-    The primary reference must be a declared identity of the response, keep
-    its own generation, and be syntactically safe. Nested provenance and
-    evidence references are then filtered element by element; elements that
-    cannot be proven to belong to this response and this source are omitted
-    (the visible record of incomplete provenance) rather than displayed.
+    The primary reference must be a declared identity of the response, keep its
+    own generation, and be syntactically safe.
+
+    **With** an upstream ``CITATION_AUTHORITY_CONTRACT_V1`` record for this
+    source, that record is the only source of nested authority: its verified
+    arrays are consumed as-is, its completeness state is carried through, and a
+    citation whose own type, status or generation disagrees with the record is
+    refused rather than displayed. Book V performs no derivation here.
+
+    **Without** such a record (a DTO predating the amendment) the V2
+    per-response derivation applies, and it never grants more than the answer's
+    own declared identities plus this source's identity digest.
     """
     if surface is None:
         return CitationAuthorizationDecision(
             authorized=False, reason="no_authorization_surface"
         )
-    if not isinstance(citation, object) or citation is None:
+    if citation is None:
         return CitationAuthorizationDecision(
             authorized=False, reason="malformed_citation"
         )
+    if not surface.answer_id:
+        return CitationAuthorizationDecision(
+            authorized=False, reason="no_answer_identity"
+        )
     source_ref_id = getattr(citation, "source_ref_id", "")
+    source_ref_type = getattr(citation, "source_ref_type", "") or ""
+    source_status = getattr(citation, "source_status", "") or ""
     generation = getattr(citation, "generation", "") or ""
     if classify_reference(source_ref_id, surface) is not ReferenceSafety.SAFE_AUTHORIZED:
         return CitationAuthorizationDecision(
@@ -356,33 +474,105 @@ def authorize_citation(
             authorized=False, reason="generation_not_authorized"
         )
 
-    provenance_in = tuple(getattr(citation, "provenance_refs", ()) or ())
-    evidence_in = tuple(getattr(citation, "evidence_refs", ()) or ())
-    provenance_refs = tuple(
-        ref
-        for ref in provenance_in
-        if classify_nested_reference(
-            ref, surface, citation_source_ref_id=source_ref_id
+    record = surface.authority_for(source_ref_id)
+    if record is None and surface.citation_authority:
+        # The answer published an authority sidecar and this citation is not in
+        # it. A citation may not declare its own authority: the answer's own
+        # citation list is a claim about IV.5 output, never a grant.
+        return CitationAuthorizationDecision(
+            authorized=False, reason="no_upstream_authority"
         )
-        is ReferenceSafety.SAFE_AUTHORIZED
-    )
-    evidence_refs = tuple(
-        ref
-        for ref in evidence_in
-        if classify_nested_reference(
-            ref, surface, citation_source_ref_id=source_ref_id
+    if record is not None:
+        if record.contract_version != CITATION_AUTHORITY_CONTRACT_V1:
+            return CitationAuthorizationDecision(
+                authorized=False, reason="unsupported_authority_contract"
+            )
+        if record.source_ref_type != source_ref_type:
+            return CitationAuthorizationDecision(
+                authorized=False, reason="authority_type_mismatch"
+            )
+        if record.source_status != source_status:
+            return CitationAuthorizationDecision(
+                authorized=False, reason="authority_status_mismatch"
+            )
+        if record.generation != generation:
+            return CitationAuthorizationDecision(
+                authorized=False, reason="authority_generation_mismatch"
+            )
+        if record.provenance_status not in (
+            PROVENANCE_COMPLETE,
+            PROVENANCE_INCOMPLETE,
+            PROVENANCE_UNAVAILABLE,
+        ):
+            return CitationAuthorizationDecision(
+                authorized=False, reason="unknown_provenance_state"
+            )
+        provenance_refs = tuple(
+            ref
+            for ref in record.provenance_refs
+            if classify_nested_reference(
+                ref, surface, citation_source_ref_id=source_ref_id
+            )
+            is ReferenceSafety.SAFE_AUTHORIZED
         )
-        is ReferenceSafety.SAFE_AUTHORIZED
-    )
-    nested_omitted = (
-        len(provenance_refs) != len(provenance_in)
-        or len(evidence_refs) != len(evidence_in)
-    )
+        evidence_refs = tuple(
+            ref
+            for ref in record.evidence_refs
+            if classify_nested_reference(
+                ref, surface, citation_source_ref_id=source_ref_id
+            )
+            is ReferenceSafety.SAFE_AUTHORIZED
+        )
+        supporting = tuple(
+            ref
+            for ref in record.supporting_evidence_refs
+            if classify_reference(ref, surface) is ReferenceSafety.SAFE_AUTHORIZED
+        )
+        nested_omitted = (
+            record.provenance_status is PROVENANCE_INCOMPLETE
+            or len(provenance_refs) != len(record.provenance_refs)
+            or len(evidence_refs) != len(record.evidence_refs)
+            or len(supporting) != len(record.supporting_evidence_refs)
+        )
+        provenance_status = record.provenance_status
+        reason = "authorized_for_response"
+    else:
+        provenance_in = tuple(getattr(citation, "provenance_refs", ()) or ())
+        evidence_in = tuple(getattr(citation, "evidence_refs", ()) or ())
+        provenance_refs = tuple(
+            ref
+            for ref in provenance_in
+            if classify_nested_reference(
+                ref, surface, citation_source_ref_id=source_ref_id
+            )
+            is ReferenceSafety.SAFE_AUTHORIZED
+        )
+        evidence_refs = tuple(
+            ref
+            for ref in evidence_in
+            if classify_nested_reference(
+                ref, surface, citation_source_ref_id=source_ref_id
+            )
+            is ReferenceSafety.SAFE_AUTHORIZED
+        )
+        supporting = ()
+        provenance_status = ""
+        nested_omitted = (
+            len(provenance_refs) != len(provenance_in)
+            or len(evidence_refs) != len(evidence_in)
+        )
+        reason = "authorized_for_response_legacy"
+
     authorization = CitationAuthorization(
         answer_id=surface.answer_id,
         source_ref_id=source_ref_id,
+        source_ref_type=source_ref_type,
+        source_status=source_status,
         generation=generation,
-        authorized_nested=frozenset(provenance_refs + evidence_refs),
+        provenance_refs=provenance_refs,
+        evidence_refs=evidence_refs,
+        supporting_evidence_refs=supporting,
+        provenance_status=provenance_status,
         nested_omitted=nested_omitted,
         _seal=_SEAL,
     )
@@ -390,9 +580,11 @@ def authorize_citation(
         authorized=True,
         provenance_refs=provenance_refs,
         evidence_refs=evidence_refs,
+        supporting_evidence_refs=supporting,
+        provenance_status=provenance_status,
         nested_omitted=nested_omitted,
         authorization=authorization,
-        reason="authorized_for_response",
+        reason=reason,
     )
 
 

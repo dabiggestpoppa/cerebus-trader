@@ -46,6 +46,11 @@ class BookVCitation:
     presentation adapter for this citation. It is not serialized, and a
     citation without a valid authorization is not rendered as an authorized
     citation (BA-44).
+
+    ``supporting_evidence_refs`` and ``provenance_status`` are the BA-45
+    upstream authority projection: evidence IV.5 validated as supporting the
+    claims that cite this source, and the truthful completeness of the expanded
+    provenance. Both are copied from the authority sidecar, never derived here.
     """
 
     source_ref_id: str
@@ -54,6 +59,8 @@ class BookVCitation:
     provenance_refs: tuple[str, ...] = ()
     evidence_refs: tuple[str, ...] = ()
     generation: str = ""
+    supporting_evidence_refs: tuple[str, ...] = ()
+    provenance_status: str = ""
     authorization: CitationAuthorization | None = None
 
 
@@ -138,6 +145,8 @@ class BookVInterfaceResponse:
                     "provenance_refs": list(c.provenance_refs),
                     "evidence_refs": list(c.evidence_refs),
                     "generation": c.generation,
+                    "supporting_evidence_refs": list(c.supporting_evidence_refs),
+                    "provenance_status": c.provenance_status,
                 }
                 for c in self.citations
             ],
