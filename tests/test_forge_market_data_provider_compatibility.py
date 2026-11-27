@@ -902,12 +902,21 @@ def test_only_authorized_frozen_files_changed():
     #   app/forge/book_v/presentation/adapter.py           -- citation-reference policy projection
     #   app/forge/book_v/ui/components.py                  -- citation rendering safety
     #   app/forge/ask_cerebus/evaluation/citation_surface.py -- additive V2 metrics
-    # Book V safety projection, policy, and V2 metrics; no frozen V1 modification.
+    # BA-44 authorized additions (independent justification, Phase 9):
+    #   app/forge/book_v/presentation/model.py  -- carries the per-response
+    #     citation authorization proof required by the BA-44 trust boundary;
+    #     Book V-owned projection model, no upstream contract change.
+    #   app/forge/ask_cerebus/evaluation/citation_surface_v3.py -- additive
+    #     V3 metric with separated ground truth and observed execution.
+    # Mutation detection is preserved: anything outside this set (including
+    # any frozen upstream path) still fails the subset check.
     BA43_AUTHORIZED = {
         "app/forge/book_v/presentation/citation_policy.py",
         "app/forge/book_v/presentation/adapter.py",
+        "app/forge/book_v/presentation/model.py",
         "app/forge/book_v/ui/components.py",
         "app/forge/ask_cerebus/evaluation/citation_surface.py",
+        "app/forge/ask_cerebus/evaluation/citation_surface_v3.py",
     }
     changed = set(_git_diff_head("app/forge").splitlines()) if _git_diff_head("app/forge") else set()
     unexpected = changed - BA43_AUTHORIZED

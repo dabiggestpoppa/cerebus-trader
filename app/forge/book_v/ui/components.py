@@ -21,10 +21,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.forge.book_v.presentation.citation_policy import (
-    ReferenceSafety,
-    classify_reference,
-)
+from app.forge.book_v.presentation.citation_policy import CitationAuthorization
 from app.forge.book_v.presentation.model import (
     BookVCitation,
     BookVClaim,
@@ -72,6 +69,42 @@ def render_depth_badge(depth: str) -> str:
     )
 
 
+def _authorization(citation: BookVCitation) -> CitationAuthorization | None:
+    """Return the citation's authorization proof, or None when it is invalid.
+
+    A ``BookVCitation`` is publicly constructible, so the instance alone is
+    never treated as proof. The renderer requires a minted
+    :class:`CitationAuthorization` that agrees with the citation it is
+    attached to: same response, same primary reference, same generation.
+    """
+    authorization = citation.authorization
+    if not isinstance(authorization, CitationAuthorization):
+        return None
+    if not authorization.answer_id:
+        return None
+    if authorization.source_ref_id != citation.source_ref_id:
+        return None
+    if authorization.generation != citation.generation:
+        return None
+    return authorization
+
+
+def _render_unavailable_citation(depth: str) -> str:
+    """Render the safe, truthful state for an unauthorized citation.
+
+    No reference, type, status, generation or nested provenance is emitted:
+    an unproven citation must not disclose the identity it claims. The depth
+    class is preserved so the OPTION B layout is unchanged.
+    """
+    return (
+        f'<div class="citation citation-unavailable '
+        f'citation-depth-{depth.lower()}" data-ref-id="" '
+        f'{_attr("aria-label", "Citation unavailable")} role="note">'
+        f'<span class="citation-unavailable">'
+        f"Citation unavailable: no per-response authorization</span></div>"
+    )
+
+
 def render_citation(citation: BookVCitation, depth: str = "BEGINNER") -> str:
     """Render a single citation with depth-aware safe provenance fields.
 
@@ -79,13 +112,33 @@ def render_citation(citation: BookVCitation, depth: str = "BEGINNER") -> str:
     ``source_ref_id`` is an authorized package reference, never an
     internal row or object id. All fields are escaped before rendering.
 
-    Depth behavior (OPTION B):
+    Trust boundary (BA-44): a citation is rendered only when it carries a
+    valid per-response authorization minted by the presentation adapter.
+    A directly constructed citation -- including one carrying an internal
+    ``source_ref_id`` -- renders as unavailable instead.
+
+    Depth behavior (OPTION B, preserved):
       BEGINNER: source_ref_id + generation
       OPERATOR: + source_ref_type + source_status
       RESEARCHER: + provenance_refs + evidence_refs
+
+    At RESEARCHER depth, authorized nested references are rendered per
+    element from the citation's authorization; when elements had to be
+    omitted because they could not be proven to belong to this response, a
+    truthful "expanded provenance incomplete" state is rendered in place of
+    inventing or guessing provenance.
     """
     if depth not in VALID_DEPTHS:
         raise ValueError(f"Invalid answer depth: {depth!r}")
+    if not isinstance(citation, BookVCitation):
+        raise ValueError(
+            "Book V UI rendering accepts only BookVCitation; "
+            f"got {type(citation).__name__!r}"
+        )
+    authorization = _authorization(citation)
+    if authorization is None:
+        return _render_unavailable_citation(depth)
+
     parts = [
         f'<span class="citation-ref-id">{_escape(citation.source_ref_id)}</span>'
     ]
@@ -100,7 +153,7 @@ def render_citation(citation: BookVCitation, depth: str = "BEGINNER") -> str:
     if depth == "RESEARCHER":
         provenance_refs = tuple(
             r for r in citation.provenance_refs
-            if classify_reference(r) is ReferenceSafety.SAFE_AUTHORIZED
+            if r in authorization.authorized_nested
         )
         if provenance_refs:
             prov = "".join(
@@ -110,7 +163,7 @@ def render_citation(citation: BookVCitation, depth: str = "BEGINNER") -> str:
             parts.append(f'<span class="citation-provenance-refs">{prov}</span>')
         evidence_refs = tuple(
             r for r in citation.evidence_refs
-            if classify_reference(r) is ReferenceSafety.SAFE_AUTHORIZED
+            if r in authorization.authorized_nested
         )
         if evidence_refs:
             ev = "".join(
@@ -118,6 +171,11 @@ def render_citation(citation: BookVCitation, depth: str = "BEGINNER") -> str:
                 for r in evidence_refs
             )
             parts.append(f'<span class="citation-evidence-refs">{ev}</span>')
+        if authorization.nested_omitted:
+            parts.append(
+                '<span class="citation-provenance-incomplete">'
+                "expanded provenance incomplete</span>"
+            )
     return (
         f'<div class="citation citation-depth-{depth.lower()}" '
         f'{_attr("data-ref-id", citation.source_ref_id)}>'

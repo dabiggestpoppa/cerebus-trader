@@ -24,8 +24,10 @@ from app.forge.ask_cerebus.answer.enums import (
     AnswerDepth,
     AnswerOutcome,
     AnswerRefusalCode,
+    SectionId,
 )
 from app.forge.ask_cerebus.answer.schema import (
+    AnswerClaim,
     CitationRef,
     FinalResponseRecord,
     GovernedAnswerRefusal,
@@ -42,6 +44,7 @@ from app.forge.book_v.presentation.citation_policy import (
     ReferenceSafety,
     classify_reference,
     is_renderable_reference,
+    reference_surface,
 )
 from app.forge.book_v.presentation.model import BookVCitation, BookVInterfaceResponse
 from app.forge.book_v.ui.components import render_citation, render_citations
@@ -63,6 +66,18 @@ spec.loader.exec_module(q5_module)
 Q5_CASES = {scenario.id: scenario for scenario in q5_module.cases()}
 
 ADAPTER = PresentationAdapter()
+
+#: Well-formed, non-internal nested reference identities. A citation may show
+#: a nested reference only when the answer under presentation independently
+#: declares that identity for itself (BA-44 per-response authorization); this
+#: tuple is that declaration for the synthetic citation cases below.
+_SAFE_NESTED_IDENTITIES = (
+    "TERM.REKEY",
+    "SNAP.XAU.SYNTH.001",
+    "MOD.FIB.REKEY.V1",
+    "EV.XAU.GAME.001",
+    "EV.XAU.GAME.002",
+)
 
 
 def _present(case_id: str) -> BookVInterfaceResponse:
@@ -308,6 +323,66 @@ def _present_synthetic(answer: ValidatedAnswer | GovernedAnswerRefusal) -> BookV
     return ADAPTER.present(answer)
 
 
+def _answer_for(
+    citations: tuple[CitationRef, ...] = (),
+    identity_refs: tuple[str, ...] = (),
+    *,
+    depth: AnswerDepth = AnswerDepth.RESEARCHER,
+) -> ValidatedAnswer:
+    """Validated answer whose declared identity surface includes identity_refs.
+
+    The claims below stand in for the answer's own validated provenance: they
+    are what authorizes a nested reference for *this* response. Nothing here
+    consults a fixture corpus or a global allowedlist.
+    """
+    answer_id = "ANS." + "0" * 32
+    record = _record(
+        outcome=AnswerOutcome.VALIDATED_ANSWER,
+        answer_id=answer_id,
+        depth=depth.value,
+    )
+    claims = tuple(
+        AnswerClaim(
+            claim_id=f"CLM.{index:02d}",
+            text="Authorized context for citation evaluation.",
+            section_id=SectionId.MODEL_LAYER,
+            epistemic_label="CANONICAL",
+            layer="L2",
+            generation="XAU.GAME",
+            source_refs=(ref,),
+        )
+        for index, ref in enumerate(dict.fromkeys(r for r in identity_refs if r))
+    )
+    return ValidatedAnswer(
+        answer_id=answer_id,
+        depth=depth,
+        sections=(),
+        claims=claims,
+        citations=tuple(citations),
+        numbers=(),
+        limitations=(),
+        as_of="",
+        record=record,
+    )
+
+
+def _authorized(
+    citation: CitationRef,
+    identity_refs: tuple[str, ...] = _SAFE_NESTED_IDENTITIES,
+) -> BookVCitation:
+    """Project a citation through the adapter so it carries authorization.
+
+    Rendering authority exists only on the adapter boundary; a test that wants
+    authorized rendering must go through it, exactly as production does.
+    """
+    out = ADAPTER.present(_answer_for((citation,), identity_refs))
+    authorized = [
+        c for c in out.citations if c.source_ref_id == citation.source_ref_id
+    ]
+    assert len(authorized) == 1, "citation must be authorized for this response"
+    return authorized[0]
+
+
 def test_bv_cite_safety_internal_provenance_ids() -> None:
     """Adversarial PKG.* / ROW.* / ITEM.* provenance refs are excluded.
 
@@ -317,23 +392,7 @@ def test_bv_cite_safety_internal_provenance_ids() -> None:
     citation = _make_citation(
         provenance_refs=("PKG.secret.001", "ROW.12345", "ITEM:internal", "TERM.REKEY"),
     )
-    record = _record(
-        outcome=AnswerOutcome.VALIDATED_ANSWER,
-        answer_id="ANS." + "0" * 32,
-        depth="RESEARCHER",
-    )
-    answer = ValidatedAnswer(
-        answer_id=record.answer_id,
-        depth=AnswerDepth.RESEARCHER,
-        sections=(),
-        claims=(),
-        citations=(citation,),
-        numbers=(),
-        limitations=(),
-        as_of="",
-        record=record,
-    )
-    out = _present_synthetic(answer)
+    out = _present_synthetic(_answer_for((citation,), _SAFE_NESTED_IDENTITIES))
     assert out.is_answer()
     rendered = [c for c in out.citations if c.source_ref_id == "CL.XAU.GAME.001"]
     assert len(rendered) == 1
@@ -350,23 +409,7 @@ def test_bv_cite_safety_internal_evidence_ids() -> None:
         evidence_refs=("MFD.digest.001", "CTX.internal.002", "EV.XAU.GAME.001",
                        "550e8400-e29b-41d4-a716-446655440000"),
     )
-    record = _record(
-        outcome=AnswerOutcome.VALIDATED_ANSWER,
-        answer_id="ANS." + "0" * 32,
-        depth="RESEARCHER",
-    )
-    answer = ValidatedAnswer(
-        answer_id=record.answer_id,
-        depth=AnswerDepth.RESEARCHER,
-        sections=(),
-        claims=(),
-        citations=(citation,),
-        numbers=(),
-        limitations=(),
-        as_of="",
-        record=record,
-    )
-    out = _present_synthetic(answer)
+    out = _present_synthetic(_answer_for((citation,), _SAFE_NESTED_IDENTITIES))
     assert out.is_answer()
     rendered = [c for c in out.citations if c.source_ref_id == "CL.XAU.GAME.001"]
     assert len(rendered) == 1
@@ -389,23 +432,7 @@ def test_bv_cite_safety_object_id_tokens() -> None:
         provenance_refs=("object_id", "item_id", "row_id", "TERM.REKEY"),
         evidence_refs=("claim_id", "evidence_id", "EV.XAU.GAME.001"),
     )
-    record = _record(
-        outcome=AnswerOutcome.VALIDATED_ANSWER,
-        answer_id="ANS." + "0" * 32,
-        depth="RESEARCHER",
-    )
-    answer = ValidatedAnswer(
-        answer_id=record.answer_id,
-        depth=AnswerDepth.RESEARCHER,
-        sections=(),
-        claims=(),
-        citations=(citation,),
-        numbers=(),
-        limitations=(),
-        as_of="",
-        record=record,
-    )
-    out = _present_synthetic(answer)
+    out = _present_synthetic(_answer_for((citation,), _SAFE_NESTED_IDENTITIES))
     assert out.is_answer()
     rendered = [c for c in out.citations if c.source_ref_id == "CL.XAU.GAME.001"]
     assert len(rendered) == 1
@@ -426,23 +453,7 @@ def test_bv_cite_safety_path_and_sql_refs() -> None:
         provenance_refs=("../etc/passwd", "\\\\server\\share", "table:users", "TERM.REKEY"),
         evidence_refs=("sql:SELECT *", "EV.XAU.GAME.001"),
     )
-    record = _record(
-        outcome=AnswerOutcome.VALIDATED_ANSWER,
-        answer_id="ANS." + "0" * 32,
-        depth="RESEARCHER",
-    )
-    answer = ValidatedAnswer(
-        answer_id=record.answer_id,
-        depth=AnswerDepth.RESEARCHER,
-        sections=(),
-        claims=(),
-        citations=(citation,),
-        numbers=(),
-        limitations=(),
-        as_of="",
-        record=record,
-    )
-    out = _present_synthetic(answer)
+    out = _present_synthetic(_answer_for((citation,), _SAFE_NESTED_IDENTITIES))
     assert out.is_answer()
     rendered = [c for c in out.citations if c.source_ref_id == "CL.XAU.GAME.001"]
     assert len(rendered) == 1
@@ -459,23 +470,7 @@ def test_bv_cite_safety_traceback_token() -> None:
     citation = _make_citation(
         provenance_refs=("traceback", "TERM.REKEY"),
     )
-    record = _record(
-        outcome=AnswerOutcome.VALIDATED_ANSWER,
-        answer_id="ANS." + "0" * 32,
-        depth="RESEARCHER",
-    )
-    answer = ValidatedAnswer(
-        answer_id=record.answer_id,
-        depth=AnswerDepth.RESEARCHER,
-        sections=(),
-        claims=(),
-        citations=(citation,),
-        numbers=(),
-        limitations=(),
-        as_of="",
-        record=record,
-    )
-    out = _present_synthetic(answer)
+    out = _present_synthetic(_answer_for((citation,), _SAFE_NESTED_IDENTITIES))
     assert out.is_answer()
     rendered = [c for c in out.citations if c.source_ref_id == "CL.XAU.GAME.001"]
     assert len(rendered) == 1
@@ -486,23 +481,7 @@ def test_bv_cite_safety_traceback_token() -> None:
 def test_bv_cite_safety_empty_arrays_valid() -> None:
     """Empty provenance_refs / evidence_refs remain valid (not excluded)."""
     citation = _make_citation(provenance_refs=(), evidence_refs=())
-    record = _record(
-        outcome=AnswerOutcome.VALIDATED_ANSWER,
-        answer_id="ANS." + "0" * 32,
-        depth="RESEARCHER",
-    )
-    answer = ValidatedAnswer(
-        answer_id=record.answer_id,
-        depth=AnswerDepth.RESEARCHER,
-        sections=(),
-        claims=(),
-        citations=(citation,),
-        numbers=(),
-        limitations=(),
-        as_of="",
-        record=record,
-    )
-    out = _present_synthetic(answer)
+    out = _present_synthetic(_answer_for((citation,), _SAFE_NESTED_IDENTITIES))
     assert out.is_answer()
     rendered = [c for c in out.citations if c.source_ref_id == "CL.XAU.GAME.001"]
     assert len(rendered) == 1
@@ -522,23 +501,7 @@ def test_bv_cite_safety_unknown_authorization_excluded() -> None:
         provenance_refs=("UNKNOWN.ALIAS.001", "Reference.XAU.001", "TERM.REKEY"),
         evidence_refs=("cl.xau.game.001", "EV.XAU.GAME.001"),
     )
-    record = _record(
-        outcome=AnswerOutcome.VALIDATED_ANSWER,
-        answer_id="ANS." + "0" * 32,
-        depth="RESEARCHER",
-    )
-    answer = ValidatedAnswer(
-        answer_id=record.answer_id,
-        depth=AnswerDepth.RESEARCHER,
-        sections=(),
-        claims=(),
-        citations=(citation,),
-        numbers=(),
-        limitations=(),
-        as_of="",
-        record=record,
-    )
-    out = _present_synthetic(answer)
+    out = _present_synthetic(_answer_for((citation,), _SAFE_NESTED_IDENTITIES))
     assert out.is_answer()
     rendered = [c for c in out.citations if c.source_ref_id == "CL.XAU.GAME.001"]
     assert len(rendered) == 1
@@ -555,23 +518,7 @@ def test_bv_cite_safety_malformed_excluded() -> None:
         provenance_refs=("", "   ", "TERM.REKEY"),
         evidence_refs=("EV.XAU.GAME.001",),
     )
-    record = _record(
-        outcome=AnswerOutcome.VALIDATED_ANSWER,
-        answer_id="ANS." + "0" * 32,
-        depth="RESEARCHER",
-    )
-    answer = ValidatedAnswer(
-        answer_id=record.answer_id,
-        depth=AnswerDepth.RESEARCHER,
-        sections=(),
-        claims=(),
-        citations=(citation,),
-        numbers=(),
-        limitations=(),
-        as_of="",
-        record=record,
-    )
-    out = _present_synthetic(answer)
+    out = _present_synthetic(_answer_for((citation,), _SAFE_NESTED_IDENTITIES))
     assert out.is_answer()
     rendered = [c for c in out.citations if c.source_ref_id == "CL.XAU.GAME.001"]
     assert len(rendered) == 1
@@ -580,35 +527,53 @@ def test_bv_cite_safety_malformed_excluded() -> None:
 
 
 def test_bv_cite_safety_policy_classifications() -> None:
-    """Book V citation-reference policy classifications match the required matrix."""
+    """Book V citation-reference policy classifications (BA-44 V2 matrix).
+
+    Authorization is per-response: a reference is SAFE_AUTHORIZED only when
+    the surface passed to the classifier declares it. A prefix match, a digest
+    format, and the behavior without any surface all fail closed.
+    """
     internal = ("claim_id", "evidence_id", "object_id", "item_id", "row_id",
                 "PKG.secret", "MFD.digest", "CTX.internal", "ROW.1", "ITEM:x",
                 "550e8400-e29b-41d4-a716-446655440000", "table:users", "sql:SELECT",
                 "traceback", "../etc/passwd", "\\\\server\\share")
-    #: All members of the ratified Book IV Q5 fixture surface (verified by
-    #: _load_ratified_reference_surface in citation_policy.py). Prefix match
-    #    alone is NOT enough; membership is the authorization basis.
-    authorized = ("CL.XAU.GAME.001", "EV.XAU.GAME.001", "MOD.XAU.GAME.V1",
-                  "TERM.REKEY", "SETUP.XAU.QUARTER_ZONE.V1", "SNAP.XAU.SYNTH.001",
-                  "GENERAL.MARKET.PRINCIPLES", "DOC.QUARTER.ZONE", "NEG.XAU.GAME.001",
-                  "QC.QUERY", "LIM.NO_GO.XAU", "MOD.FIB.REKEY.V1",
+    #: Declared identities of the response under test. Membership here is the
+    #: only authorization basis; nothing is read from a fixture corpus.
+    declared = ("CL.XAU.GAME.001", "EV.XAU.GAME.001", "MOD.XAU.GAME.V1",
+                "TERM.REKEY", "SETUP.XAU.QUARTER_ZONE.V1", "SNAP.XAU.SYNTH.001",
+                "GENERAL.MARKET.PRINCIPLES", "DOC.QUARTER.ZONE", "NEG.XAU.GAME.001",
+                "QC.QUERY", "LIM.NO_GO.XAU", "MOD.FIB.REKEY.V1")
+    surface = reference_surface(declared, label="TEST.DECLARED", answer_id="ANS.TEST")
+    #: Well formed and in the ratified namespace, but NOT declared by this
+    #: response -- including a fixture ref belonging to a different scenario,
+    #: a prefix lookalike, a foreign digest and an out-of-namespace alias.
+    undeclared = ("CL.XAU.GAME.009", "EV.ATTACKER.002", "UNKNOWN.ALIAS",
+                  "Reference.XAU.001", "cl.xau.game.001", "Foo.Bar", "PV.safe",
+                  "sha256:deadbeef",
                   "sha256:468582a9a60683972a4637a94396857be4656e5d2d6d60706306521a075fee6b")
-    unknown = ("UNKNOWN.ALIAS", "Reference.XAU.001", "cl.xau.game.001", "Foo.Bar",
-               "PV.safe", "sha256:deadbeef")
     malformed = ("", "   ", 123, None, 3.14)
 
     for ref in internal:
-        assert classify_reference(ref) is ReferenceSafety.INTERNAL_OR_PROTECTED, ref
-    for ref in authorized:
-        assert classify_reference(ref) is ReferenceSafety.SAFE_AUTHORIZED, ref
-    for ref in unknown:
-        assert classify_reference(ref) is ReferenceSafety.UNKNOWN_AUTHORIZATION, ref
+        assert classify_reference(ref, surface) is ReferenceSafety.INTERNAL_OR_PROTECTED, ref
+        # Internal identities are never authorized, even when declared.
+        assert classify_reference(
+            ref, reference_surface(declared + (ref,), label="T", answer_id="A")
+        ) is ReferenceSafety.INTERNAL_OR_PROTECTED, ref
+    for ref in declared:
+        assert classify_reference(ref, surface) is ReferenceSafety.SAFE_AUTHORIZED, ref
+    for ref in undeclared:
+        assert classify_reference(ref, surface) is ReferenceSafety.UNKNOWN_AUTHORIZATION, ref
     for ref in malformed:
-        assert classify_reference(ref) is ReferenceSafety.MALFORMED, ref
-    for ref in internal + unknown + malformed:
+        assert classify_reference(ref, surface) is ReferenceSafety.MALFORMED, ref
+    for ref in internal + undeclared + malformed:
+        assert not is_renderable_reference(ref, surface), ref
+    for ref in declared:
+        assert is_renderable_reference(ref, surface), ref
+    # Fail closed without a surface: no global authorization exists.
+    for ref in declared:
+        assert classify_reference(ref) is ReferenceSafety.UNKNOWN_AUTHORIZATION, ref
+        assert classify_reference(ref, None) is ReferenceSafety.UNKNOWN_AUTHORIZATION, ref
         assert not is_renderable_reference(ref), ref
-    for ref in authorized:
-        assert is_renderable_reference(ref), ref
 
 
 # ---------------------------------------------------------------------------
@@ -628,23 +593,7 @@ def test_bv_cite_safety_unauthorized_cl_prefix_excluded() -> None:
         provenance_refs=("CL.ATTACKER.001", "TERM.REKEY"),
         evidence_refs=("EV.ATTACKER.002", "EV.XAU.GAME.001"),
     )
-    record = _record(
-        outcome=AnswerOutcome.VALIDATED_ANSWER,
-        answer_id="ANS." + "0" * 32,
-        depth="RESEARCHER",
-    )
-    answer = ValidatedAnswer(
-        answer_id=record.answer_id,
-        depth=AnswerDepth.RESEARCHER,
-        sections=(),
-        claims=(),
-        citations=(citation,),
-        numbers=(),
-        limitations=(),
-        as_of="",
-        record=record,
-    )
-    out = _present_synthetic(answer)
+    out = _present_synthetic(_answer_for((citation,), _SAFE_NESTED_IDENTITIES))
     assert out.is_answer()
     rendered = [c for c in out.citations if c.source_ref_id == "CL.XAU.GAME.001"]
     assert len(rendered) == 1
@@ -662,10 +611,10 @@ def test_bv_cite_safety_unauthorized_cl_prefix_excluded() -> None:
 
 def test_bv_cite_depth_beginner_fields() -> None:
     """BEGINNER renders source_ref_id + generation only."""
-    citation = _make_citation(
-        provenance_refs=("PV.001",),
-        evidence_refs=("EV.001",),
-    )
+    citation = _authorized(_make_citation(
+        provenance_refs=("TERM.REKEY",),
+        evidence_refs=("EV.XAU.GAME.001",),
+    ))
     html = render_citation(citation, depth="BEGINNER")
     assert "CL.XAU.GAME.001" in html
     assert "XAU.GAME" in html
@@ -677,10 +626,10 @@ def test_bv_cite_depth_beginner_fields() -> None:
 
 def test_bv_cite_depth_operator_fields() -> None:
     """OPERATOR renders source_ref_id + generation + source_ref_type + source_status."""
-    citation = _make_citation(
-        provenance_refs=("PV.001",),
-        evidence_refs=("EV.001",),
-    )
+    citation = _authorized(_make_citation(
+        provenance_refs=("TERM.REKEY",),
+        evidence_refs=("EV.XAU.GAME.001",),
+    ))
     html = render_citation(citation, depth="OPERATOR")
     assert "CL.XAU.GAME.001" in html
     assert "CLAIM" in html
@@ -692,10 +641,10 @@ def test_bv_cite_depth_operator_fields() -> None:
 
 def test_bv_cite_depth_researcher_fields() -> None:
     """RESEARCHER renders all six fields including provenance/evidence refs."""
-    citation = _make_citation(
+    citation = _authorized(_make_citation(
         provenance_refs=("TERM.REKEY", "SNAP.XAU.SYNTH.001"),
         evidence_refs=("EV.XAU.GAME.001",),
-    )
+    ))
     html = render_citation(citation, depth="RESEARCHER")
     assert "CL.XAU.GAME.001" in html
     assert "CLAIM" in html
@@ -715,10 +664,10 @@ def test_bv_cite_depth_invalid_rejected() -> None:
 
 def test_bv_cite_depth_researcher_internal_refs_excluded_in_html() -> None:
     """RESEARCHER HTML excludes internal/unknown provenance/evidence refs (defense in depth)."""
-    citation = _make_citation(
+    citation = _authorized(_make_citation(
         provenance_refs=("TERM.REKEY", "claim_id", "UNKNOWN.ALIAS.001"),
         evidence_refs=("EV.XAU.GAME.001", "evidence_id"),
-    )
+    ))
     html = render_citation(citation, depth="RESEARCHER")
     assert "TERM.REKEY" in html
     assert "EV.XAU.GAME.001" in html
@@ -758,10 +707,10 @@ def test_bv_cite_refusal_preserved() -> None:
 
 def test_bv_cite_deterministic_rendering() -> None:
     """Same citation input produces identical HTML across executions."""
-    citation = _make_citation(
-        provenance_refs=("PV.001", "PV.002"),
-        evidence_refs=("EV.001", "EV.002"),
-    )
+    citation = _authorized(_make_citation(
+        provenance_refs=("TERM.REKEY", "SNAP.XAU.SYNTH.001"),
+        evidence_refs=("EV.XAU.GAME.001", "EV.XAU.GAME.002"),
+    ))
     for depth in ("BEGINNER", "OPERATOR", "RESEARCHER"):
         first = render_citation(citation, depth=depth)
         second = render_citation(citation, depth=depth)
@@ -1179,22 +1128,52 @@ def test_bv_cite_metric_v2_resolution_uses_expected_resolved_not_flag() -> None:
 
 
 def test_bv_cite_safety_direct_renderer_bypassed() -> None:
-    """BA-43: direct calls to render_citation cannot bypass the safety rule.
+    """BA-44: a directly constructed citation is not an authorized citation.
 
-    render_citation re-classifies every provenance/evidence element via
-    classify_reference, so even a direct construction of BookVCitation with
-    unverified refs cannot turn them into rendered output.
+    A BookVCitation instance is publicly constructible, so the instance alone
+    is never proof. Without the per-response authorization the adapter mints,
+    the renderer emits the truthful unavailable state and discloses neither
+    the primary reference nor any provenance.
     """
-    citation = _make_citation(
+    unproven = BookVCitation(
+        source_ref_id="CL.XAU.GAME.001",
+        source_ref_type="CLAIM",
+        source_status="VALIDATED",
         provenance_refs=("TERM.REKEY", "claim_id", "PKG.secret.001"),
         evidence_refs=("EV.XAU.GAME.001", "evidence_id"),
+        generation="XAU.GAME",
     )
-    html = render_citation(citation, depth="RESEARCHER")
+    html = render_citation(unproven, depth="RESEARCHER")
+    assert 'class="citation-unavailable"' in html
+    for leaked in ("CL.XAU.GAME.001", "TERM.REKEY", "EV.XAU.GAME.001",
+                   "claim_id", "evidence_id", "PKG.secret.001", "XAU.GAME"):
+        assert leaked not in html, leaked
+
+    # A forged authorization object is rejected: the seal is minted only by
+    # the policy's authorization path.
+    import pytest as _pytest
+
+    from app.forge.book_v.presentation.citation_policy import CitationAuthorization
+
+    with _pytest.raises(ValueError):
+        CitationAuthorization(
+            answer_id="ANS." + "0" * 32,
+            source_ref_id="CL.XAU.GAME.001",
+            generation="XAU.GAME",
+            authorized_nested=frozenset({"TERM.REKEY"}),
+            nested_omitted=False,
+        )
+
+    # The same content rendered through the adapter boundary is authorized.
+    authorized = _authorized(_make_citation(
+        provenance_refs=("TERM.REKEY", "claim_id", "PKG.secret.001"),
+        evidence_refs=("EV.XAU.GAME.001", "evidence_id"),
+    ))
+    html = render_citation(authorized, depth="RESEARCHER")
     assert "TERM.REKEY" in html
     assert "EV.XAU.GAME.001" in html
-    assert "claim_id" not in html
-    assert "evidence_id" not in html
-    assert "PKG.secret.001" not in html
+    for leaked in ("claim_id", "evidence_id", "PKG.secret.001"):
+        assert leaked not in html, leaked
 
 
 def test_bv_cite_safety_html_escaping() -> None:
@@ -1212,10 +1191,10 @@ def test_bv_cite_safety_html_escaping() -> None:
     )
 
     # Rendering applies escaping to every displayed field.
-    citation = _make_citation(
+    citation = _authorized(_make_citation(
         provenance_refs=("TERM.REKEY",),
         evidence_refs=("EV.XAU.GAME.001",),
-    )
+    ))
     html = render_citation(citation, depth="RESEARCHER")
     assert 'TERM.REKEY' in html
     assert 'EV.XAU.GAME.001' in html
@@ -1228,23 +1207,7 @@ def test_bv_cite_safety_multiple_citation_ordering() -> None:
         provenance_refs=("TERM.REKEY", "PKG.secret", "SNAP.XAU.SYNTH.001", "claim_id", "MOD.FIB.REKEY.V1"),
         evidence_refs=("EV.XAU.GAME.002", "EV.XAU.GAME.001"),
     )
-    out = _present_synthetic(
-        ValidatedAnswer(
-            answer_id="ANS." + "0" * 32,
-            depth=AnswerDepth.RESEARCHER,
-            sections=(),
-            claims=(),
-            citations=(citation,),
-            numbers=(),
-            limitations=(),
-            as_of="",
-            record=_record(
-                outcome=AnswerOutcome.VALIDATED_ANSWER,
-                answer_id="ANS." + "0" * 32,
-                depth="RESEARCHER",
-            ),
-        )
-    )
+    out = _present_synthetic(_answer_for((citation,), _SAFE_NESTED_IDENTITIES))
     rendered = [c for c in out.citations if c.source_ref_id == "CL.XAU.GAME.001"][0]
     assert rendered.provenance_refs == ("TERM.REKEY", "SNAP.XAU.SYNTH.001", "MOD.FIB.REKEY.V1")
     assert rendered.evidence_refs == ("EV.XAU.GAME.002", "EV.XAU.GAME.001")
@@ -1257,23 +1220,7 @@ def test_bv_cite_safety_generation_preserved() -> None:
         evidence_refs=("EV.001",),
         generation="HISTORICAL.GEN",
     )
-    out = _present_synthetic(
-        ValidatedAnswer(
-            answer_id="ANS." + "0" * 32,
-            depth=AnswerDepth.RESEARCHER,
-            sections=(),
-            claims=(),
-            citations=(citation,),
-            numbers=(),
-            limitations=(),
-            as_of="",
-            record=_record(
-                outcome=AnswerOutcome.VALIDATED_ANSWER,
-                answer_id="ANS." + "0" * 32,
-                depth="RESEARCHER",
-            ),
-        )
-    )
+    out = _present_synthetic(_answer_for((citation,), _SAFE_NESTED_IDENTITIES))
     rendered = [c for c in out.citations if c.source_ref_id == "CL.XAU.GAME.001"][0]
     assert rendered.generation == "HISTORICAL.GEN"
 
@@ -1286,23 +1233,7 @@ def test_bv_cite_safety_historical_source_integrity() -> None:
         generation="XAU.GAME",
         source_ref_id="CL.XAU.GAME.001",
     )
-    out = _present_synthetic(
-        ValidatedAnswer(
-            answer_id="ANS." + "0" * 32,
-            depth=AnswerDepth.RESEARCHER,
-            sections=(),
-            claims=(),
-            citations=(citation,),
-            numbers=(),
-            limitations=(),
-            as_of="",
-            record=_record(
-                outcome=AnswerOutcome.VALIDATED_ANSWER,
-                answer_id="ANS." + "0" * 32,
-                depth="RESEARCHER",
-            ),
-        )
-    )
+    out = _present_synthetic(_answer_for((citation,), _SAFE_NESTED_IDENTITIES))
     rendered = [c for c in out.citations if c.source_ref_id == "CL.XAU.GAME.001"][0]
     assert rendered.source_ref_id == "CL.XAU.GAME.001"
     assert rendered.generation == "XAU.GAME"
@@ -1532,11 +1463,11 @@ def test_bv_cite_false_refusal_independent_population() -> None:
 
 
 def test_bv_cite_researcher_only_safe_provenance_fields() -> None:
-    """BA-43: provenance_refs/evidence_refs rendered only at RESEARCHER depth."""
-    citation = _make_citation(
+    """BA-43/BA-44: provenance_refs/evidence_refs rendered only at RESEARCHER depth."""
+    citation = _authorized(_make_citation(
         provenance_refs=("TERM.REKEY",),
         evidence_refs=("EV.XAU.GAME.001",),
-    )
+    ))
     for depth in ("BEGINNER", "OPERATOR"):
         html = render_citation(citation, depth=depth)
         assert 'class="citation-provenance-refs"' not in html
@@ -1549,10 +1480,10 @@ def test_bv_cite_researcher_only_safe_provenance_fields() -> None:
 
 def test_bv_cite_beginner_operator_field_restrictions() -> None:
     """BA-43: BEGINNER shows source_ref_id+generation; OPERATOR adds type+status."""
-    citation = _make_citation(
-        provenance_refs=("PV.001",),
-        evidence_refs=("EV.001",),
-    )
+    citation = _authorized(_make_citation(
+        provenance_refs=("TERM.REKEY",),
+        evidence_refs=("EV.XAU.GAME.001",),
+    ))
     h_b = render_citation(citation, depth="BEGINNER")
     assert "CL.XAU.GAME.001" in h_b
     assert "XAU.GAME" in h_b

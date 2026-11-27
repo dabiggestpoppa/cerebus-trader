@@ -604,17 +604,36 @@ def test_bv_ui_component_refusal_option_c() -> None:
 
 
 def test_bv_ui_component_citation_safe_fields() -> None:
-    """render_citation renders only safe fields; no internal identifiers."""
+    """render_citation renders only safe fields; no internal identifiers.
+
+    BA-44: authorized rendering requires the per-response authorization the
+    presentation adapter mints; the citation is obtained from a real adapter
+    projection rather than hand-constructed.
+    """
+    from app.forge.ask_cerebus.answer import validate_answer
+
+    from app.forge.book_v.presentation.adapter import PresentationAdapter
     from app.forge.book_v.presentation.model import BookVCitation
 
-    citation = BookVCitation(
-        source_ref_id="CL.XAU.GAME.001",
-        source_ref_type="CLAIM",
-        source_status="VALIDATED",
-        provenance_refs=("PV.001",),
-        evidence_refs=("EV.001",),
-        generation="XAU.GAME",
+    import importlib.util
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location(
+        "q5_scenarios_ui",
+        root / "implementation/forge/book_iv/bloc_iv_5/fixtures/scenarios.py",
     )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["q5_scenarios_ui"] = module
+    spec.loader.exec_module(module)
+    case = {scenario.id: scenario for scenario in module.cases()}[ "Q5-05" ]
+    response = PresentationAdapter().present(
+        validate_answer(case.draft, case.package)
+    )
+    citation = [c for c in response.citations if isinstance(c, BookVCitation)][0]
+    assert citation.authorization is not None
     html = render_citation(citation, depth="OPERATOR")
     assert "CL.XAU.GAME.001" in html
     assert "CLAIM" in html
