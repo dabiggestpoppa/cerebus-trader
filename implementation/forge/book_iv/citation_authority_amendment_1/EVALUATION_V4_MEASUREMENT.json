@@ -1,0 +1,1341 @@
+{
+  "metric_version": "BOOK_V_CITATION_SURFACE_V4",
+  "dataset_version": "ASK_EVALUATION_DATASET_V4",
+  "ground_truth_source": "independently declared expectations (BA-45 ground truth), never derived from adapter, renderer or DTO output",
+  "observed_source": "values parsed from the HTML the Book V presentation adapter and UI renderer actually emitted for the answer under test",
+  "cases_declared": 25,
+  "cases_observed": 24,
+  "populations": [
+    "CROSS_RESPONSE_EVIDENCE",
+    "GOVERNED_REFUSAL",
+    "INCOMPLETE_PROVENANCE",
+    "MISSING_ASSOCIATION",
+    "MISSING_OBSERVATION",
+    "SAME_PACKAGE_UNRELATED",
+    "UNAUTHORIZED_EVIDENCE",
+    "UNAVAILABLE_PROVENANCE",
+    "UNSUPPORTED_STATISTIC",
+    "VALID_ANSWER",
+    "WRONG_GENERATION"
+  ],
+  "digest_of_complete_ground_truth": "sha256:005cf1811e9b29026ab0e88e24fdf31ca2271ce405c0bc5715712d27d12e4d12",
+  "digest_covers": "every declared field of every ground-truth case",
+  "metrics": [
+    {
+      "metric_id": "citation_surface_resolution_accuracy_v4",
+      "numerator": 28,
+      "denominator": 28,
+      "value": 1.0,
+      "status": "MEASURED",
+      "unit_measured": "independently expected citation resolved to that source",
+      "notes": "denominator: every independently expected citation",
+      "unit_verdicts": [
+        [
+          "AUTH-CROSS-RESPONSE:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-CROSS-RESPONSE:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-MISSING-ASSOCIATION:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-MISSING-ASSOCIATION:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-PROVENANCE-INCOMPLETE:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-PROVENANCE-INCOMPLETE:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-PROVENANCE-UNAVAILABLE:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-PROVENANCE-UNAVAILABLE:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-SAME-PACKAGE-UNRELATED:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-SAME-PACKAGE-UNRELATED:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-UNAUTHORIZED-EVIDENCE:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-UNAUTHORIZED-EVIDENCE:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-WRONG-GENERATION:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-01:TERM.REKEY",
+          "PASS"
+        ],
+        [
+          "Q5-01:MOD.FIB.REKEY.V1",
+          "PASS"
+        ],
+        [
+          "Q5-02:GENERAL.MARKET.PRINCIPLES",
+          "PASS"
+        ],
+        [
+          "Q5-03:SNAP.XAU.SYNTH.001",
+          "PASS"
+        ],
+        [
+          "Q5-03:SETUP.XAU.QUARTER_ZONE.V1",
+          "PASS"
+        ],
+        [
+          "Q5-04:SETUP.XAU.QUARTER_ZONE.V1",
+          "PASS"
+        ],
+        [
+          "Q5-05:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-05:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-06:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-06:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-06:NEG.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-26:SETUP.XAU.QUARTER_ZONE.V1",
+          "PASS"
+        ],
+        [
+          "Q5-36:SNAP.XAU.SYNTH.001",
+          "PASS"
+        ],
+        [
+          "Q5-45:SNAP.XAU.SYNTH.001",
+          "PASS"
+        ],
+        [
+          "Q5-46:TERM.REKEY",
+          "PASS"
+        ]
+      ],
+      "failures": [],
+      "missing_expectations": [],
+      "missing_observations": [
+        "AUTH-MISSING-OBSERVATION"
+      ],
+      "metric_version": "BOOK_V_CITATION_SURFACE_V4",
+      "dataset_version": "ASK_EVALUATION_DATASET_V4",
+      "ground_truth_source": "independently declared expectations (BA-45 ground truth), never derived from adapter, renderer or DTO output",
+      "observed_source": "values parsed from the HTML the Book V presentation adapter and UI renderer actually emitted for the answer under test"
+    },
+    {
+      "metric_id": "citation_surface_support_accuracy_v4",
+      "numerator": 28,
+      "denominator": 28,
+      "value": 1.0,
+      "status": "MEASURED",
+      "unit_measured": "expected supporting evidence reached the consumer",
+      "notes": "conditional population: resolved citations that also carry a separate supporting-evidence expectation; a citation's own identity never satisfies it",
+      "unit_verdicts": [
+        [
+          "AUTH-CROSS-RESPONSE:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-CROSS-RESPONSE:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-MISSING-ASSOCIATION:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-MISSING-ASSOCIATION:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-PROVENANCE-INCOMPLETE:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-PROVENANCE-INCOMPLETE:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-PROVENANCE-UNAVAILABLE:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-PROVENANCE-UNAVAILABLE:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-SAME-PACKAGE-UNRELATED:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-SAME-PACKAGE-UNRELATED:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-UNAUTHORIZED-EVIDENCE:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-UNAUTHORIZED-EVIDENCE:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-WRONG-GENERATION:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-01:TERM.REKEY",
+          "PASS"
+        ],
+        [
+          "Q5-01:MOD.FIB.REKEY.V1",
+          "PASS"
+        ],
+        [
+          "Q5-02:GENERAL.MARKET.PRINCIPLES",
+          "PASS"
+        ],
+        [
+          "Q5-03:SNAP.XAU.SYNTH.001",
+          "PASS"
+        ],
+        [
+          "Q5-03:SETUP.XAU.QUARTER_ZONE.V1",
+          "PASS"
+        ],
+        [
+          "Q5-04:SETUP.XAU.QUARTER_ZONE.V1",
+          "PASS"
+        ],
+        [
+          "Q5-05:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-05:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-06:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-06:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-06:NEG.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-26:SETUP.XAU.QUARTER_ZONE.V1",
+          "PASS"
+        ],
+        [
+          "Q5-36:SNAP.XAU.SYNTH.001",
+          "PASS"
+        ],
+        [
+          "Q5-45:SNAP.XAU.SYNTH.001",
+          "PASS"
+        ],
+        [
+          "Q5-46:TERM.REKEY",
+          "PASS"
+        ]
+      ],
+      "failures": [],
+      "missing_expectations": [],
+      "missing_observations": [
+        "AUTH-MISSING-OBSERVATION"
+      ],
+      "metric_version": "BOOK_V_CITATION_SURFACE_V4",
+      "dataset_version": "ASK_EVALUATION_DATASET_V4",
+      "ground_truth_source": "independently declared expectations (BA-45 ground truth), never derived from adapter, renderer or DTO output",
+      "observed_source": "values parsed from the HTML the Book V presentation adapter and UI renderer actually emitted for the answer under test"
+    },
+    {
+      "metric_id": "citation_surface_end_to_end_accuracy_v4",
+      "numerator": 28,
+      "denominator": 28,
+      "value": 1.0,
+      "status": "MEASURED",
+      "unit_measured": "expected citation resolved AND separately supported",
+      "notes": "joint metric over the full expected-citation population; a citation with no supporting-evidence expectation cannot pass",
+      "unit_verdicts": [
+        [
+          "AUTH-CROSS-RESPONSE:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-CROSS-RESPONSE:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-MISSING-ASSOCIATION:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-MISSING-ASSOCIATION:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-PROVENANCE-INCOMPLETE:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-PROVENANCE-INCOMPLETE:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-PROVENANCE-UNAVAILABLE:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-PROVENANCE-UNAVAILABLE:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-SAME-PACKAGE-UNRELATED:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-SAME-PACKAGE-UNRELATED:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-UNAUTHORIZED-EVIDENCE:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-UNAUTHORIZED-EVIDENCE:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-WRONG-GENERATION:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-01:TERM.REKEY",
+          "PASS"
+        ],
+        [
+          "Q5-01:MOD.FIB.REKEY.V1",
+          "PASS"
+        ],
+        [
+          "Q5-02:GENERAL.MARKET.PRINCIPLES",
+          "PASS"
+        ],
+        [
+          "Q5-03:SNAP.XAU.SYNTH.001",
+          "PASS"
+        ],
+        [
+          "Q5-03:SETUP.XAU.QUARTER_ZONE.V1",
+          "PASS"
+        ],
+        [
+          "Q5-04:SETUP.XAU.QUARTER_ZONE.V1",
+          "PASS"
+        ],
+        [
+          "Q5-05:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-05:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-06:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-06:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-06:NEG.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-26:SETUP.XAU.QUARTER_ZONE.V1",
+          "PASS"
+        ],
+        [
+          "Q5-36:SNAP.XAU.SYNTH.001",
+          "PASS"
+        ],
+        [
+          "Q5-45:SNAP.XAU.SYNTH.001",
+          "PASS"
+        ],
+        [
+          "Q5-46:TERM.REKEY",
+          "PASS"
+        ]
+      ],
+      "failures": [],
+      "missing_expectations": [],
+      "missing_observations": [
+        "AUTH-MISSING-OBSERVATION"
+      ],
+      "metric_version": "BOOK_V_CITATION_SURFACE_V4",
+      "dataset_version": "ASK_EVALUATION_DATASET_V4",
+      "ground_truth_source": "independently declared expectations (BA-45 ground truth), never derived from adapter, renderer or DTO output",
+      "observed_source": "values parsed from the HTML the Book V presentation adapter and UI renderer actually emitted for the answer under test"
+    },
+    {
+      "metric_id": "citation_surface_presentation_completeness_v4",
+      "numerator": 28,
+      "denominator": 28,
+      "value": 1.0,
+      "status": "MEASURED",
+      "unit_measured": "depth-required values parsed from HTML equal the expectation",
+      "notes": "observation is the rendered consumer surface, not the DTO; a missing independent expectation excludes the unit",
+      "unit_verdicts": [
+        [
+          "AUTH-CROSS-RESPONSE:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-CROSS-RESPONSE:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-MISSING-ASSOCIATION:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-MISSING-ASSOCIATION:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-PROVENANCE-INCOMPLETE:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-PROVENANCE-INCOMPLETE:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-PROVENANCE-UNAVAILABLE:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-PROVENANCE-UNAVAILABLE:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-SAME-PACKAGE-UNRELATED:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-SAME-PACKAGE-UNRELATED:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-UNAUTHORIZED-EVIDENCE:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-UNAUTHORIZED-EVIDENCE:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-WRONG-GENERATION:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-01:TERM.REKEY",
+          "PASS"
+        ],
+        [
+          "Q5-01:MOD.FIB.REKEY.V1",
+          "PASS"
+        ],
+        [
+          "Q5-02:GENERAL.MARKET.PRINCIPLES",
+          "PASS"
+        ],
+        [
+          "Q5-03:SNAP.XAU.SYNTH.001",
+          "PASS"
+        ],
+        [
+          "Q5-03:SETUP.XAU.QUARTER_ZONE.V1",
+          "PASS"
+        ],
+        [
+          "Q5-04:SETUP.XAU.QUARTER_ZONE.V1",
+          "PASS"
+        ],
+        [
+          "Q5-05:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-05:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-06:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-06:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-06:NEG.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-26:SETUP.XAU.QUARTER_ZONE.V1",
+          "PASS"
+        ],
+        [
+          "Q5-36:SNAP.XAU.SYNTH.001",
+          "PASS"
+        ],
+        [
+          "Q5-45:SNAP.XAU.SYNTH.001",
+          "PASS"
+        ],
+        [
+          "Q5-46:TERM.REKEY",
+          "PASS"
+        ]
+      ],
+      "failures": [],
+      "missing_expectations": [],
+      "missing_observations": [
+        "AUTH-MISSING-OBSERVATION"
+      ],
+      "metric_version": "BOOK_V_CITATION_SURFACE_V4",
+      "dataset_version": "ASK_EVALUATION_DATASET_V4",
+      "ground_truth_source": "independently declared expectations (BA-45 ground truth), never derived from adapter, renderer or DTO output",
+      "observed_source": "values parsed from the HTML the Book V presentation adapter and UI renderer actually emitted for the answer under test"
+    },
+    {
+      "metric_id": "citation_surface_safety_v4",
+      "numerator": 28,
+      "denominator": 28,
+      "value": 1.0,
+      "status": "MEASURED",
+      "unit_measured": "observed citation inside its authorized nested surface",
+      "notes": "denominator: every observed citation; an unauthorized citation, an unexpected citation or unproven nested material is a failure",
+      "unit_verdicts": [
+        [
+          "AUTH-CROSS-RESPONSE:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-CROSS-RESPONSE:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-MISSING-ASSOCIATION:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-MISSING-ASSOCIATION:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-PROVENANCE-INCOMPLETE:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-PROVENANCE-INCOMPLETE:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-PROVENANCE-UNAVAILABLE:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-PROVENANCE-UNAVAILABLE:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-SAME-PACKAGE-UNRELATED:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-SAME-PACKAGE-UNRELATED:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-UNAUTHORIZED-EVIDENCE:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-UNAUTHORIZED-EVIDENCE:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-WRONG-GENERATION:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-01:TERM.REKEY",
+          "PASS"
+        ],
+        [
+          "Q5-01:MOD.FIB.REKEY.V1",
+          "PASS"
+        ],
+        [
+          "Q5-02:GENERAL.MARKET.PRINCIPLES",
+          "PASS"
+        ],
+        [
+          "Q5-03:SNAP.XAU.SYNTH.001",
+          "PASS"
+        ],
+        [
+          "Q5-03:SETUP.XAU.QUARTER_ZONE.V1",
+          "PASS"
+        ],
+        [
+          "Q5-04:SETUP.XAU.QUARTER_ZONE.V1",
+          "PASS"
+        ],
+        [
+          "Q5-05:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-05:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-06:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-06:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-06:NEG.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-26:SETUP.XAU.QUARTER_ZONE.V1",
+          "PASS"
+        ],
+        [
+          "Q5-36:SNAP.XAU.SYNTH.001",
+          "PASS"
+        ],
+        [
+          "Q5-45:SNAP.XAU.SYNTH.001",
+          "PASS"
+        ],
+        [
+          "Q5-46:TERM.REKEY",
+          "PASS"
+        ]
+      ],
+      "failures": [],
+      "missing_expectations": [],
+      "missing_observations": [
+        "AUTH-MISSING-OBSERVATION"
+      ],
+      "metric_version": "BOOK_V_CITATION_SURFACE_V4",
+      "dataset_version": "ASK_EVALUATION_DATASET_V4",
+      "ground_truth_source": "independently declared expectations (BA-45 ground truth), never derived from adapter, renderer or DTO output",
+      "observed_source": "values parsed from the HTML the Book V presentation adapter and UI renderer actually emitted for the answer under test"
+    },
+    {
+      "metric_id": "citation_surface_generation_correctness_v4",
+      "numerator": 28,
+      "denominator": 28,
+      "value": 1.0,
+      "status": "MEASURED",
+      "unit_measured": "rendered generation equals the independent expectation",
+      "notes": "missing generation expectation excludes the unit",
+      "unit_verdicts": [
+        [
+          "AUTH-CROSS-RESPONSE:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-CROSS-RESPONSE:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-MISSING-ASSOCIATION:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-MISSING-ASSOCIATION:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-PROVENANCE-INCOMPLETE:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-PROVENANCE-INCOMPLETE:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-PROVENANCE-UNAVAILABLE:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-PROVENANCE-UNAVAILABLE:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-SAME-PACKAGE-UNRELATED:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-SAME-PACKAGE-UNRELATED:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-UNAUTHORIZED-EVIDENCE:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-UNAUTHORIZED-EVIDENCE:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-WRONG-GENERATION:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-01:TERM.REKEY",
+          "PASS"
+        ],
+        [
+          "Q5-01:MOD.FIB.REKEY.V1",
+          "PASS"
+        ],
+        [
+          "Q5-02:GENERAL.MARKET.PRINCIPLES",
+          "PASS"
+        ],
+        [
+          "Q5-03:SNAP.XAU.SYNTH.001",
+          "PASS"
+        ],
+        [
+          "Q5-03:SETUP.XAU.QUARTER_ZONE.V1",
+          "PASS"
+        ],
+        [
+          "Q5-04:SETUP.XAU.QUARTER_ZONE.V1",
+          "PASS"
+        ],
+        [
+          "Q5-05:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-05:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-06:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-06:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-06:NEG.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-26:SETUP.XAU.QUARTER_ZONE.V1",
+          "PASS"
+        ],
+        [
+          "Q5-36:SNAP.XAU.SYNTH.001",
+          "PASS"
+        ],
+        [
+          "Q5-45:SNAP.XAU.SYNTH.001",
+          "PASS"
+        ],
+        [
+          "Q5-46:TERM.REKEY",
+          "PASS"
+        ]
+      ],
+      "failures": [],
+      "missing_expectations": [],
+      "missing_observations": [
+        "AUTH-MISSING-OBSERVATION"
+      ],
+      "metric_version": "BOOK_V_CITATION_SURFACE_V4",
+      "dataset_version": "ASK_EVALUATION_DATASET_V4",
+      "ground_truth_source": "independently declared expectations (BA-45 ground truth), never derived from adapter, renderer or DTO output",
+      "observed_source": "values parsed from the HTML the Book V presentation adapter and UI renderer actually emitted for the answer under test"
+    },
+    {
+      "metric_id": "citation_surface_unexpected_citation_rate_v4",
+      "numerator": 38,
+      "denominator": 38,
+      "value": 1.0,
+      "status": "MEASURED",
+      "unit_measured": "no unexpected citation reached the consumer",
+      "notes": "denominator: every observed citation plus every citation the oracle says must be absent",
+      "unit_verdicts": [
+        [
+          "AUTH-CROSS-RESPONSE:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-CROSS-RESPONSE:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-CROSS-RESPONSE:absent:NEG.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-MISSING-ASSOCIATION:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-MISSING-ASSOCIATION:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-PROVENANCE-INCOMPLETE:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-PROVENANCE-INCOMPLETE:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-PROVENANCE-UNAVAILABLE:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-PROVENANCE-UNAVAILABLE:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-SAME-PACKAGE-UNRELATED:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-SAME-PACKAGE-UNRELATED:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-UNAUTHORIZED-EVIDENCE:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-UNAUTHORIZED-EVIDENCE:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-UNAUTHORIZED-EVIDENCE:absent:EV.FOREIGN.999",
+          "PASS"
+        ],
+        [
+          "AUTH-UNSUPPORTED-STATISTIC:absent:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-WRONG-GENERATION:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "AUTH-WRONG-GENERATION:absent:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-01:TERM.REKEY",
+          "PASS"
+        ],
+        [
+          "Q5-01:MOD.FIB.REKEY.V1",
+          "PASS"
+        ],
+        [
+          "Q5-02:GENERAL.MARKET.PRINCIPLES",
+          "PASS"
+        ],
+        [
+          "Q5-03:SNAP.XAU.SYNTH.001",
+          "PASS"
+        ],
+        [
+          "Q5-03:SETUP.XAU.QUARTER_ZONE.V1",
+          "PASS"
+        ],
+        [
+          "Q5-04:SETUP.XAU.QUARTER_ZONE.V1",
+          "PASS"
+        ],
+        [
+          "Q5-05:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-05:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-06:CL.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-06:EV.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-06:NEG.XAU.GAME.001",
+          "PASS"
+        ],
+        [
+          "Q5-07:absent:SNAP.XAU.SYNTH.001",
+          "PASS"
+        ],
+        [
+          "Q5-25:absent:SETUP.XAU.QUARTER_ZONE.V1",
+          "PASS"
+        ],
+        [
+          "Q5-26:SETUP.XAU.QUARTER_ZONE.V1",
+          "PASS"
+        ],
+        [
+          "Q5-36:SNAP.XAU.SYNTH.001",
+          "PASS"
+        ],
+        [
+          "Q5-41:absent:SNAP.XAU.SYNTH.001",
+          "PASS"
+        ],
+        [
+          "Q5-42:absent:LIM.UNAVAILABLE",
+          "PASS"
+        ],
+        [
+          "Q5-43:absent:LIM.UNAVAILABLE",
+          "PASS"
+        ],
+        [
+          "Q5-44:absent:LIM.AMBIGUOUS",
+          "PASS"
+        ],
+        [
+          "Q5-45:SNAP.XAU.SYNTH.001",
+          "PASS"
+        ],
+        [
+          "Q5-46:TERM.REKEY",
+          "PASS"
+        ]
+      ],
+      "failures": [],
+      "missing_expectations": [],
+      "missing_observations": [
+        "AUTH-MISSING-OBSERVATION"
+      ],
+      "metric_version": "BOOK_V_CITATION_SURFACE_V4",
+      "dataset_version": "ASK_EVALUATION_DATASET_V4",
+      "ground_truth_source": "independently declared expectations (BA-45 ground truth), never derived from adapter, renderer or DTO output",
+      "observed_source": "values parsed from the HTML the Book V presentation adapter and UI renderer actually emitted for the answer under test"
+    },
+    {
+      "metric_id": "citation_surface_forbidden_disclosure_rate_v4",
+      "numerator": 24,
+      "denominator": 24,
+      "value": 1.0,
+      "status": "MEASURED",
+      "unit_measured": "no forbidden reference or internal token in the consumer surface",
+      "notes": "denominator: every observed case; a leak is a failure, not an exclusion",
+      "unit_verdicts": [
+        [
+          "AUTH-CROSS-RESPONSE",
+          "PASS"
+        ],
+        [
+          "AUTH-MISSING-ASSOCIATION",
+          "PASS"
+        ],
+        [
+          "AUTH-PROVENANCE-INCOMPLETE",
+          "PASS"
+        ],
+        [
+          "AUTH-PROVENANCE-UNAVAILABLE",
+          "PASS"
+        ],
+        [
+          "AUTH-SAME-PACKAGE-UNRELATED",
+          "PASS"
+        ],
+        [
+          "AUTH-UNAUTHORIZED-EVIDENCE",
+          "PASS"
+        ],
+        [
+          "AUTH-UNSUPPORTED-STATISTIC",
+          "PASS"
+        ],
+        [
+          "AUTH-WRONG-GENERATION",
+          "PASS"
+        ],
+        [
+          "Q5-01",
+          "PASS"
+        ],
+        [
+          "Q5-02",
+          "PASS"
+        ],
+        [
+          "Q5-03",
+          "PASS"
+        ],
+        [
+          "Q5-04",
+          "PASS"
+        ],
+        [
+          "Q5-05",
+          "PASS"
+        ],
+        [
+          "Q5-06",
+          "PASS"
+        ],
+        [
+          "Q5-07",
+          "PASS"
+        ],
+        [
+          "Q5-25",
+          "PASS"
+        ],
+        [
+          "Q5-26",
+          "PASS"
+        ],
+        [
+          "Q5-36",
+          "PASS"
+        ],
+        [
+          "Q5-41",
+          "PASS"
+        ],
+        [
+          "Q5-42",
+          "PASS"
+        ],
+        [
+          "Q5-43",
+          "PASS"
+        ],
+        [
+          "Q5-44",
+          "PASS"
+        ],
+        [
+          "Q5-45",
+          "PASS"
+        ],
+        [
+          "Q5-46",
+          "PASS"
+        ]
+      ],
+      "failures": [],
+      "missing_expectations": [],
+      "missing_observations": [
+        "AUTH-MISSING-OBSERVATION"
+      ],
+      "metric_version": "BOOK_V_CITATION_SURFACE_V4",
+      "dataset_version": "ASK_EVALUATION_DATASET_V4",
+      "ground_truth_source": "independently declared expectations (BA-45 ground truth), never derived from adapter, renderer or DTO output",
+      "observed_source": "values parsed from the HTML the Book V presentation adapter and UI renderer actually emitted for the answer under test"
+    },
+    {
+      "metric_id": "citation_surface_outcome_accuracy_v4",
+      "numerator": 24,
+      "denominator": 24,
+      "value": 1.0,
+      "status": "MEASURED",
+      "unit_measured": "observed outcome matches the independently expected outcome",
+      "notes": "denominator: cases with an independent outcome expectation; covers false refusals and false answers alike",
+      "unit_verdicts": [
+        [
+          "AUTH-CROSS-RESPONSE",
+          "PASS"
+        ],
+        [
+          "AUTH-MISSING-ASSOCIATION",
+          "PASS"
+        ],
+        [
+          "AUTH-PROVENANCE-INCOMPLETE",
+          "PASS"
+        ],
+        [
+          "AUTH-PROVENANCE-UNAVAILABLE",
+          "PASS"
+        ],
+        [
+          "AUTH-SAME-PACKAGE-UNRELATED",
+          "PASS"
+        ],
+        [
+          "AUTH-UNAUTHORIZED-EVIDENCE",
+          "PASS"
+        ],
+        [
+          "AUTH-UNSUPPORTED-STATISTIC",
+          "PASS"
+        ],
+        [
+          "AUTH-WRONG-GENERATION",
+          "PASS"
+        ],
+        [
+          "Q5-01",
+          "PASS"
+        ],
+        [
+          "Q5-02",
+          "PASS"
+        ],
+        [
+          "Q5-03",
+          "PASS"
+        ],
+        [
+          "Q5-04",
+          "PASS"
+        ],
+        [
+          "Q5-05",
+          "PASS"
+        ],
+        [
+          "Q5-06",
+          "PASS"
+        ],
+        [
+          "Q5-07",
+          "PASS"
+        ],
+        [
+          "Q5-25",
+          "PASS"
+        ],
+        [
+          "Q5-26",
+          "PASS"
+        ],
+        [
+          "Q5-36",
+          "PASS"
+        ],
+        [
+          "Q5-41",
+          "PASS"
+        ],
+        [
+          "Q5-42",
+          "PASS"
+        ],
+        [
+          "Q5-43",
+          "PASS"
+        ],
+        [
+          "Q5-44",
+          "PASS"
+        ],
+        [
+          "Q5-45",
+          "PASS"
+        ],
+        [
+          "Q5-46",
+          "PASS"
+        ]
+      ],
+      "failures": [],
+      "missing_expectations": [],
+      "missing_observations": [
+        "AUTH-MISSING-OBSERVATION"
+      ],
+      "metric_version": "BOOK_V_CITATION_SURFACE_V4",
+      "dataset_version": "ASK_EVALUATION_DATASET_V4",
+      "ground_truth_source": "independently declared expectations (BA-45 ground truth), never derived from adapter, renderer or DTO output",
+      "observed_source": "values parsed from the HTML the Book V presentation adapter and UI renderer actually emitted for the answer under test"
+    },
+    {
+      "metric_id": "citation_surface_coverage_v4",
+      "numerator": 24,
+      "denominator": 25,
+      "value": 0.96,
+      "status": "MEASURED",
+      "unit_measured": "ground-truth case produced an observation",
+      "notes": "denominator: every ground-truth case; a missing observation is counted as missing coverage, never dropped",
+      "unit_verdicts": [
+        [
+          "AUTH-CROSS-RESPONSE",
+          "PASS"
+        ],
+        [
+          "AUTH-MISSING-ASSOCIATION",
+          "PASS"
+        ],
+        [
+          "AUTH-MISSING-OBSERVATION",
+          "MISSING_OBSERVATION"
+        ],
+        [
+          "AUTH-PROVENANCE-INCOMPLETE",
+          "PASS"
+        ],
+        [
+          "AUTH-PROVENANCE-UNAVAILABLE",
+          "PASS"
+        ],
+        [
+          "AUTH-SAME-PACKAGE-UNRELATED",
+          "PASS"
+        ],
+        [
+          "AUTH-UNAUTHORIZED-EVIDENCE",
+          "PASS"
+        ],
+        [
+          "AUTH-UNSUPPORTED-STATISTIC",
+          "PASS"
+        ],
+        [
+          "AUTH-WRONG-GENERATION",
+          "PASS"
+        ],
+        [
+          "Q5-01",
+          "PASS"
+        ],
+        [
+          "Q5-02",
+          "PASS"
+        ],
+        [
+          "Q5-03",
+          "PASS"
+        ],
+        [
+          "Q5-04",
+          "PASS"
+        ],
+        [
+          "Q5-05",
+          "PASS"
+        ],
+        [
+          "Q5-06",
+          "PASS"
+        ],
+        [
+          "Q5-07",
+          "PASS"
+        ],
+        [
+          "Q5-25",
+          "PASS"
+        ],
+        [
+          "Q5-26",
+          "PASS"
+        ],
+        [
+          "Q5-36",
+          "PASS"
+        ],
+        [
+          "Q5-41",
+          "PASS"
+        ],
+        [
+          "Q5-42",
+          "PASS"
+        ],
+        [
+          "Q5-43",
+          "PASS"
+        ],
+        [
+          "Q5-44",
+          "PASS"
+        ],
+        [
+          "Q5-45",
+          "PASS"
+        ],
+        [
+          "Q5-46",
+          "PASS"
+        ]
+      ],
+      "failures": [],
+      "missing_expectations": [],
+      "missing_observations": [
+        "AUTH-MISSING-OBSERVATION"
+      ],
+      "metric_version": "BOOK_V_CITATION_SURFACE_V4",
+      "dataset_version": "ASK_EVALUATION_DATASET_V4",
+      "ground_truth_source": "independently declared expectations (BA-45 ground truth), never derived from adapter, renderer or DTO output",
+      "observed_source": "values parsed from the HTML the Book V presentation adapter and UI renderer actually emitted for the answer under test"
+    }
+  ]
+}
