@@ -11,6 +11,7 @@ Book V runtime must not import them, which
 from __future__ import annotations
 
 import importlib.util
+import re
 import subprocess
 import sys
 from dataclasses import replace
@@ -923,6 +924,28 @@ def _diff_against(baseline: str, paths: tuple[str, ...]) -> set[str]:
     return {line for line in result.stdout.split() if line}
 
 
+def _history_available(rev: str) -> bool:
+    """True when this clone actually contains ``rev`` (CI clones are shallow)."""
+    result = subprocess.run(
+        ["git", "cat-file", "-e", f"{rev}^{{commit}}"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    return result.returncode == 0
+
+
+def _tree_id(rev: str, path: str) -> str:
+    result = subprocess.run(
+        ["git", "rev-parse", f"{rev}:{path}"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return result.stdout.strip()
+
+
 def test_bv_auth_frozen_upstream_integrity() -> None:
     """Frozen upstream sources are untouched by BA-44.
 
@@ -931,39 +954,53 @@ def test_bv_auth_frozen_upstream_integrity() -> None:
     every unrelated IV.5 file stay byte-identical; only the BA-45 authorized
     IV.5 amendment files may differ, and nothing else in ``app/forge`` may.
     """
-    frozen_paths = (
-        "implementation/forge/book_i",
-        "implementation/forge/book_ii",
-        "implementation/forge/book_iii",
-        "implementation/forge/book_iv",
-        # The BA-45 evidence package is a *new* directory under book_iv, not a
-        # modification of a frozen Book IV record. Exclusion is explicit so the
-        # probe still fails on any change to the existing records.
-        ":(exclude)implementation/forge/book_iv/citation_authority_amendment_1",
-        "app/forge/ask_cerebus/context",
-        "app/forge/ask_cerebus/llm_gateway",
-        "app/forge/service/routes.py",
-    )
-    assert _diff_against(BA45_BASELINE, frozen_paths) == set()
-    # Proof the exclusion is narrow: the book_iv records themselves are intact.
-    assert _diff_against(
-        BA45_BASELINE, ("implementation/forge/book_iv/bloc_iv_5", "implementation/forge/book_iv/bloc_iv_6")
-    ) == set()
+    # 1. Frozen tree identities. A tree id covers its whole subtree, so this
+    # proves each frozen directory byte-identical using only what every clone
+    # contains -- no baseline commit required, so it holds in shallow CI too.
+    document = (
+        ROOT
+        / "implementation/forge/book_iv/citation_authority_amendment_1/HASH_PIN_AMENDMENT.md"
+    ).read_text(encoding="utf-8")
+    frozen_trees = dict(re.findall(r"^(\S+) ([0-9a-f]{40})$", document, re.MULTILINE))
+    assert len(frozen_trees) == 10, sorted(frozen_trees)
+    for path, expected in sorted(frozen_trees.items()):
+        assert _tree_id("HEAD", path) == expected, path
 
-    # The IV.5 directory may differ only in the authorized amendment files.
-    answer_changed = _diff_against(BA45_BASELINE, ("app/forge/ask_cerebus/answer",))
-    assert answer_changed <= BA45_AUTHORIZED_IV5, sorted(answer_changed)
-    # Everything outside the authorized amendment is still frozen.
-    assert _diff_against(
-        BA45_BASELINE, ("app/forge",)
-    ) <= BA45_AUTHORIZED_IV5 | {
-        "app/forge/book_v/presentation/citation_policy.py",
-        "app/forge/book_v/presentation/adapter.py",
-        "app/forge/book_v/presentation/model.py",
-        "app/forge/book_v/ui/components.py",
-        "app/forge/ask_cerebus/evaluation/citation_surface_v4.py",
-        "app/forge/ask_cerebus/evaluation/versions.py",
-    }
+    # 2. The difference-based check still runs wherever history is available,
+    # because a diff names the offending path while a tree id only proves
+    # equality.
+    if _history_available(BA45_BASELINE):
+        assert _diff_against(
+            BA45_BASELINE,
+            (
+                "implementation/forge/book_i",
+                "implementation/forge/book_ii",
+                "implementation/forge/book_iii",
+                "implementation/forge/book_iv",
+                # The BA-45 evidence package is a *new* directory under book_iv,
+                # not a modification of a frozen Book IV record.
+                ":(exclude)implementation/forge/book_iv/citation_authority_amendment_1",
+                "app/forge/ask_cerebus/context",
+                "app/forge/ask_cerebus/llm_gateway",
+                "app/forge/service/routes.py",
+            ),
+        ) == set()
+        # The IV.5 directory may differ only in the authorized amendment files.
+        answer_changed = _diff_against(
+            BA45_BASELINE, ("app/forge/ask_cerebus/answer",)
+        )
+        assert answer_changed <= BA45_AUTHORIZED_IV5, sorted(answer_changed)
+        # Everything outside the authorized amendment is still frozen.
+        assert _diff_against(
+            BA45_BASELINE, ("app/forge",)
+        ) <= BA45_AUTHORIZED_IV5 | {
+            "app/forge/book_v/presentation/citation_policy.py",
+            "app/forge/book_v/presentation/adapter.py",
+            "app/forge/book_v/presentation/model.py",
+            "app/forge/book_v/ui/components.py",
+            "app/forge/ask_cerebus/evaluation/citation_surface_v4.py",
+            "app/forge/ask_cerebus/evaluation/versions.py",
+        }
 
     # No Book VI/VII/VIII implementation was introduced.
     assert not (ROOT / "app/forge/book_vi").exists()

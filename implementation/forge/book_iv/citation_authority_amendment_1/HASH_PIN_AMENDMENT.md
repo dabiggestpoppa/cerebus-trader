@@ -37,6 +37,30 @@ No other file in `app/forge/ask_cerebus/answer/` differs from the BA-44 baseline
 `fbf220a1f23e62814b11de95677746266d8db4ec`; that is asserted against the pinned
 baseline commit, not against a clean working tree.
 
+### 3a. Frozen tree identities at `fbf220a`
+
+A git tree id covers its whole subtree transitively, so one recorded id per
+frozen directory proves the entire directory is byte-identical. These are
+recorded because a shallow CI clone does not contain the baseline commit
+(and a guard that only works on a full clone is not a guard). Each value below
+was read at `fbf220a` and re-checked at `HEAD`.
+
+```text
+implementation/forge/book_i 32146efade6be377924dba774365e64e37563845
+implementation/forge/book_ii 70414b60e75f32e633288d36c538392c92d3a8b6
+implementation/forge/book_iii 6dff0a1e2762990ce6784b411128d91821c724a4
+implementation/forge/book_iv/bloc_iv_5 aeb0f56a16e15466326061ac69b61c5f5f8da5ad
+implementation/forge/book_iv/bloc_iv_6 2d3f22d88e0e5535b48e87af7dfc5895855be35b
+implementation/forge/book_iv/security_amendment_1 1ef91df58ad16796ed4b0041fb5fcf829c372457
+implementation/forge/book_iv/historical_lineage_amendment_1 ba8dbb147e0318f1eb8728c01dd49c14bb801fea
+app/forge/ask_cerebus/context 2995f4dc9dd4497925ad55b2e37dcddfa0efa5aa
+app/forge/ask_cerebus/llm_gateway ada4de10a566b6909cec3ad6e3802c34cd6d3ff8
+app/forge/service/routes.py e83fa101f97b7f99a1ee9894d27f4672f0efbfda
+```
+
+The difference-based check still runs wherever the baseline commit is present,
+because a diff names the offending path while a tree id only proves equality.
+
 ## 4. Upstream pin reconciliation (IV.6 guard)
 
 `app/forge/ask_cerebus/evaluation/versions.py::UPSTREAM_PINS` pins the git blob
@@ -64,8 +88,9 @@ working tree:
 | One-byte uncommitted mutation of `schema.py` | appended a comment; digest assertion | FAILS as required |
 | **Committed** mutation of `service.py` | `git commit` inside the temporary checkout, then the same assertions | FAILS as required |
 | Restoring the original bytes | `git checkout --` inside the temporary checkout | PASS again |
-| Unrelated IV.5 files unchanged | `git diff --name-only fbf220a -- app/forge/ask_cerebus/answer` | only the four authorized paths |
-| Unrelated frozen trees unchanged | `git diff --name-only fbf220a -- book_i..book_iv, context, llm_gateway, routes.py` | empty |
+| Unrelated IV.5 files unchanged | full clone: `git diff --name-only fbf220a -- app/forge/ask_cerebus/answer` | only the four authorized paths |
+| Unrelated frozen trees unchanged | recorded tree ids (§3a), verified in every clone including shallow CI | identical |
+| Unrelated frozen trees unchanged | full clone: `git diff --name-only fbf220a -- book_i..book_iv, context, llm_gateway, routes.py` | empty |
 
 A clean working tree alone is not accepted as evidence: the committed-mutation
 case is the one that matters, and it fails.
