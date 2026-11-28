@@ -258,8 +258,10 @@ class ReferenceSurface:
         """A nested reference is authorized for one citation only.
 
         It must be either a declared identity of this response or the
-        provenance digest of the citation it is attached to. Odd base types,
-        empty values and unrelated digests are refused.
+        *canonical* provenance digest of the citation it is attached to --
+        ``sha256(citation_source_ref_id)``. A digest of any *other* source is
+        an alias, not this citation's identifier binding, and is refused.
+        Odd base types, empty values and unrelated digests are refused.
         """
         if not isinstance(ref, str):
             return False
@@ -268,7 +270,7 @@ class ReferenceSurface:
             return False
         if value in self.identities:
             return True
-        return (citation_source_ref_id, value) in self.provenance_digests
+        return value == provenance_digest(citation_source_ref_id)
 
     def declared_generations(self, identity: str) -> frozenset[str]:
         """Generations this response declares for ``identity`` (may be empty)."""

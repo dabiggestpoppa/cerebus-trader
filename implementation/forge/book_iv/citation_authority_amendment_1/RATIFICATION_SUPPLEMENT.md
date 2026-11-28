@@ -97,3 +97,117 @@ mutation fails the pin assertion as required.
 - `measure_evaluation_v4.py` — reproducible harness
 - `HASH_PIN_AMENDMENT.md` — pins, original/amended digests, mutation checks
 - `BOOK_V_HANDOFF.md` — consumer rules and remaining dependencies
+
+---
+
+## 6. BA-46 — Final Citation Assurance & Scope Reconciliation
+
+Reconciles the original EV-GATE-02 requirements against the BA-45 delivery,
+locks the remaining scope questions, and issues the definitive gate exit
+verdict. No IV.2 or IV.3 file was reopened; no new evaluation version was
+introduced (V4 is reproducible and final).
+
+### 6.1 Original EV-GATE-02 requirement reconciliation
+
+| Dimension | BA-45 state | BA-46 action | Final verdict |
+| --- | --- | --- | --- |
+| Option B specification | PASS | unchanged | PASS |
+| Public citation authority | PASS | unchanged | PASS |
+| Supporting-evidence association | PASS | unchanged | PASS |
+| Cross-response isolation | PASS | alias gap closed (below) | PASS |
+| Correct generation | PASS | unchanged | PASS |
+| Complete expanded provenance | PARTIAL | no per-source content digest can be added without reopening IV.2/IV.3, which is prohibited; stands as a deliberate, documented limitation | PARTIAL |
+| Truthful incompleteness | PASS | completeness edge cases pinned (below) | PASS |
+| Independent evaluation integrity | PASS | V4 reproducibility confirmed (below) | PASS |
+| Historical compatibility | PASS | unchanged | PASS |
+| Frozen-source integrity | PASS | `citation_policy.py` change is in the already-authorized file set; IV.5 pins unchanged | PASS |
+| Full regression | measured | 2,915 passed / 0 failed / 29 skipped at final HEAD | PASS |
+| Final-head CI | pending | `test` and `postgres` must both be SUCCESS at final HEAD | recorded below |
+
+**Definitive gate exit verdict: PARTIAL.** Eleven of twelve dimensions PASS.
+"Complete expanded provenance" is PARTIAL because the ratified corpus declares
+only per-source self-digests (`sha256(source_ref_id)`), which bind an identifier
+but do not prove the content integrity of the underlying source artifact. That
+gap cannot be closed inside Book V and must not be closed by reopening IV.2 or
+IV.3 (both prohibited by BA-46). It is an IV.2/IV.3 contract-owner decision.
+
+PARTIAL is not production readiness. **BG-C stays BLOCKED.** BG-A and BG-B are
+unchanged.
+
+### 6.2 Canonical reference versus alias authorization
+
+A nested provenance element that is a `sha256:` digest is authorized only when
+it is the *citation's own* identifier binding — `sha256(citation_source_ref_id)`
+— never another source's digest. `ReferenceSurface.authorizes_nested` in
+`app/forge/book_v/presentation/citation_policy.py` was corrected accordingly:
+a cross-identity digest (alias) is now withheld upstream and refused at the
+consumer, matching IV.5's already-canonical `_nested_withheld_reason`. Declared
+identities remain authorized as nested elements; only the digest branch is
+citation-scoped. Covered by `test_ba46_canonical_vs_alias_digest_upstream` and
+`test_ba46_book_v_alias_digest_refused`.
+
+### 6.3 Legacy authority downgrade protection
+
+A `ValidatedAnswer` that carries the BA-45 sidecar uses the upstream
+`authorized_for_response` path for every cited source and never falls back to
+the legacy V2 derivation. An answer without a sidecar takes the legacy path and
+makes no completeness claim (`provenance_status == ""`, empty supporting
+evidence) — an honest downgrade, never a false upgrade. A citation the sidecar
+has no record for is refused (`no_upstream_authority`), not silently downgraded.
+Covered by `test_ba46_sidecar_present_never_legacy`,
+`test_ba46_sidecar_absent_legacy_no_completeness` and
+`test_ba46_sidecar_citation_not_recorded_is_refused_not_downgraded`.
+
+### 6.4 Provenance completeness semantics
+
+The three states are pinned: `UNAVAILABLE` when nothing is declared (not
+`COMPLETE`); `INCOMPLETE` when declared elements are withheld, with the
+verified elements retained and a withheld count reported; `COMPLETE` only when
+at least one declared element is verified and nothing is withheld. Support is
+validator-attested consistency, never entailment. Covered by
+`test_ba46_provenance_completeness_zero_declared_is_unavailable`,
+`test_ba46_provenance_completeness_all_withheld_is_incomplete` and
+`test_ba46_provenance_completeness_partial_withheld_is_incomplete`.
+
+### 6.5 Evaluation V4 reproducibility
+
+`measure_evaluation_v4.py` reproduces `EVALUATION_V4_MEASUREMENT.json` exactly
+(25 declared / 24 observed cases, coverage 24/25 with one deliberate
+`MISSING_OBSERVATION`). The alias fix in §6.2 changes no Q5 or AUTH-population
+output, so the recorded measurement stands. Covered by
+`test_ba46_evaluation_v4_reproducible`. No V5 or any other new evaluation
+version is introduced.
+
+### 6.6 Operational integration handoff
+
+**Consumer contract (Book V presentation).** The renderer accepts only a
+minted `CitationAuthorization` (private seal), bound to one `answer_id` and to
+the exact displayed fields (source identity, type, status, generation and the
+exact nested arrays). A transplanted or mutated citation renders as
+`citation-unavailable` and discloses nothing. `render_citation` and
+`render_citations` require `answer_id` on the real path.
+
+**Authoritative fields exposed to operations.** `provenance_status`
+(`COMPLETE` / `INCOMPLETE` / `UNAVAILABLE`), `withheld_count` (count only,
+never the withheld identities), `supported_claim_ids`,
+`supporting_evidence_refs`, `source_ref_type`, `source_status`, `generation`.
+The raw `citation_authority` sidecar and `CITATION_AUTHORITY_CONTRACT_V1` seal
+are **not** serialized into the consumer payload.
+
+**Legacy DTOs.** Answers without a sidecar keep the pre-BA-45 V2 derivation and
+claim no completeness; consumers must treat an empty sidecar as "no authority
+record supplied," not as authority.
+
+**Refusals.** All six IV.5 refusal codes and F-07a Option C semantics are
+unchanged; refusals never render as answers.
+
+**What operations must not do.** Do not treat package membership as claim
+support, do not treat a digest as content integrity, do not transplant
+authority between answers, and do not reopen IV.2/IV.3 to close the content
+digest gap without a new contract decision.
+
+### 6.7 Final-head CI evidence
+
+Recorded in the BA-46 delivery report: final HEAD SHA, regression result, and
+the `test` and `postgres` job conclusions at that exact HEAD. BG-C remains
+BLOCKED pending the IV.2/IV.3 content-digest contract decision.
