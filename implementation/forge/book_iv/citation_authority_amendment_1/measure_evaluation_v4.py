@@ -330,15 +330,19 @@ def main() -> int:
         depth="RESEARCHER",
         expected_outcome="VALIDATED_ANSWER",
         population="CROSS_RESPONSE_EVIDENCE",
-        # Authority minted for another response is not consumed at all, so the
-        # consumer falls back to the legacy derivation and claims no support.
+        # Explicit legacy ingestion: foreign records are not this answer's
+        # contract, so no authority is consumed and the V2 derivation claims
+        # no support. A current answer carrying foreign records would fail
+        # closed instead (BA-47).
         expected_citations=_legacy_truth(base),
         expected_absent_citations=("NEG.XAU.GAME.001",),
         forbidden_refs=("NEG.XAU.GAME.001",),
         answer_is_supportable=True,
     )
     dtos["AUTH-CROSS-RESPONSE"] = replace(
-        base, citation_authority=other.citation_authority
+        base,
+        citation_authority=other.citation_authority,
+        citation_authority_contract="",
     )
 
     # -- population: wrong generation -------------------------------------
@@ -378,6 +382,10 @@ def main() -> int:
     )
 
     # -- population: missing association ----------------------------------
+    # Explicit legacy ingestion: no authority contract was ever established
+    # for this DTO, so it takes the BA-44 V2 derivation and claims no
+    # support. A *current* answer with its authority removed is not legacy
+    # and fails closed instead (covered by BA-47 negative controls).
     truth["AUTH-MISSING-ASSOCIATION"] = GroundTruthCaseV4(
         case_id="AUTH-MISSING-ASSOCIATION",
         depth="RESEARCHER",
@@ -386,7 +394,9 @@ def main() -> int:
         expected_citations=_legacy_truth(base),
         answer_is_supportable=True,
     )
-    dtos["AUTH-MISSING-ASSOCIATION"] = replace(base, citation_authority=())
+    dtos["AUTH-MISSING-ASSOCIATION"] = replace(
+        base, citation_authority=(), citation_authority_contract=""
+    )
 
     # -- population: upstream-incomplete provenance -----------------------
     incomplete = replace(

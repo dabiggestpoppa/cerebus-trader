@@ -19,8 +19,8 @@ parsed and verified by
 
 ```text
 app/forge/ask_cerebus/answer/citation_authority.py 564e051c730453329faa11c6680e0f8446b9d395d52d920e9311b3e4a1f82927
-app/forge/ask_cerebus/answer/schema.py 39eb630a80cfcd1c287624f0ff690c8a497afb6692a0102429153c4982ff65c8
-app/forge/ask_cerebus/answer/service.py 432719af46a853c4a7784cdf3624e1b5a1bcdbc123add890bd7313c4a4b2035a
+app/forge/ask_cerebus/answer/schema.py e0753eb15d392f62a1291299e29961aae1e48bff939b7c506f0bb8535f12ac9a
+app/forge/ask_cerebus/answer/service.py ec5285627fec7e37ba19a7d7d9eb05124e32537603f59fe7ee34ea741f463e0b
 app/forge/ask_cerebus/answer/__init__.py e91d6812694d3b61fbb773dfe41a392984ca9035d35d708e411a7aba5e7fb878
 ```
 
@@ -29,8 +29,8 @@ app/forge/ask_cerebus/answer/__init__.py e91d6812694d3b61fbb773dfe41a392984ca903
 | File | Pre-amendment SHA-256 | Permitted diff | Requirement |
 | --- | --- | --- | --- |
 | `app/forge/ask_cerebus/answer/citation_authority.py` | *(absent)* | New module. `CitationAuthority`, `build_citation_authority`, `authority_for`, `source_identity_digest`, contract version, completeness states. | §3, §5 |
-| `app/forge/ask_cerebus/answer/schema.py` | `18bdb6133f0f23f4c7be4d8906a0f3b50e5bdb9ea08031bf7445e9af3c7753e7` | One defaulted field on `ValidatedAnswer` plus its `TYPE_CHECKING` import. Not serialized. | §3, §4 |
-| `app/forge/ask_cerebus/answer/service.py` | `12d438945ec19c6feb32caac794ccfdd54f52c19fef53c6b2e1e23912c979d92` | Build the sidecar in `_validated_answer`; no change to `answer_id`, record, outcome or refusal path. | §5 |
+| `app/forge/ask_cerebus/answer/schema.py` | `18bdb6133f0f23f4c7be4d8906a0f3b50e5bdb9ea08031bf7445e9af3c7753e7` | `e0753eb15d392f62a1291299e29961aae1e48bff939b7c506f0bb8535f12ac9a` | BA-47: one defaulted field `citation_authority_contract` on `ValidatedAnswer` (authority-contract discriminator). Not serialized; `payload()` key set unchanged. | §3, §4 |
+| `app/forge/ask_cerebus/answer/service.py` | `12d438945ec19c6feb32caac794ccfdd54f52c19fef53c6b2e1e23912c979d92` | `ec5285627fec7e37ba19a7d7d9eb05124e32537603f59fe7ee34ea741f463e0b` | BA-47: `_validated_answer` sets `citation_authority_contract=CITATION_AUTHORITY_CONTRACT_V1`; no change to `answer_id`, record, outcome or refusal path. | §5 |
 | `app/forge/ask_cerebus/answer/__init__.py` | `99ed90fc953d08957f5b3b360cf16901646bc8a7ec7549cf79caa2800a82dc4a` | Export the amended contract. | §5 |
 
 No other file in `app/forge/ask_cerebus/answer/` differs from the BA-44 baseline
