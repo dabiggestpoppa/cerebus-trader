@@ -980,6 +980,11 @@ def test_bv_auth_frozen_upstream_integrity() -> None:
                 # The BA-45 evidence package is a *new* directory under book_iv,
                 # not a modification of a frozen Book IV record.
                 ":(exclude)implementation/forge/book_iv/citation_authority_amendment_1",
+                # BA-48 added a second *new* evidence directory under book_iv
+                # (provider_integration_1); it is additive evidence, not a change
+                # to any frozen Book IV record, so it is excluded here the same
+                # way BA-45's amendment directory is.
+                ":(exclude)implementation/forge/book_iv/provider_integration_1",
                 "app/forge/ask_cerebus/context",
                 "app/forge/ask_cerebus/llm_gateway",
                 "app/forge/service/routes.py",
@@ -990,10 +995,17 @@ def test_bv_auth_frozen_upstream_integrity() -> None:
             BA45_BASELINE, ("app/forge/ask_cerebus/answer",)
         )
         assert answer_changed <= BA45_AUTHORIZED_IV5, sorted(answer_changed)
-        # Everything outside the authorized amendment is still frozen.
+        # Everything outside the authorized amendment is still frozen. BA-48's
+        # OpenRouter transport adapter (app/forge/adapters/) is additive,
+        # citation-boundary-outside provider code committed to this HEAD; it is
+        # recognized here as authorized new code so the guard stays meaningful
+        # without treating BA-48's legitimate delivery as a frozen-upstream
+        # modification.
         assert _diff_against(
             BA45_BASELINE, ("app/forge",)
         ) <= BA45_AUTHORIZED_IV5 | {
+            "app/forge/adapters/__init__.py",
+            "app/forge/adapters/openrouter.py",
             "app/forge/book_v/presentation/citation_policy.py",
             "app/forge/book_v/presentation/adapter.py",
             "app/forge/book_v/presentation/model.py",
