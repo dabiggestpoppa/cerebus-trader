@@ -383,8 +383,8 @@ def test_offline_end_to_end_validated_answer() -> None:
     assert out.provider == OPENROUTER_PROVIDER
     assert out.model == TEST_MODEL
     assert adapter.last_request is not None
-    assert "/chat/completions" in str(adapter.last_request.url)
-    assert adapter.last_request.headers["authorization"].startswith("Bearer ")
+    assert "/chat/completions" in adapter.last_request["url"]
+    assert adapter.last_request["headers"]["authorization"] == "REDACTED"
 
     # The draft travels through the real parser into IV.5 validation.
     answer = validate_answer(out, package)

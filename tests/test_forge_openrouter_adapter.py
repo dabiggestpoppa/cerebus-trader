@@ -14,10 +14,11 @@ import socket
 import pytest
 
 from app.forge.adapters.openrouter import (
-    OPENROUTER_PROVIDER_CONTRACT_V1,
     DEFAULT_API_ENDPOINT,
+    OPENROUTER_PROVIDER_CONTRACT_V1,
     OpenRouterAdapter,
     OpenRouterConfig,
+    UNKNOWN_COST_USD,
     build_openrouter_adapter,
     openrouter_config_from_environment,
 )
@@ -397,12 +398,12 @@ def test_missing_usage_does_not_crash_and_is_not_authoritative() -> None:
         )
     )
     response = adapter.generate(LLMRequest(prompt="hi"), timeout_seconds=5.0)
-    # Missing provider usage collapses to zero rather than being fabricated,
-    # and is never presented as billing truth (cost basis owned by gateway).
+    # Missing provider usage is never fabricated as billing truth.
+    # Cost is unknown (not zero), so it cannot be mistaken for a free call.
     assert response.usage.prompt_tokens == 0
     assert response.usage.completion_tokens == 0
     assert response.usage.total_tokens == 0
-    assert response.usage.cost_usd == 0.0
+    assert response.usage.cost_usd == UNKNOWN_COST_USD
 
 
 # ---------------------------------------------------------------------------
@@ -421,7 +422,7 @@ def test_missing_cost_is_zero_and_not_authoritative() -> None:
         )
     )
     response = adapter.generate(LLMRequest(prompt="hi"), timeout_seconds=5.0)
-    assert response.usage.cost_usd == 0.0  # provider reported no cost
+    assert response.usage.cost_usd == UNKNOWN_COST_USD  # cost unknown, never zero
 
 
 # ---------------------------------------------------------------------------

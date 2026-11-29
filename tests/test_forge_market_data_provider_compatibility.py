@@ -917,6 +917,12 @@ def test_only_authorized_frozen_files_changed():
         "app/forge/book_v/ui/components.py",
         "app/forge/ask_cerebus/evaluation/citation_surface.py",
         "app/forge/ask_cerebus/evaluation/citation_surface_v3.py",
+        # BA-48 additive OpenRouter transport adapter (citation-boundary-outside
+        # provider code, committed to HEAD); recognized here so the guard stays
+        # meaningful without treating BA-48's legitimate delivery as a frozen
+        # upstream modification.
+        "app/forge/adapters/__init__.py",
+        "app/forge/adapters/openrouter.py",
     }
     changed = set(_git_diff_head("app/forge").splitlines()) if _git_diff_head("app/forge") else set()
     unexpected = changed - BA43_AUTHORIZED

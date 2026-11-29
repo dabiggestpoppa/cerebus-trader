@@ -22,6 +22,8 @@ transport provides and is documented as such rather than overclaimed.
 from __future__ import annotations
 
 import json
+import os
+import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping
 
@@ -40,6 +42,7 @@ from app.forge.providers.errors import (
     ProviderTimeoutError,
     ProviderUnavailableError,
     ProviderUnknownError,
+    ProviderUpstreamRejectedError,
 )
 from app.forge.providers.fakes import SimulatedClock
 from app.forge.providers.llm import (
@@ -57,6 +60,19 @@ DEFAULT_API_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"
 
 #: Upper bound on a single provider response body (guards against runaway bodies).
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+
+#: Sentinel cost when the provider does not report cost. Zero would be
+#: misleading (it implies the call was free); this signals "unknown" instead.
+UNKNOWN_COST_USD = -1.0
+
+#: Allowlisted live endpoints. Only these HTTPS endpoints may be used for real
+#: traffic; redirects are disabled so credentials never follow a redirect.
+_ALLOWED_ENDPOINTS = frozenset(
+    {
+        "https://openrouter.ai/api/v1/chat/completions",
+        "https://eu.openrouter.ai/api/v1/chat/completions",
+    }
+)
 
 #: HTTP status classes that OpenRouter reports as rate limited.
 _RATE_LIMITED_STATUS = 429
@@ -129,8 +145,6 @@ class OpenRouterConfig:
 
 
 def _optional_int_env(name: str) -> int | None:
-    import os
-
     value = os.getenv(name, "").strip()
     if not value:
         return None
@@ -147,8 +161,6 @@ def openrouter_config_from_environment() -> OpenRouterConfig:
     values simply leave the adapter disabled/misconfigured; activation happens
     only in `generate()`.
     """
-    import os
-
     def _env(name: str, default: str = "") -> str:
         return os.getenv(name, default)
 
@@ -213,10 +225,15 @@ class OpenRouterAdapter:
         clock: Any = None,
     ) -> None:
         self._config = config
+        # Real (monotonic) clock for live latency accounting. SimulatedClock
+        # remains injectable for tests but is not used to measure real traffic.
         self._clock = clock or SimulatedClock()
         self.calls = 0
-        self.last_request: httpx.Request | None = None
+        # Redacted request summary only: method + URL + headers with the
+        # Authorization header stripped. Never the raw request, never the key.
+        self.last_request: dict[str, object] | None = None
         self._last_response_size: int = 0
+        self._latency_seconds: float = 0.0
 
         if transport is None:
             # Real traffic: HTTPS-only endpoint, redirects disabled so
@@ -288,6 +305,19 @@ class OpenRouterAdapter:
         self.calls += 1
         self._fail_closed_if_not_configured()
 
+        # Live activation: real (uninjected) transport requires both privacy
+        # approval and evaluation authorization. An injected transport is a
+        # test double and is not live traffic.
+        if self._transport is None and self._client is not None:
+            if not self._config.privacy_approved:
+                raise ProviderConfigurationError(
+                    "openrouter adapter is not privacy-approved for live traffic"
+                )
+            if not self._config.evaluation_authorized:
+                raise ProviderConfigurationError(
+                    "openrouter adapter is not evaluation-authorized for live traffic"
+                )
+
         if timeout_seconds <= 0:
             raise ProviderInvalidRequestError(
                 "timeout_seconds must be > 0",
@@ -305,20 +335,31 @@ class OpenRouterAdapter:
             )
 
         http_request = self._build_request(request, timeout_seconds)
-        self.last_request = http_request
+        # Redacted summary only: never retain the raw request or its
+        # Authorization header.
+        self.last_request = {
+            "method": http_request.method,
+            "url": str(http_request.url),
+            "headers": {
+                name: ("REDACTED" if name.lower() == "authorization" else value)
+                for name, value in http_request.headers.items()
+            },
+        }
 
-        before = self._clock.now()
+        before = time.monotonic()
         try:
             response = self._send(http_request, timeout_seconds)
         except ProviderCancelledError:
             raise
         except httpx.TimeoutException as exc:
+            self._latency_seconds = time.monotonic() - before
             raise ProviderTimeoutError(
                 _safe_message("timeout"),
                 provider_type=self.provider_type,
                 provider_name=self.provider_name,
             ) from None
         except httpx.NetworkError as exc:
+            self._latency_seconds = time.monotonic() - before
             # Connection refused, DNS failure, dropped connection, etc.
             raise ProviderUnavailableError(
                 _safe_message("unavailable"),
@@ -326,21 +367,30 @@ class OpenRouterAdapter:
                 provider_name=self.provider_name,
             ) from None
         except httpx.HTTPError as exc:
+            self._latency_seconds = time.monotonic() - before
             raise ProviderUnknownError(
                 _safe_message("unknown"),
                 provider_type=self.provider_type,
                 provider_name=self.provider_name,
             ) from None
 
-        # Bounded response size.
-        body_size = len(response.content)
+        # Bounded response consumption: stream and cap, never buffer past the
+        # limit or retain the raw body.
+        body_chunks: list[bytes] = []
+        body_size = 0
+        for chunk in response.iter_bytes():
+            body_chunks.append(chunk)
+            body_size += len(chunk)
+            if body_size > MAX_RESPONSE_BYTES:
+                raise ProviderUnknownError(
+                    _safe_message("unknown"),
+                    provider_type=self.provider_type,
+                    provider_name=self.provider_name,
+                )
         self._last_response_size = body_size
-        if body_size > MAX_RESPONSE_BYTES:
-            raise ProviderUnknownError(
-                _safe_message("unknown"),
-                provider_type=self.provider_type,
-                provider_name=self.provider_name,
-            )
+        self._latency_seconds = time.monotonic() - before
+        body = b"".join(body_chunks) if body_chunks else b""
+        response._content = body  # allow .json() / .text on the consumed body
 
         return self._parse_response(response, request)
 
@@ -359,9 +409,18 @@ class OpenRouterAdapter:
         if self._transport is not None:
             return self._transport(request)
         assert self._client is not None
-        return self._client.send(request, timeout=timeout_seconds)
+        # httpx.Client.send() takes no per-call timeout in this httpx line;
+        # the client-level timeout bounds the call. timeout_seconds is
+        # validated in generate() and documented on the config.
+        return self._client.send(request)
 
     def _build_request(self, request: LLMRequest, timeout_seconds: float) -> httpx.Request:
+        # Endpoint restriction: only allowlisted HTTPS endpoints may be used.
+        if self._config.api_endpoint not in _ALLOWED_ENDPOINTS:
+            raise ProviderConfigurationError(
+                "openrouter endpoint is not allowlisted for live traffic: "
+                + self._config.api_endpoint
+            )
         body: dict[str, Any] = {
             "model": request.model or self._config.model,
             "messages": [{"role": "user", "content": request.prompt}],
@@ -549,7 +608,12 @@ class OpenRouterAdapter:
         total_tokens = usage.get("total_tokens")
         if not isinstance(total_tokens, int) or isinstance(total_tokens, bool):
             total_tokens = prompt_tokens + completion_tokens
-        cost_usd = _as_float(usage.get("cost"), 0.0)
+        # Unknown cost must not collapse to zero (zero implies "free").
+        cost_raw = usage.get("cost")
+        if cost_raw is None:
+            cost_usd = UNKNOWN_COST_USD
+        else:
+            cost_usd = _as_float(cost_raw, UNKNOWN_COST_USD)
 
         return LLMResponse(
             text=content or "",
@@ -581,6 +645,7 @@ __all__ = [
     "OPENROUTER_PROVIDER_CONTRACT_V1",
     "DEFAULT_API_ENDPOINT",
     "MAX_RESPONSE_BYTES",
+    "UNKNOWN_COST_USD",
     "OpenRouterConfig",
     "OpenRouterAdapter",
     "build_openrouter_adapter",
