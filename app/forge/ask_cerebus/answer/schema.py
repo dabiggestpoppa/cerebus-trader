@@ -188,6 +188,13 @@ class ValidatedAnswer:
     #: the amendment simply carries an empty tuple, which consumers must treat
     #: as "no authority record supplied" rather than as authority.
     citation_authority: tuple["CitationAuthority", ...] = ()
+    #: BA-45/BV authority contract in force for this answer.
+    #: ``validate_answer`` always sets this to ``CITATION_AUTHORITY_CONTRACT_V1``;
+    #: the empty string marks a genuine pre-amendment legacy DTO for which no
+    #: authority contract was ever established. Routing metadata only: it never
+    #: grants authority, and a current contract with absent required authority
+    #: fails closed instead of degrading to the legacy V2 derivation.
+    citation_authority_contract: str = ""
 
     def payload(self, *, include_record: bool = True) -> dict[str, Any]:
         out: dict[str, Any] = {

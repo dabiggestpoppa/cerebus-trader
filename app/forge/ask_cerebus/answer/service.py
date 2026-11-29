@@ -8,7 +8,10 @@ from app.forge.ask_cerebus.answer.admission import (
     AnswerPolicy,
     admit,
 )
-from app.forge.ask_cerebus.answer.citation_authority import build_citation_authority
+from app.forge.ask_cerebus.answer.citation_authority import (
+    CITATION_AUTHORITY_CONTRACT_V1,
+    build_citation_authority,
+)
 from app.forge.ask_cerebus.answer.citations import claim_sources, collect
 from app.forge.ask_cerebus.answer.compilers import answer_limitations, compile_answer
 from app.forge.ask_cerebus.answer.enums import AnswerDepth, AnswerOutcome
@@ -104,6 +107,7 @@ def _validated_answer(
         as_of=as_of_value(admission),
         record=record,
         citation_authority=authority,
+        citation_authority_contract=CITATION_AUTHORITY_CONTRACT_V1,
     )
 
 

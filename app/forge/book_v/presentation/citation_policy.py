@@ -229,6 +229,7 @@ class ReferenceSurface:
     provenance_digests: frozenset[tuple[str, str]] = frozenset()
     generations: tuple[tuple[str, frozenset[str]], ...] = ()
     citation_authority: tuple[CitationAuthoritySurface, ...] = ()
+    authority_contract: str = ""
 
     def authority_for(self, source_ref_id: object) -> CitationAuthoritySurface | None:
         """The upstream authority record for one citation, or ``None``."""
@@ -375,6 +376,7 @@ def answer_reference_surface(answer: Any) -> ReferenceSurface:
             (ref, frozenset(values)) for ref, values in sorted(generations.items())
         ),
         citation_authority=tuple(authority),
+        authority_contract=getattr(answer, "citation_authority_contract", "") or "",
     )
 
 
@@ -477,13 +479,16 @@ def authorize_citation(
         )
 
     record = surface.authority_for(source_ref_id)
-    if record is None and surface.citation_authority:
-        # The answer published an authority sidecar and this citation is not in
-        # it. A citation may not declare its own authority: the answer's own
-        # citation list is a claim about IV.5 output, never a grant.
-        return CitationAuthorizationDecision(
-            authorized=False, reason="no_upstream_authority"
-        )
+    if record is None:
+        if surface.authority_contract == CITATION_AUTHORITY_CONTRACT_V1:
+            # Current contract: a citation the answer did not record authority
+            # for is refused. Stripping, rejecting or malforming the sidecar
+            # does not re-activate the legacy V2 derivation.
+            return CitationAuthorizationDecision(
+                authorized=False, reason="no_upstream_authority"
+            )
+        # Genuine legacy DTO (no authority contract ever established): the BA-
+        # 44 V2 derivation applies and makes no completeness claim.
     if record is not None:
         if record.contract_version != CITATION_AUTHORITY_CONTRACT_V1:
             return CitationAuthorizationDecision(
