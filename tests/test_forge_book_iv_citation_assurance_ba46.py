@@ -158,12 +158,57 @@ def test_ba46_sidecar_present_never_legacy() -> None:
         )
 
 
-def test_ba46_sidecar_absent_legacy_no_completeness() -> None:
-    """An answer without a sidecar takes the legacy V2 path and makes no
+def test_ba47_current_authority_removed_fails_closed() -> None:
+    """Negative control: removing current authority fails closed.
 
-    completeness claim. This is an honest downgrade, never a false upgrade.
+    A current answer (authority contract
+    ``CITATION_AUTHORITY_CONTRACT_V1``) with its sidecar removed must not
+    degrade to the legacy V2 derivation. This replaces the legacy positive
+    control that ``test_ba46_sidecar_absent_legacy_no_completeness`` used
+    (which took a freshly validated answer, stripped its authority, and
+    expected legacy authorization to succeed -- that contradicts BA-46's
+    downgrade protection, because a current answer with missing authority is
+    not a legacy answer).
+
+    Old expectation (defective): authorized, reason
+    ``authorized_for_response_legacy``, no completeness claim.
+    Corrected expectation: refused ``no_upstream_authority``, nothing
+    projected, no completeness claim rendered.
     """
     dto = replace(_dto("Q5-05"), citation_authority=())
+    assert dto.citation_authority_contract == CITATION_AUTHORITY_CONTRACT_V1
+    surface = answer_reference_surface(dto)
+    assert surface.authority_contract == CITATION_AUTHORITY_CONTRACT_V1
+    assert surface.citation_authority == ()
+
+    decision = authorize_citation(dto.citations[0], surface)
+    assert decision.authorized is False
+    assert decision.reason == "no_upstream_authority"
+    assert decision.provenance_status == ""
+    assert decision.supporting_evidence_refs == ()
+    assert decision.nested_omitted is False
+
+    # The citation is not projected at all: no completeness indicator can leak.
+    response = ADAPTER.present(dto)
+    assert dto.citations[0].source_ref_id not in {
+        citation.source_ref_id for citation in response.citations
+    }
+
+
+def test_ba47_genuine_legacy_keeps_v2_derivation() -> None:
+    """Positive control: explicit legacy ingestion keeps the BA-44 V2 path.
+
+    A DTO that establishes no authority contract at all (genuine pre-BA-45
+    legacy ingestion) still takes the legacy derivation and makes no
+    completeness claim. Legacy authorization is selected only explicitly --
+    never merely because current authority records disappeared.
+    """
+    dto = replace(
+        _dto("Q5-05"),
+        citation_authority=(),
+        citation_authority_contract="",
+    )
+    assert dto.citation_authority_contract == ""
     surface = answer_reference_surface(dto)
     assert surface.citation_authority == ()
 

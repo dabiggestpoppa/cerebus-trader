@@ -187,19 +187,32 @@ def test_ba45_same_package_unrelated_evidence_is_not_support() -> None:
 
 
 def test_ba45_cross_response_authority_rejected() -> None:
-    """Authority minted for another answer is never consumed by this one."""
+    """Authority minted for another answer is never consumed by this one.
+
+    A current answer carrying foreign authority records fails closed for the
+    citations those records do not cover: they are not projected at all.
+
+    Old expectation (defective): the citation projects with no support
+    (legacy fallback).
+    Corrected expectation: ``no_upstream_authority``, citation omitted.
+    """
     answer_a = _dto("Q5-05")
     answer_b = _dto("Q5-06")
     transplanted = replace(answer_a, citation_authority=answer_b.citation_authority)
     surface = answer_reference_surface(transplanted)
     assert surface.authority_for("CL.XAU.GAME.001") is None
 
+    decision = authorize_citation(answer_a.citations[0], surface)
+    assert decision.authorized is False
+    assert decision.reason == "no_upstream_authority"
+
+    # The foreign citation is not projected at all.
     response = ADAPTER.present(transplanted)
-    citation = next(c for c in response.citations if c.source_ref_id == "CL.XAU.GAME.001")
-    # No support may be claimed without an authority record for this answer.
-    assert citation.supporting_evidence_refs == ()
-    assert citation.provenance_status == ""
-    html = render_citation(citation, depth="RESEARCHER", answer_id=response.answer_id)
+    assert answer_a.citations[0].source_ref_id not in {
+        citation.source_ref_id for citation in response.citations
+    }
+    assert response.citations == ()
+    html = render_interface_response(response)
     assert "NEG.XAU.GAME.001" not in html
 
 
@@ -312,13 +325,24 @@ def test_ba45_unauthorized_source_rejected() -> None:
 
 
 def test_ba45_missing_association_fails_closed() -> None:
-    """Without an authority sidecar the consumer claims no support at all."""
+    """A current answer with its authority sidecar removed fails closed.
+
+    Without an authority record for this answer the consumer claims no
+    support at all. Because this answer carries the current authority
+    contract (``CITATION_AUTHORITY_CONTRACT_V1``), removing the sidecar does
+    not re-activate the legacy V2 derivation.
+
+    Old expectation (defective): authorized, reason
+    ``authorized_for_response_legacy``.
+    Corrected expectation: refused ``no_upstream_authority``.
+    """
     dto = replace(_dto("Q5-05"), citation_authority=())
+    assert dto.citation_authority_contract == CITATION_AUTHORITY_CONTRACT_V1
     surface = answer_reference_surface(dto)
     assert surface.citation_authority == ()
     decision = authorize_citation(dto.citations[0], surface)
-    assert decision.authorized is True
-    assert decision.reason == "authorized_for_response_legacy"
+    assert decision.authorized is False
+    assert decision.reason == "no_upstream_authority"
     assert decision.supporting_evidence_refs == ()
     assert decision.provenance_status == ""
 
