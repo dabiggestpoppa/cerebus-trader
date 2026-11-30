@@ -985,6 +985,11 @@ def test_bv_auth_frozen_upstream_integrity() -> None:
                 # to any frozen Book IV record, so it is excluded here the same
                 # way BA-45's amendment directory is.
                 ":(exclude)implementation/forge/book_iv/provider_integration_1",
+                # BA-49 R2 added a third additive evidence directory under
+                # book_iv (provider_live_preflight_1); it is new evidence, not a
+                # change to any frozen Book IV record, excluded like the two
+                # amendment directories above.
+                ":(exclude)implementation/forge/book_iv/provider_live_preflight_1",
                 "app/forge/ask_cerebus/context",
                 "app/forge/ask_cerebus/llm_gateway",
                 "app/forge/service/routes.py",
@@ -1006,6 +1011,10 @@ def test_bv_auth_frozen_upstream_integrity() -> None:
         ) <= BA45_AUTHORIZED_IV5 | {
             "app/forge/adapters/__init__.py",
             "app/forge/adapters/openrouter.py",
+            # BA-49 R2 additive Book IV evaluation engine (offline/live runner,
+            # real clock, spending ledger composition); provider code outside
+            # the frozen llm_gateway, committed to this HEAD.
+            "app/forge/adapters/evaluation.py",
             "app/forge/book_v/presentation/citation_policy.py",
             "app/forge/book_v/presentation/adapter.py",
             "app/forge/book_v/presentation/model.py",

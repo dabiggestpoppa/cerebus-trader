@@ -18,7 +18,6 @@ from app.forge.adapters.openrouter import (
     OPENROUTER_PROVIDER_CONTRACT_V1,
     OpenRouterAdapter,
     OpenRouterConfig,
-    UNKNOWN_COST_USD,
     build_openrouter_adapter,
     openrouter_config_from_environment,
 )
@@ -75,6 +74,26 @@ def _response(
                 ],
                 "usage": {},
             }
+        # BA-49 R2: a successful response requires honest accounting. Inject a
+        # default valid usage/cost unless the caller supplies complete usage, so
+        # tests that exercise other behavior stay valid. Tests that prove
+        # rejection pass raw ``content=`` instead.
+        if isinstance(json_body, dict):
+            normalized = dict(json_body)
+            usage = normalized.get("usage")
+            required = {"prompt_tokens", "completion_tokens", "total_tokens"}
+            if not isinstance(usage, dict) or not required <= set(usage):
+                normalized["usage"] = {
+                    "prompt_tokens": 1,
+                    "completion_tokens": 1,
+                    "total_tokens": 2,
+                    "cost": 0.0,
+                }
+            else:
+                usage = dict(usage)
+                usage.setdefault("cost", 0.0)
+                normalized["usage"] = usage
+            json_body = normalized
         content = json.dumps(json_body).encode("utf-8")
     return httpx.Response(
         status_code,
@@ -100,6 +119,19 @@ def _adapter(
         model=model,
         structured_output=structured_output,
         timeout_seconds=10.0,
+        # BA-49 R2: enabling the adapter requires full live activation, and an
+        # enabled transport cannot bypass it. Supply a complete synthetic gate
+        # plus approved returned-model aliases used by these tests.
+        max_completion_tokens=512,
+        pricing_revision="PRICING_ADAPTER_TEST",
+        tokenizer_revision="TOKENIZER_ADAPTER_TEST",
+        privacy_approved=True,
+        evaluation_authorized=True,
+        routing_policy={"order": ["openrouter"], "allow_fallbacks": False},
+        max_attempt_cost_usd=0.02,
+        approved_returned_models=frozenset(
+            {"m", "openai/gpt-4o", "openai/gpt-4o-2024-08-06"}
+        ),
     )
     return OpenRouterAdapter(config, transport=handler, clock=clock)
 
@@ -235,6 +267,13 @@ def test_max_completion_tokens_mapped_to_max_tokens() -> None:
     config = OpenRouterConfig(
         enabled=True, api_key="sk-or-test", model="my-model",
         max_completion_tokens=256,
+        pricing_revision="PRICING_ADAPTER_TEST",
+        tokenizer_revision="TOKENIZER_ADAPTER_TEST",
+        privacy_approved=True,
+        evaluation_authorized=True,
+        routing_policy={"order": ["openrouter"], "allow_fallbacks": False},
+        max_attempt_cost_usd=0.02,
+        approved_returned_models=frozenset({"m", "my-model"}),
     )
     adapter = OpenRouterAdapter(config, transport=handler)
     adapter.generate(LLMRequest(prompt="hi"), timeout_seconds=5.0)
@@ -387,23 +426,27 @@ def test_usage_is_taken_from_provider_report() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_missing_usage_does_not_crash_and_is_not_authoritative() -> None:
+def test_missing_usage_is_rejected_not_fabricated() -> None:
+    # BA-49 R2: honest billing is mandatory. A response without usage is
+    # rejected before a successful LLMResponse is constructed; it is never
+    # fabricated as zero tokens or a negative sentinel cost.
+    body = {
+        "id": "g",
+        "model": "m",
+        "choices": [
+            {"index": 0, "message": {"role": "assistant", "content": "x"}, "finish_reason": "stop"}
+        ],
+    }
     adapter = _adapter(
         lambda req: _response(
             200,
-            json_body={"id": "g", "model": "m", "choices": [
-                {"index": 0, "message": {"role": "assistant", "content": "x"}, "finish_reason": "stop"}
-            ]},
+            content=json.dumps(body).encode("utf-8"),
+            headers={"content-type": "application/json"},
             request=_request(),
         )
     )
-    response = adapter.generate(LLMRequest(prompt="hi"), timeout_seconds=5.0)
-    # Missing provider usage is never fabricated as billing truth.
-    # Cost is unknown (not zero), so it cannot be mistaken for a free call.
-    assert response.usage.prompt_tokens == 0
-    assert response.usage.completion_tokens == 0
-    assert response.usage.total_tokens == 0
-    assert response.usage.cost_usd == UNKNOWN_COST_USD
+    with pytest.raises(ProviderMalformedResponseError):
+        adapter.generate(LLMRequest(prompt="hi"), timeout_seconds=5.0)
 
 
 # ---------------------------------------------------------------------------
@@ -411,18 +454,27 @@ def test_missing_usage_does_not_crash_and_is_not_authoritative() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_missing_cost_is_zero_and_not_authoritative() -> None:
+def test_missing_cost_is_rejected_not_zeroed() -> None:
+    # BA-49 R2: a missing provider cost is rejected, never collapsed to zero
+    # (which would imply a free call) and never sent as a negative sentinel.
+    body = {
+        "id": "g",
+        "model": "m",
+        "choices": [
+            {"index": 0, "message": {"role": "assistant", "content": "x"}, "finish_reason": "stop"}
+        ],
+        "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+    }
     adapter = _adapter(
         lambda req: _response(
             200,
-            json_body={"id": "g", "model": "m", "choices": [
-                {"index": 0, "message": {"role": "assistant", "content": "x"}, "finish_reason": "stop"}
-            ], "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}},
+            content=json.dumps(body).encode("utf-8"),
+            headers={"content-type": "application/json"},
             request=_request(),
         )
     )
-    response = adapter.generate(LLMRequest(prompt="hi"), timeout_seconds=5.0)
-    assert response.usage.cost_usd == UNKNOWN_COST_USD  # cost unknown, never zero
+    with pytest.raises(ProviderMalformedResponseError):
+        adapter.generate(LLMRequest(prompt="hi"), timeout_seconds=5.0)
 
 
 # ---------------------------------------------------------------------------

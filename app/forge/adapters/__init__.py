@@ -13,7 +13,9 @@ from app.forge.adapters.openrouter import (
     MAX_RESPONSE_BYTES,
     OpenRouterAdapter,
     OpenRouterConfig,
+    SpendingLedger,
     build_openrouter_adapter,
+    missing_live_activation_requirements,
     openrouter_config_from_environment,
 )
 
@@ -23,6 +25,8 @@ __all__ = [
     "MAX_RESPONSE_BYTES",
     "OpenRouterAdapter",
     "OpenRouterConfig",
+    "SpendingLedger",
     "build_openrouter_adapter",
+    "missing_live_activation_requirements",
     "openrouter_config_from_environment",
 ]

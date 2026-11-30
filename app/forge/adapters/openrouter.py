@@ -3,39 +3,63 @@
 Implements the frozen Book II `LLMProvider` port over the OpenRouter chat
 completions API (`https://openrouter.ai/api/v1/chat/completions`).
 
-Owned by Book IV (Bloc IV.4). This module is deliberately NOT inside
-`app.forge.providers` (Book II), which must stay free of HTTP clients and vendor
-code. It is constructed and wired by Book IV composition only; the default
-provider factory does not know about it, so `provider_llm="openrouter"` remains
-fail-closed ("no provider builder") unless Book IV explicitly wires it.
+Owned by Book IV (Bloc IV.4/BA-49). This module is deliberately NOT inside
+`app.forge.providers` (Book II) or `app.forge.ask_cerebus` (IV.1-IV.5), which
+must stay free of HTTP clients and vendor code. It is constructed and wired by
+Book IV composition only.
 
-The adapter performs exactly one provider attempt per `generate()` call. It
+BA-49 R2 corrections (all fail-closed):
+
+1. Effective HTTPX timeout = min(adapter timeout, caller/gateway allowance).
+   httpx 0.28 ``Client.send`` takes no per-call timeout, so the timeout is
+   applied on a per-attempt client (``httpx.Timeout``) that is opened and
+   closed around the attempt.
+2. Actual streamed consumption: ``stream=True``, early ``Content-Length``
+   rejection, bounded decoded bytes, response/client closure on every exit
+   path, stream-read timeout normalisation and mid-stream cancellation checks.
+   The raw body is parsed from the accumulated bytes; the private
+   ``response._content`` is never mutated.
+3. Approved model/routing: an exact approved model is required, the request
+   model may never override it, and unexpected returned model identities are
+   rejected unless explicitly approved. OpenRouter provider-routing
+   restrictions are sent from an explicit approved routing policy; fallback and
+   environmental-proxy behaviour are disabled.
+4. Activation: enabled config, API key, explicit approved model, allowlisted
+   endpoint, privacy approval, evaluation authorization, pricing revision,
+   tokenizer revision, a positive bounded completion-token limit, an explicit
+   routing policy and a conservative per-attempt cost reserve. These are
+   enforced whenever the adapter is enabled, so an injected transport cannot
+   bypass the live-activation boundary.
+5. Honest accounting: missing/invalid/negative/NaN/infinite/boolean cost and
+   invalid token counts are rejected before a successful ``LLMResponse`` is
+   constructed. A genuine reported zero is accepted. A conservative spending
+   ledger reserves exposure before every actual attempt and halts further live
+   execution when exposure is unknown.
+7. Structured-output completeness: truncated finish reasons, error envelopes,
+   invalid content and missing required response metadata are rejected.
+
+The adapter performs exactly one provider attempt per ``generate()`` call. It
 never retries, never falls back, and never logs credentials, prompts or provider
-bodies. Retry/fallback authority belongs exclusively to `GatewayService`.
-
-Cancellation is enforced *before* the transport call. An in-flight synchronous
-httpx request cannot be interrupted mid-flight; it is bounded by the caller's
-`timeout_seconds` instead. This is the actual cancellation behaviour the
-transport provides and is documented as such rather than overclaimed.
+bodies. Retry/fallback authority belongs exclusively to ``GatewayService``.
 """
 
 from __future__ import annotations
 
 import json
+import math
 import os
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Callable, Mapping
+from typing import Any, Callable
 
 import httpx
 
 from app.forge.providers.doctrine import ProviderHealth
 from app.forge.providers.errors import (
-    ERROR_BY_CLASS,
     ProviderAuthenticationFailedError,
     ProviderCancelledError,
     ProviderConfigurationError,
-    ProviderError,
     ProviderInvalidRequestError,
     ProviderMalformedResponseError,
     ProviderRateLimitedError,
@@ -61,10 +85,6 @@ DEFAULT_API_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"
 #: Upper bound on a single provider response body (guards against runaway bodies).
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 
-#: Sentinel cost when the provider does not report cost. Zero would be
-#: misleading (it implies the call was free); this signals "unknown" instead.
-UNKNOWN_COST_USD = -1.0
-
 #: Allowlisted live endpoints. Only these HTTPS endpoints may be used for real
 #: traffic; redirects are disabled so credentials never follow a redirect.
 _ALLOWED_ENDPOINTS = frozenset(
@@ -74,6 +94,10 @@ _ALLOWED_ENDPOINTS = frozenset(
     }
 )
 
+#: Finish reasons that mean the completion was truncated. A structured body
+#: that happens to parse at a truncation boundary is still a partial answer.
+_TRUNCATING_FINISH_REASONS = frozenset({"length", "content_filter"})
+
 #: HTTP status classes that OpenRouter reports as rate limited.
 _RATE_LIMITED_STATUS = 429
 
@@ -82,6 +106,9 @@ _MODEL_NOT_FOUND_STATUS = 404
 
 #: HTTP status classes OpenRouter uses for permission failure.
 _PERMISSION_DENIED_STATUS = 403
+
+#: Model identity that may never be used as an approved model.
+_UNKNOWN_MODEL = "unknown"
 
 
 def _safe_message(failure_class: str) -> str:
@@ -103,6 +130,11 @@ def _safe_message(failure_class: str) -> str:
 Transport = Callable[[httpx.Request], httpx.Response]
 
 
+def _is_unknown_model(model: str) -> bool:
+    value = (model or "").strip()
+    return not value or value.lower() == _UNKNOWN_MODEL
+
+
 @dataclass(frozen=True)
 class OpenRouterConfig:
     """Book IV OpenRouter adapter configuration.
@@ -122,6 +154,16 @@ class OpenRouterConfig:
     tokenizer_revision: str = ""
     privacy_approved: bool = False
     evaluation_authorized: bool = False
+    #: Explicit approved OpenRouter provider-routing policy (the inner
+    #: ``"provider"`` object, e.g. ``{"order": ["openai"], "allow_fallbacks":
+    #: False}``). Required for live activation.
+    routing_policy: Mapping[str, Any] | None = None
+    #: Returned model identities explicitly approved in addition to
+    #: ``model``. Empty means only ``model`` itself may be returned.
+    approved_returned_models: frozenset[str] = frozenset()
+    #: Conservative worst-case cost of one attempt. Required (and positive) for
+    #: live activation so exposure is reserved before every actual attempt.
+    max_attempt_cost_usd: float | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.api_endpoint, str) or not self.api_endpoint.strip():
@@ -133,15 +175,63 @@ class OpenRouterConfig:
             and self.max_completion_tokens < 1
         ):
             raise ValueError("max_completion_tokens must be >= 1")
+        if self.routing_policy is not None and not isinstance(
+            self.routing_policy, Mapping
+        ):
+            raise ValueError("routing_policy must be a mapping or None")
+        if self.max_attempt_cost_usd is not None and self.max_attempt_cost_usd < 0:
+            raise ValueError("max_attempt_cost_usd must be >= 0")
 
     def is_configured(self) -> bool:
-        """True only when the adapter is enabled and carries the minimum
-        required credentials and model. Does not touch the network."""
+        """True only when enabled with minimum credentials and model.
+
+        Does not touch the network and does not imply live activation (see
+        :func:`missing_live_activation_requirements`).
+        """
         return bool(
             self.enabled
             and bool(self.api_key.strip())
-            and bool(self.model.strip())
+            and not _is_unknown_model(self.model)
         )
+
+    def approved_returned_model_set(self) -> frozenset[str]:
+        approved = {self.model} if self.model else set()
+        approved |= set(self.approved_returned_models)
+        approved.discard("")
+        return frozenset(approved)
+
+
+def missing_live_activation_requirements(config: OpenRouterConfig) -> tuple[str, ...]:
+    """Return every unmet live-activation requirement (empty == satisfied).
+
+    This is the single gate shared by the adapter and the preflight harness, so
+    preflight and actual execution enforce identical conditions.
+    """
+
+    problems: list[str] = []
+    if not config.enabled:
+        problems.append("enabled")
+    if not config.api_key.strip():
+        problems.append("api_key")
+    if _is_unknown_model(config.model):
+        problems.append("model")
+    if config.api_endpoint not in _ALLOWED_ENDPOINTS:
+        problems.append("endpoint")
+    if not config.privacy_approved:
+        problems.append("privacy_approved")
+    if not config.evaluation_authorized:
+        problems.append("evaluation_authorized")
+    if not config.pricing_revision.strip():
+        problems.append("pricing_revision")
+    if not config.tokenizer_revision.strip():
+        problems.append("tokenizer_revision")
+    if config.max_completion_tokens is None or config.max_completion_tokens < 1:
+        problems.append("max_completion_tokens")
+    if not config.routing_policy:
+        problems.append("routing_policy")
+    if config.max_attempt_cost_usd is None or config.max_attempt_cost_usd <= 0:
+        problems.append("max_attempt_cost_usd")
+    return tuple(problems)
 
 
 def _optional_int_env(name: str) -> int | None:
@@ -152,6 +242,32 @@ def _optional_int_env(name: str) -> int | None:
         return int(value)
     except ValueError:
         return None
+
+
+def _optional_float_env(name: str) -> float | None:
+    value = os.getenv(name, "").strip()
+    if not value:
+        return None
+    try:
+        return float(value)
+    except ValueError:
+        return None
+
+
+def _routing_policy_env(name: str) -> Mapping[str, Any] | None:
+    value = os.getenv(name, "").strip()
+    if not value:
+        return None
+    try:
+        parsed = json.loads(value)
+    except (ValueError, TypeError):
+        return None
+    return parsed if isinstance(parsed, Mapping) else None
+
+
+def _approved_models_env(name: str) -> frozenset[str]:
+    value = os.getenv(name, "")
+    return frozenset(part.strip() for part in value.split(",") if part.strip())
 
 
 def openrouter_config_from_environment() -> OpenRouterConfig:
@@ -187,7 +303,117 @@ def openrouter_config_from_environment() -> OpenRouterConfig:
         evaluation_authorized=_bool_env(
             "FORGE_OPENROUTER_EVALUATION_AUTHORIZED", False
         ),
+        routing_policy=_routing_policy_env("FORGE_OPENROUTER_ROUTING_POLICY"),
+        approved_returned_models=_approved_models_env(
+            "FORGE_OPENROUTER_APPROVED_RETURNED_MODELS"
+        ),
+        max_attempt_cost_usd=_optional_float_env(
+            "FORGE_OPENROUTER_MAX_ATTEMPT_COST_USD"
+        ),
     )
+
+
+@dataclass
+class SpendingLedger:
+    """Conservative spending ledger for actual (live) provider attempts.
+
+    Book IV accounting. Exposure is reserved *before* every attempt and the
+    reservation is retained when an attempt fails, because a failed provider
+    attempt may still have incurred charges. Unknown exposure halts further
+    live execution. This never feeds a negative value into ``LLMUsage``.
+    """
+
+    max_total_usd: float
+    max_attempts: int
+    max_attempts_per_case: int = 1
+    reserved_usd: float = 0.0
+    spent_usd: float = 0.0
+    reported_cost_usd: float = 0.0
+    attempts: int = 0
+    halted: bool = False
+    halt_reason: str = ""
+    events: list[dict[str, Any]] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        if self.max_total_usd < 0:
+            raise ValueError("max_total_usd must be >= 0")
+        if self.max_attempts < 1:
+            raise ValueError("max_attempts must be >= 1")
+        if self.max_attempts_per_case < 1:
+            raise ValueError("max_attempts_per_case must be >= 1")
+
+    def can_reserve(self, reserve_usd: float | None) -> tuple[bool, str]:
+        if self.halted:
+            return False, f"ledger halted: {self.halt_reason}"
+        if self.attempts >= self.max_attempts:
+            return False, "aggregate attempt cap reached"
+        if reserve_usd is None:
+            return False, "unknown billing exposure"
+        if not math.isfinite(reserve_usd) or reserve_usd < 0:
+            return False, "invalid conservative reserve"
+        if self.spent_usd + self.reserved_usd + reserve_usd > self.max_total_usd + 1e-9:
+            return False, "conservative spending reserve would exceed the budget"
+        return True, ""
+
+    def reserve(self, reserve_usd: float) -> None:
+        self.attempts += 1
+        self.reserved_usd += reserve_usd
+        self.events.append(
+            {
+                "event": "reserve",
+                "attempt": self.attempts,
+                "reserve_usd": round(reserve_usd, 8),
+                "reserved_usd": round(self.reserved_usd, 8),
+            }
+        )
+
+    def settle_success(self, reserve_usd: float, actual_cost_usd: float) -> None:
+        self.reserved_usd -= reserve_usd
+        exposure = max(reserve_usd, actual_cost_usd)
+        self.spent_usd += exposure
+        self.reported_cost_usd += actual_cost_usd
+        self.events.append(
+            {
+                "event": "settle_success",
+                "attempt": self.attempts,
+                "reserve_usd": round(reserve_usd, 8),
+                "reported_cost_usd": round(actual_cost_usd, 8),
+                "exposure_usd": round(exposure, 8),
+            }
+        )
+
+    def settle_failure(self, reserve_usd: float) -> None:
+        self.reserved_usd -= reserve_usd
+        # A failed attempt may still be charged: retain the conservative
+        # exposure rather than releasing it.
+        self.spent_usd += reserve_usd
+        self.events.append(
+            {
+                "event": "settle_failure",
+                "attempt": self.attempts,
+                "reserve_usd": round(reserve_usd, 8),
+                "exposure_usd": round(reserve_usd, 8),
+            }
+        )
+
+    def halt(self, reason: str) -> None:
+        self.halted = True
+        self.halt_reason = reason
+        self.events.append({"event": "halt", "reason": reason})
+
+    def payload(self) -> dict[str, Any]:
+        return {
+            "max_total_usd": round(self.max_total_usd, 8),
+            "max_attempts": self.max_attempts,
+            "max_attempts_per_case": self.max_attempts_per_case,
+            "attempts": self.attempts,
+            "reserved_usd": round(self.reserved_usd, 8),
+            "spent_usd": round(self.spent_usd, 8),
+            "reported_cost_usd": round(self.reported_cost_usd, 8),
+            "halted": self.halted,
+            "halt_reason": self.halt_reason,
+            "events": list(self.events),
+        }
 
 
 def build_openrouter_adapter(
@@ -195,6 +421,7 @@ def build_openrouter_adapter(
     *,
     transport: Transport | httpx.BaseTransport | None = None,
     clock: Any = None,
+    ledger: SpendingLedger | None = None,
 ) -> "OpenRouterAdapter":
     """Build an OpenRouterAdapter with an injectable transport.
 
@@ -203,7 +430,7 @@ def build_openrouter_adapter(
     real HTTPS traffic. Construction performs no network call.
     """
     return OpenRouterAdapter(
-        config=config, transport=transport, clock=clock
+        config=config, transport=transport, clock=clock, ledger=ledger
     )
 
 
@@ -223,39 +450,43 @@ class OpenRouterAdapter:
         *,
         transport: Transport | httpx.BaseTransport | None = None,
         clock: Any = None,
+        ledger: SpendingLedger | None = None,
     ) -> None:
         self._config = config
         # Real (monotonic) clock for live latency accounting. SimulatedClock
         # remains injectable for tests but is not used to measure real traffic.
         self._clock = clock or SimulatedClock()
+        self._ledger = ledger
         self.calls = 0
         # Redacted request summary only: method + URL + headers with the
         # Authorization header stripped. Never the raw request, never the key.
         self.last_request: dict[str, object] | None = None
         self._last_response_size: int = 0
         self._latency_seconds: float = 0.0
+        self._last_effective_timeout: float = 0.0
+        self.transport_calls: int = 0
 
         if transport is None:
-            # Real traffic: HTTPS-only endpoint, redirects disabled so
-            # credentials are never forwarded to an arbitrary redirect target.
-            self._client = httpx.Client(follow_redirects=False)
-            self._transport: Transport | None = None
+            # Real traffic: an HTTPS-only endpoint client is created per attempt
+            # so the effective timeout bounds each call.
+            self._callable: Transport | None = None
+            self._base_transport: httpx.BaseTransport | None = None
+            self._live = True
         elif isinstance(transport, httpx.BaseTransport):
-            self._client = httpx.Client(
-                transport=transport, follow_redirects=False
-            )
-            self._transport = None
+            self._callable = None
+            self._base_transport = transport
+            self._live = False
         else:
-            self._client = None
-            self._transport = transport
+            self._callable = transport
+            self._base_transport = None
+            self._live = False
 
     # ------------------------------------------------------------------
     # LLMProvider port
     # ------------------------------------------------------------------
 
     def capabilities(self) -> frozenset[str]:
-        """Advertise structured output only when the configured model and
-        routing policy have established that capability."""
+        """Advertise structured output only when configured to negotiate it."""
         if self._config.structured_output:
             return frozenset({CAPABILITY_STRUCTURED_OUTPUT})
         return frozenset()
@@ -276,12 +507,12 @@ class OpenRouterAdapter:
                 "unavailable",
                 "no api key configured",
             )
-        if not bool(self._config.model.strip()):
+        if _is_unknown_model(self._config.model):
             return ProviderHealth(
                 self.provider_type,
                 self.provider_name,
                 "unavailable",
-                "no model configured",
+                "no approved model configured",
             )
         return ProviderHealth(
             self.provider_type,
@@ -299,24 +530,17 @@ class OpenRouterAdapter:
     ) -> LLMResponse:
         """One completion attempt. Never retries, never swallows failures.
 
-        Fails closed when the adapter is disabled, missing its API key, or
-        missing its model: nothing is sent to the provider.
+        Fails closed when disabled, missing credentials/model, or when any live
+        activation requirement is unmet — regardless of transport, so an
+        injected transport cannot bypass the live-activation boundary.
         """
         self.calls += 1
         self._fail_closed_if_not_configured()
-
-        # Live activation: real (uninjected) transport requires both privacy
-        # approval and evaluation authorization. An injected transport is a
-        # test double and is not live traffic.
-        if self._transport is None and self._client is not None:
-            if not self._config.privacy_approved:
-                raise ProviderConfigurationError(
-                    "openrouter adapter is not privacy-approved for live traffic"
-                )
-            if not self._config.evaluation_authorized:
-                raise ProviderConfigurationError(
-                    "openrouter adapter is not evaluation-authorized for live traffic"
-                )
+        missing = missing_live_activation_requirements(self._config)
+        if missing:
+            raise ProviderConfigurationError(
+                "live activation requirements not satisfied: " + ", ".join(missing)
+            )
 
         if timeout_seconds <= 0:
             raise ProviderInvalidRequestError(
@@ -325,8 +549,7 @@ class OpenRouterAdapter:
                 provider_name=self.provider_name,
             )
 
-        # Pre-call cancellation. A synchronous httpx request cannot be
-        # interrupted mid-flight; it is bounded by `timeout_seconds` instead.
+        # Pre-call cancellation.
         if cancel is not None and cancel():
             raise ProviderCancelledError(
                 "call cancelled by caller",
@@ -334,65 +557,84 @@ class OpenRouterAdapter:
                 provider_name=self.provider_name,
             )
 
-        http_request = self._build_request(request, timeout_seconds)
-        # Redacted summary only: never retain the raw request or its
-        # Authorization header.
-        self.last_request = {
-            "method": http_request.method,
-            "url": str(http_request.url),
-            "headers": {
-                name: ("REDACTED" if name.lower() == "authorization" else value)
-                for name, value in http_request.headers.items()
-            },
-        }
+        # Conservative spending reservation before the actual attempt.
+        reserve_usd: float | None = None
+        if self._ledger is not None:
+            reserve_usd = self._config.max_attempt_cost_usd
+            ok, reason = self._ledger.can_reserve(reserve_usd)
+            if not ok:
+                self._ledger.halt(reason)
+                raise ProviderConfigurationError(
+                    "live execution halted before provider call: " + reason
+                )
+            self._ledger.reserve(reserve_usd)  # type: ignore[arg-type]
 
-        before = time.monotonic()
         try:
-            response = self._send(http_request, timeout_seconds)
-        except ProviderCancelledError:
-            raise
-        except httpx.TimeoutException as exc:
-            self._latency_seconds = time.monotonic() - before
-            raise ProviderTimeoutError(
-                _safe_message("timeout"),
-                provider_type=self.provider_type,
-                provider_name=self.provider_name,
-            ) from None
-        except httpx.NetworkError as exc:
-            self._latency_seconds = time.monotonic() - before
-            # Connection refused, DNS failure, dropped connection, etc.
-            raise ProviderUnavailableError(
-                _safe_message("unavailable"),
-                provider_type=self.provider_type,
-                provider_name=self.provider_name,
-            ) from None
-        except httpx.HTTPError as exc:
-            self._latency_seconds = time.monotonic() - before
-            raise ProviderUnknownError(
-                _safe_message("unknown"),
-                provider_type=self.provider_type,
-                provider_name=self.provider_name,
-            ) from None
+            http_request = self._build_request(request, timeout_seconds)
+            # Redacted summary only: never retain the raw request or its
+            # Authorization header.
+            self.last_request = {
+                "method": http_request.method,
+                "url": str(http_request.url),
+                "headers": {
+                    name: ("REDACTED" if name.lower() == "authorization" else value)
+                    for name, value in http_request.headers.items()
+                },
+            }
 
-        # Bounded response consumption: stream and cap, never buffer past the
-        # limit or retain the raw body.
-        body_chunks: list[bytes] = []
-        body_size = 0
-        for chunk in response.iter_bytes():
-            body_chunks.append(chunk)
-            body_size += len(chunk)
-            if body_size > MAX_RESPONSE_BYTES:
+            # The effective timeout is the minimum of the adapter's configured
+            # timeout and the caller/gateway allowance (which already includes
+            # the remaining evaluation deadline).
+            effective_timeout = min(self._config.timeout_seconds, timeout_seconds)
+            self._last_effective_timeout = effective_timeout
+
+            before = time.monotonic()
+            try:
+                response, raw_body = self._send(http_request, effective_timeout, cancel)
+            except ProviderCancelledError:
+                self._latency_seconds = time.monotonic() - before
+                raise
+            except httpx.TimeoutException:
+                self._latency_seconds = time.monotonic() - before
+                raise ProviderTimeoutError(
+                    _safe_message("timeout"),
+                    provider_type=self.provider_type,
+                    provider_name=self.provider_name,
+                ) from None
+            except httpx.NetworkError:
+                self._latency_seconds = time.monotonic() - before
+                raise ProviderUnavailableError(
+                    _safe_message("unavailable"),
+                    provider_type=self.provider_type,
+                    provider_name=self.provider_name,
+                ) from None
+            except httpx.HTTPError:
+                self._latency_seconds = time.monotonic() - before
                 raise ProviderUnknownError(
                     _safe_message("unknown"),
                     provider_type=self.provider_type,
                     provider_name=self.provider_name,
-                )
-        self._last_response_size = body_size
-        self._latency_seconds = time.monotonic() - before
-        body = b"".join(body_chunks) if body_chunks else b""
-        response._content = body  # allow .json() / .text on the consumed body
+                ) from None
 
-        return self._parse_response(response, request)
+            self._latency_seconds = time.monotonic() - before
+
+            # Post-transport cancellation: never publish a cancelled result.
+            if cancel is not None and cancel():
+                raise ProviderCancelledError(
+                    "call cancelled after provider response",
+                    provider_type=self.provider_type,
+                    provider_name=self.provider_name,
+                )
+
+            result = self._parse_response(response, request, raw_body)
+        except BaseException:
+            if self._ledger is not None and reserve_usd is not None:
+                self._ledger.settle_failure(reserve_usd)
+            raise
+
+        if self._ledger is not None and reserve_usd is not None:
+            self._ledger.settle_success(reserve_usd, result.usage.cost_usd)
+        return result
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -402,17 +644,70 @@ class OpenRouterAdapter:
         if not self._config.is_configured():
             raise ProviderConfigurationError(
                 "openrouter adapter is not configured "
-                "(disabled, missing api key, or missing model)"
+                "(disabled, missing api key, or missing approved model)"
             )
 
-    def _send(self, request: httpx.Request, timeout_seconds: float) -> httpx.Response:
-        if self._transport is not None:
-            return self._transport(request)
-        assert self._client is not None
-        # httpx.Client.send() takes no per-call timeout in this httpx line;
-        # the client-level timeout bounds the call. timeout_seconds is
-        # validated in generate() and documented on the config.
-        return self._client.send(request)
+    def _send(
+        self, request: httpx.Request, timeout_seconds: float, cancel: Any
+    ) -> tuple[httpx.Response, bytes]:
+        if self._callable is not None:
+            response = self._callable(request)
+            self.transport_calls += 1
+            return response, self._consume_body(response, cancel)
+
+        # Real or injected BaseTransport: open a per-attempt client so the
+        # effective timeout bounds this exact call. trust_env=False disables
+        # environmental proxy behaviour; redirects are never followed.
+        client = httpx.Client(
+            transport=self._base_transport,
+            timeout=httpx.Timeout(timeout_seconds),
+            follow_redirects=False,
+            trust_env=False,
+        )
+        try:
+            response = client.send(request, stream=True)
+            self.transport_calls += 1
+            return response, self._consume_body(response, cancel)
+        finally:
+            client.close()
+
+    def _consume_body(self, response: httpx.Response, cancel: Any) -> bytes:
+        """Stream the body, bounding decoded bytes and closing on every path."""
+        try:
+            declared = response.headers.get("content-length")
+            if declared is not None:
+                try:
+                    declared_size = int(declared)
+                except (TypeError, ValueError):
+                    declared_size = None
+                if declared_size is not None and declared_size > MAX_RESPONSE_BYTES:
+                    raise ProviderUnknownError(
+                        _safe_message("unknown"),
+                        provider_type=self.provider_type,
+                        provider_name=self.provider_name,
+                    )
+
+            chunks: list[bytes] = []
+            total = 0
+            for chunk in response.iter_bytes():
+                if cancel is not None and cancel():
+                    raise ProviderCancelledError(
+                        "call cancelled while streaming response",
+                        provider_type=self.provider_type,
+                        provider_name=self.provider_name,
+                    )
+                total += len(chunk)
+                if total > MAX_RESPONSE_BYTES:
+                    raise ProviderUnknownError(
+                        _safe_message("unknown"),
+                        provider_type=self.provider_type,
+                        provider_name=self.provider_name,
+                    )
+                chunks.append(chunk)
+            self._last_response_size = total
+            return b"".join(chunks)
+        finally:
+            response.close()
 
     def _build_request(self, request: LLMRequest, timeout_seconds: float) -> httpx.Request:
         # Endpoint restriction: only allowlisted HTTPS endpoints may be used.
@@ -421,8 +716,24 @@ class OpenRouterAdapter:
                 "openrouter endpoint is not allowlisted for live traffic: "
                 + self._config.api_endpoint
             )
+
+        # Exact approved model: the request may never override it.
+        approved_model = self._config.model
+        if _is_unknown_model(approved_model):
+            raise ProviderConfigurationError(
+                "openrouter approved model is not set (or is 'unknown')"
+            )
+        requested_model = request.model
+        if requested_model and not _is_unknown_model(requested_model):
+            if requested_model != approved_model:
+                raise ProviderInvalidRequestError(
+                    "request model is not the approved model",
+                    provider_type=self.provider_type,
+                    provider_name=self.provider_name,
+                )
+
         body: dict[str, Any] = {
-            "model": request.model or self._config.model,
+            "model": approved_model,
             "messages": [{"role": "user", "content": request.prompt}],
         }
 
@@ -445,9 +756,16 @@ class OpenRouterAdapter:
                 },
             }
 
+        # Actual OpenRouter provider-routing restriction. Fallback is disabled
+        # unless the approved policy explicitly allows it.
+        if self._config.routing_policy:
+            routing = dict(self._config.routing_policy)
+            routing.setdefault("allow_fallbacks", False)
+            body["provider"] = routing
+
         headers: dict[str, str] = {
             # Secret travels in the Authorization header only; never in logs or
-            # exception text. redacted_summary() never exposes it.
+            # exception text. last_request redacts it.
             "Authorization": f"Bearer {self._config.api_key}",
             "Content-Type": "application/json",
             # Optional, credential-free attribution (OpenRouter leaderboards).
@@ -474,7 +792,7 @@ class OpenRouterAdapter:
         return None
 
     def _parse_response(
-        self, response: httpx.Response, request: LLMRequest
+        self, response: httpx.Response, request: LLMRequest, raw_body: bytes
     ) -> LLMResponse:
         status = response.status_code
 
@@ -524,130 +842,136 @@ class OpenRouterAdapter:
 
         content_type = response.headers.get("content-type", "") or ""
         if "application/json" not in content_type.lower():
-            raise ProviderMalformedResponseError(
-                _safe_message("malformed_response"),
-                provider_type=self.provider_type,
-                provider_name=self.provider_name,
-            )
+            self._malformed()
 
         try:
-            body = response.json()
-        except (ValueError, TypeError) as exc:
-            raise ProviderMalformedResponseError(
-                _safe_message("malformed_response"),
-                provider_type=self.provider_type,
-                provider_name=self.provider_name,
-            ) from None
+            body = json.loads(raw_body.decode("utf-8"))
+        except (ValueError, TypeError, UnicodeDecodeError):
+            self._malformed()
 
         if not isinstance(body, dict):
-            raise ProviderMalformedResponseError(
-                _safe_message("malformed_response"),
-                provider_type=self.provider_type,
-                provider_name=self.provider_name,
-            )
+            self._malformed()
+
+        # OpenRouter error envelopes must never be read as a completion.
+        if "error" in body and not body.get("choices"):
+            self._malformed()
 
         choices = body.get("choices")
         if not isinstance(choices, list) or len(choices) == 0:
-            raise ProviderMalformedResponseError(
-                _safe_message("malformed_response"),
-                provider_type=self.provider_type,
-                provider_name=self.provider_name,
-            )
+            self._malformed()
 
         choice = choices[0]
         if not isinstance(choice, dict):
-            raise ProviderMalformedResponseError(
-                _safe_message("malformed_response"),
-                provider_type=self.provider_type,
-                provider_name=self.provider_name,
-            )
+            self._malformed()
 
         message = choice.get("message")
         content: str | None = None
         if isinstance(message, dict):
             content = message.get("content")
+            if content is not None and not isinstance(content, str):
+                self._malformed()
+
+        # A truncated or missing finish reason is never upgraded to "stop".
         finish_reason = choice.get("finish_reason")
         if not isinstance(finish_reason, str) or not finish_reason:
-            finish_reason = "stop"
+            self._malformed()
+        if finish_reason in _TRUNCATING_FINISH_REASONS:
+            self._malformed()
 
         structured: Mapping[str, Any] | None = None
         if request.response_schema is not None:
             if not content:
-                raise ProviderMalformedResponseError(
-                    _safe_message("malformed_response"),
-                    provider_type=self.provider_type,
-                    provider_name=self.provider_name,
-                )
+                self._malformed()
             try:
                 parsed = json.loads(content)
             except (ValueError, TypeError):
-                raise ProviderMalformedResponseError(
-                    _safe_message("malformed_response"),
-                    provider_type=self.provider_type,
-                    provider_name=self.provider_name,
-                )
+                self._malformed()
             if not isinstance(parsed, Mapping):
-                raise ProviderMalformedResponseError(
-                    _safe_message("malformed_response"),
-                    provider_type=self.provider_type,
-                    provider_name=self.provider_name,
-                )
+                self._malformed()
             structured = parsed
 
-        # Preserve the provider-resolved model identity (not the request model
-        # when OpenRouter resolves an alias to a concrete model).
+        # Provider-resolved model identity must be explicitly approved.
         model = body.get("model")
         if not isinstance(model, str) or not model.strip():
-            model = request.model
+            self._malformed()
+        if model not in self._config.approved_returned_model_set():
+            raise ProviderUnknownError(
+                "provider returned an unapproved model identity",
+                provider_type=self.provider_type,
+                provider_name=self.provider_name,
+            )
 
-        usage = body.get("usage")
-        if not isinstance(usage, dict):
-            usage = {}
-        prompt_tokens = _as_int(usage.get("prompt_tokens"), 0)
-        completion_tokens = _as_int(usage.get("completion_tokens"), 0)
-        total_tokens = usage.get("total_tokens")
-        if not isinstance(total_tokens, int) or isinstance(total_tokens, bool):
-            total_tokens = prompt_tokens + completion_tokens
-        # Unknown cost must not collapse to zero (zero implies "free").
-        cost_raw = usage.get("cost")
-        if cost_raw is None:
-            cost_usd = UNKNOWN_COST_USD
-        else:
-            cost_usd = _as_float(cost_raw, UNKNOWN_COST_USD)
+        usage = self._parse_usage(body.get("usage"))
 
         return LLMResponse(
             text=content or "",
             model=model,
-            usage=LLMUsage(
-                prompt_tokens=prompt_tokens,
-                completion_tokens=completion_tokens,
-                total_tokens=total_tokens,
-                cost_usd=round(cost_usd, 8),
-            ),
+            usage=usage,
             structured=structured,
             finish_reason=finish_reason,
         )
 
+    def _parse_usage(self, usage: Any) -> LLMUsage:
+        """Validate provider accounting, never fabricating or negating cost."""
+        if not isinstance(usage, Mapping):
+            self._malformed()
 
-def _as_int(value: Any, default: int) -> int:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return default
-    return int(value)
+        prompt_tokens = _token_count(usage.get("prompt_tokens"))
+        if prompt_tokens is None:
+            self._malformed()
+        completion_tokens = _token_count(usage.get("completion_tokens"))
+        if completion_tokens is None:
+            self._malformed()
+
+        raw_total = usage.get("total_tokens")
+        if raw_total is None:
+            total_tokens = prompt_tokens + completion_tokens
+        else:
+            total_tokens = _token_count(raw_total)
+            if total_tokens is None:
+                self._malformed()
+            if total_tokens != prompt_tokens + completion_tokens:
+                self._malformed()
+
+        cost = usage.get("cost")
+        if cost is None or isinstance(cost, bool) or not isinstance(cost, (int, float)):
+            self._malformed()
+        cost_value = float(cost)
+        if not math.isfinite(cost_value) or cost_value < 0:
+            self._malformed()
+
+        return LLMUsage(
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            total_tokens=total_tokens,
+            cost_usd=round(cost_value, 8),
+        )
+
+    def _malformed(self) -> None:
+        raise ProviderMalformedResponseError(
+            _safe_message("malformed_response"),
+            provider_type=self.provider_type,
+            provider_name=self.provider_name,
+        )
 
 
-def _as_float(value: Any, default: float) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return default
-    return float(value)
+def _token_count(value: Any) -> int | None:
+    """A valid non-negative integer token count, or None."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    if value < 0:
+        return None
+    return value
 
 
 __all__ = [
     "OPENROUTER_PROVIDER_CONTRACT_V1",
     "DEFAULT_API_ENDPOINT",
     "MAX_RESPONSE_BYTES",
-    "UNKNOWN_COST_USD",
+    "SpendingLedger",
     "OpenRouterConfig",
     "OpenRouterAdapter",
     "build_openrouter_adapter",
     "openrouter_config_from_environment",
+    "missing_live_activation_requirements",
 ]

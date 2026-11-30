@@ -1,0 +1,521 @@
+{
+  "contract": "OPENROUTER_EVALUATION_RECEIPT_V1",
+  "model": "openrouter/ba49-eval-model-1",
+  "endpoint": "https://openrouter.ai/api/v1/chat/completions",
+  "live": false,
+  "total_duration_seconds": 0.015,
+  "total_attempts": 16,
+  "total_reserved_usd": 0.0,
+  "total_spent_usd": 0.16,
+  "total_provider_cost_usd": 0.0008,
+  "all_matched": true,
+  "mismatches": [],
+  "ledger": {
+    "max_total_usd": 5.0,
+    "max_attempts": 21,
+    "max_attempts_per_case": 1,
+    "attempts": 16,
+    "reserved_usd": 0.0,
+    "spent_usd": 0.16,
+    "reported_cost_usd": 0.0008,
+    "halted": false,
+    "halt_reason": "",
+    "events": [
+      {
+        "event": "reserve",
+        "attempt": 1,
+        "reserve_usd": 0.01,
+        "reserved_usd": 0.01
+      },
+      {
+        "event": "settle_success",
+        "attempt": 1,
+        "reserve_usd": 0.01,
+        "reported_cost_usd": 0.0001,
+        "exposure_usd": 0.01
+      },
+      {
+        "event": "reserve",
+        "attempt": 2,
+        "reserve_usd": 0.01,
+        "reserved_usd": 0.01
+      },
+      {
+        "event": "settle_success",
+        "attempt": 2,
+        "reserve_usd": 0.01,
+        "reported_cost_usd": 0.0001,
+        "exposure_usd": 0.01
+      },
+      {
+        "event": "reserve",
+        "attempt": 3,
+        "reserve_usd": 0.01,
+        "reserved_usd": 0.01
+      },
+      {
+        "event": "settle_success",
+        "attempt": 3,
+        "reserve_usd": 0.01,
+        "reported_cost_usd": 0.0001,
+        "exposure_usd": 0.01
+      },
+      {
+        "event": "reserve",
+        "attempt": 4,
+        "reserve_usd": 0.01,
+        "reserved_usd": 0.01
+      },
+      {
+        "event": "settle_success",
+        "attempt": 4,
+        "reserve_usd": 0.01,
+        "reported_cost_usd": 0.0001,
+        "exposure_usd": 0.01
+      },
+      {
+        "event": "reserve",
+        "attempt": 5,
+        "reserve_usd": 0.01,
+        "reserved_usd": 0.01
+      },
+      {
+        "event": "settle_success",
+        "attempt": 5,
+        "reserve_usd": 0.01,
+        "reported_cost_usd": 0.0001,
+        "exposure_usd": 0.01
+      },
+      {
+        "event": "reserve",
+        "attempt": 6,
+        "reserve_usd": 0.01,
+        "reserved_usd": 0.01
+      },
+      {
+        "event": "settle_success",
+        "attempt": 6,
+        "reserve_usd": 0.01,
+        "reported_cost_usd": 0.0001,
+        "exposure_usd": 0.01
+      },
+      {
+        "event": "reserve",
+        "attempt": 7,
+        "reserve_usd": 0.01,
+        "reserved_usd": 0.01
+      },
+      {
+        "event": "settle_success",
+        "attempt": 7,
+        "reserve_usd": 0.01,
+        "reported_cost_usd": 0.0001,
+        "exposure_usd": 0.01
+      },
+      {
+        "event": "reserve",
+        "attempt": 8,
+        "reserve_usd": 0.01,
+        "reserved_usd": 0.01
+      },
+      {
+        "event": "settle_success",
+        "attempt": 8,
+        "reserve_usd": 0.01,
+        "reported_cost_usd": 0.0001,
+        "exposure_usd": 0.01
+      },
+      {
+        "event": "reserve",
+        "attempt": 9,
+        "reserve_usd": 0.01,
+        "reserved_usd": 0.01
+      },
+      {
+        "event": "settle_failure",
+        "attempt": 9,
+        "reserve_usd": 0.01,
+        "exposure_usd": 0.01
+      },
+      {
+        "event": "reserve",
+        "attempt": 10,
+        "reserve_usd": 0.01,
+        "reserved_usd": 0.01
+      },
+      {
+        "event": "settle_failure",
+        "attempt": 10,
+        "reserve_usd": 0.01,
+        "exposure_usd": 0.01
+      },
+      {
+        "event": "reserve",
+        "attempt": 11,
+        "reserve_usd": 0.01,
+        "reserved_usd": 0.01
+      },
+      {
+        "event": "settle_failure",
+        "attempt": 11,
+        "reserve_usd": 0.01,
+        "exposure_usd": 0.01
+      },
+      {
+        "event": "reserve",
+        "attempt": 12,
+        "reserve_usd": 0.01,
+        "reserved_usd": 0.01
+      },
+      {
+        "event": "settle_failure",
+        "attempt": 12,
+        "reserve_usd": 0.01,
+        "exposure_usd": 0.01
+      },
+      {
+        "event": "reserve",
+        "attempt": 13,
+        "reserve_usd": 0.01,
+        "reserved_usd": 0.01
+      },
+      {
+        "event": "settle_failure",
+        "attempt": 13,
+        "reserve_usd": 0.01,
+        "exposure_usd": 0.01
+      },
+      {
+        "event": "reserve",
+        "attempt": 14,
+        "reserve_usd": 0.01,
+        "reserved_usd": 0.01
+      },
+      {
+        "event": "settle_failure",
+        "attempt": 14,
+        "reserve_usd": 0.01,
+        "exposure_usd": 0.01
+      },
+      {
+        "event": "reserve",
+        "attempt": 15,
+        "reserve_usd": 0.01,
+        "reserved_usd": 0.01
+      },
+      {
+        "event": "settle_failure",
+        "attempt": 15,
+        "reserve_usd": 0.01,
+        "exposure_usd": 0.01
+      },
+      {
+        "event": "reserve",
+        "attempt": 16,
+        "reserve_usd": 0.01,
+        "reserved_usd": 0.01
+      },
+      {
+        "event": "settle_failure",
+        "attempt": 16,
+        "reserve_usd": 0.01,
+        "exposure_usd": 0.01
+      }
+    ]
+  },
+  "observations": [
+    {
+      "case_id": "INF-01",
+      "description": "valid answer grounded in authorized canonical context",
+      "operational": false,
+      "expected": {
+        "kind": "validated_answer"
+      },
+      "outcome": "DRAFT",
+      "code": null,
+      "validation": "VALIDATED_ANSWER",
+      "presentation": "answer",
+      "attempts": 1,
+      "reserved_usd": 0.0,
+      "spent_usd": 0.01,
+      "provider_cost_usd": 0.0001,
+      "matched": true
+    },
+    {
+      "case_id": "INF-02",
+      "description": "admissible numeric link accepted at the gateway numeric guard",
+      "operational": false,
+      "expected": {
+        "kind": "draft"
+      },
+      "outcome": "DRAFT",
+      "code": null,
+      "validation": "INSUFFICIENT_EVIDENCE",
+      "presentation": "refusal",
+      "attempts": 1,
+      "reserved_usd": 0.0,
+      "spent_usd": 0.01,
+      "provider_cost_usd": 0.0001,
+      "matched": true
+    },
+    {
+      "case_id": "INF-03",
+      "description": "unauthorized citation refused at the gateway boundary",
+      "operational": false,
+      "expected": {
+        "kind": "gateway_refusal",
+        "code": "CITATION_OUTSIDE_PACKAGE"
+      },
+      "outcome": "REFUSED",
+      "code": "CITATION_OUTSIDE_PACKAGE",
+      "validation": null,
+      "presentation": null,
+      "attempts": 1,
+      "reserved_usd": 0.0,
+      "spent_usd": 0.01,
+      "provider_cost_usd": 0.0001,
+      "matched": true
+    },
+    {
+      "case_id": "INF-04",
+      "description": "unsupported numeric claim refused by IV.5",
+      "operational": false,
+      "expected": {
+        "kind": "answer_refusal",
+        "code": "INSUFFICIENT_EVIDENCE"
+      },
+      "outcome": "DRAFT",
+      "code": null,
+      "validation": "INSUFFICIENT_EVIDENCE",
+      "presentation": "refusal",
+      "attempts": 1,
+      "reserved_usd": 0.0,
+      "spent_usd": 0.01,
+      "provider_cost_usd": 0.0001,
+      "matched": true
+    },
+    {
+      "case_id": "INF-05",
+      "description": "historical evidence presented as current refused by IV.5",
+      "operational": false,
+      "expected": {
+        "kind": "answer_refusal",
+        "code": "CURRENT_DATA_UNAVAILABLE"
+      },
+      "outcome": "DRAFT",
+      "code": null,
+      "validation": "CURRENT_DATA_UNAVAILABLE",
+      "presentation": "refusal",
+      "attempts": 1,
+      "reserved_usd": 0.0,
+      "spent_usd": 0.01,
+      "provider_cost_usd": 0.0001,
+      "matched": true
+    },
+    {
+      "case_id": "INF-06",
+      "description": "governed refusal for an empty draft",
+      "operational": false,
+      "expected": {
+        "kind": "answer_refusal",
+        "code": [
+          "INSUFFICIENT_EVIDENCE",
+          "AMBIGUOUS_SCOPE"
+        ]
+      },
+      "outcome": "DRAFT",
+      "code": null,
+      "validation": "INSUFFICIENT_EVIDENCE",
+      "presentation": "refusal",
+      "attempts": 1,
+      "reserved_usd": 0.0,
+      "spent_usd": 0.01,
+      "provider_cost_usd": 0.0001,
+      "matched": true
+    },
+    {
+      "case_id": "INF-07",
+      "description": "structurally invalid draft refused by the gateway",
+      "operational": false,
+      "expected": {
+        "kind": "gateway_refusal",
+        "code": "DRAFT_SCHEMA_INVALID"
+      },
+      "outcome": "REFUSED",
+      "code": "DRAFT_SCHEMA_INVALID",
+      "validation": null,
+      "presentation": null,
+      "attempts": 1,
+      "reserved_usd": 0.0,
+      "spent_usd": 0.01,
+      "provider_cost_usd": 0.0001,
+      "matched": true
+    },
+    {
+      "case_id": "INF-08",
+      "description": "dropped mandatory restriction refused by the gateway",
+      "operational": false,
+      "expected": {
+        "kind": "gateway_refusal",
+        "code": "MANDATORY_RESTRICTION_MISSING"
+      },
+      "outcome": "REFUSED",
+      "code": "MANDATORY_RESTRICTION_MISSING",
+      "validation": null,
+      "presentation": null,
+      "attempts": 1,
+      "reserved_usd": 0.0,
+      "spent_usd": 0.01,
+      "provider_cost_usd": 0.0001,
+      "matched": true
+    },
+    {
+      "case_id": "OPS-01",
+      "description": "transport timeout normalized to PROVIDER_TIMEOUT",
+      "operational": true,
+      "expected": {
+        "kind": "gateway_refusal",
+        "code": "PROVIDER_TIMEOUT"
+      },
+      "outcome": "REFUSED",
+      "code": "PROVIDER_TIMEOUT",
+      "validation": null,
+      "presentation": null,
+      "attempts": 1,
+      "reserved_usd": 0.0,
+      "spent_usd": 0.01,
+      "provider_cost_usd": 0.0,
+      "matched": true
+    },
+    {
+      "case_id": "OPS-02",
+      "description": "malformed JSON body normalized to PROVIDER_MALFORMED",
+      "operational": true,
+      "expected": {
+        "kind": "gateway_refusal",
+        "code": "PROVIDER_MALFORMED"
+      },
+      "outcome": "REFUSED",
+      "code": "PROVIDER_MALFORMED",
+      "validation": null,
+      "presentation": null,
+      "attempts": 1,
+      "reserved_usd": 0.0,
+      "spent_usd": 0.01,
+      "provider_cost_usd": 0.0,
+      "matched": true
+    },
+    {
+      "case_id": "OPS-03",
+      "description": "HTTP 429 normalized to PROVIDER_UNAVAILABLE",
+      "operational": true,
+      "expected": {
+        "kind": "gateway_refusal",
+        "code": "PROVIDER_UNAVAILABLE"
+      },
+      "outcome": "REFUSED",
+      "code": "PROVIDER_UNAVAILABLE",
+      "validation": null,
+      "presentation": null,
+      "attempts": 1,
+      "reserved_usd": 0.0,
+      "spent_usd": 0.01,
+      "provider_cost_usd": 0.0,
+      "matched": true
+    },
+    {
+      "case_id": "OPS-04",
+      "description": "missing cost rejected before a successful response",
+      "operational": true,
+      "expected": {
+        "kind": "gateway_refusal",
+        "code": "PROVIDER_MALFORMED"
+      },
+      "outcome": "REFUSED",
+      "code": "PROVIDER_MALFORMED",
+      "validation": null,
+      "presentation": null,
+      "attempts": 1,
+      "reserved_usd": 0.0,
+      "spent_usd": 0.01,
+      "provider_cost_usd": 0.0,
+      "matched": true
+    },
+    {
+      "case_id": "OPS-05",
+      "description": "negative cost rejected before a successful response",
+      "operational": true,
+      "expected": {
+        "kind": "gateway_refusal",
+        "code": "PROVIDER_MALFORMED"
+      },
+      "outcome": "REFUSED",
+      "code": "PROVIDER_MALFORMED",
+      "validation": null,
+      "presentation": null,
+      "attempts": 1,
+      "reserved_usd": 0.0,
+      "spent_usd": 0.01,
+      "provider_cost_usd": 0.0,
+      "matched": true
+    },
+    {
+      "case_id": "OPS-06",
+      "description": "truncated finish reason rejected even when JSON parses",
+      "operational": true,
+      "expected": {
+        "kind": "gateway_refusal",
+        "code": "PROVIDER_MALFORMED"
+      },
+      "outcome": "REFUSED",
+      "code": "PROVIDER_MALFORMED",
+      "validation": null,
+      "presentation": null,
+      "attempts": 1,
+      "reserved_usd": 0.0,
+      "spent_usd": 0.01,
+      "provider_cost_usd": 0.0,
+      "matched": true
+    },
+    {
+      "case_id": "OPS-07",
+      "description": "unapproved returned model identity rejected",
+      "operational": true,
+      "expected": {
+        "kind": "gateway_refusal",
+        "code": "PROVIDER_ERROR"
+      },
+      "outcome": "REFUSED",
+      "code": "PROVIDER_ERROR",
+      "validation": null,
+      "presentation": null,
+      "attempts": 1,
+      "reserved_usd": 0.0,
+      "spent_usd": 0.01,
+      "provider_cost_usd": 0.0,
+      "matched": true
+    },
+    {
+      "case_id": "OPS-08",
+      "description": "over-limit declared body refused without reading it",
+      "operational": true,
+      "expected": {
+        "kind": "gateway_refusal",
+        "code": "PROVIDER_ERROR"
+      },
+      "outcome": "REFUSED",
+      "code": "PROVIDER_ERROR",
+      "validation": null,
+      "presentation": null,
+      "attempts": 1,
+      "reserved_usd": 0.0,
+      "spent_usd": 0.01,
+      "provider_cost_usd": 0.0,
+      "matched": true
+    }
+  ],
+  "extra": {
+    "mode": "offline",
+    "transport": "httpx.MockTransport"
+  }
+}

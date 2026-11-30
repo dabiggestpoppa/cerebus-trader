@@ -923,6 +923,9 @@ def test_only_authorized_frozen_files_changed():
         # upstream modification.
         "app/forge/adapters/__init__.py",
         "app/forge/adapters/openrouter.py",
+        # BA-49 R2 additive Book IV evaluation engine (offline/live runner,
+        # real clock, spending ledger composition).
+        "app/forge/adapters/evaluation.py",
     }
     changed = set(_git_diff_head("app/forge").splitlines()) if _git_diff_head("app/forge") else set()
     unexpected = changed - BA43_AUTHORIZED

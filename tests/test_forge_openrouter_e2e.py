@@ -232,7 +232,8 @@ def _draft_response(
                 "finish_reason": finish_reason,
             }
         ],
-        "usage": usage or {"prompt_tokens": 2, "completion_tokens": 3, "total_tokens": 5},
+        "usage": usage
+        or {"prompt_tokens": 2, "completion_tokens": 3, "total_tokens": 5, "cost": 0.0},
     }
     return httpx.Response(
         200,
@@ -253,6 +254,15 @@ def _run_gateway(
     config = OpenRouterConfig(
         enabled=True, api_key="sk-or-e2e-secret", model=TEST_MODEL,
         structured_output=True,
+        # BA-49 R2: enabling the adapter requires full live activation, which an
+        # injected transport cannot bypass. This is a complete synthetic gate.
+        max_completion_tokens=512,
+        pricing_revision="PRICING_E2E_TEST",
+        tokenizer_revision="TOKENIZER_E2E_TEST",
+        privacy_approved=True,
+        evaluation_authorized=True,
+        routing_policy={"order": ["openrouter"], "allow_fallbacks": False},
+        max_attempt_cost_usd=0.02,
     )
     adapter = OpenRouterAdapter(config, transport=handler)
     policy = route_policy or _route_for(package)
