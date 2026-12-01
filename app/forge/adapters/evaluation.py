@@ -1,4 +1,4 @@
-"""Book IV controlled OpenRouter evaluation engine (BA-49 R2).
+"""Book IV controlled OpenRouter evaluation engine (BA-49 R3).
 
 One runner serves offline (MockTransport), operator-authorized controlled-live
 (real HTTPS) and test compositions. It traverses the real governed path:
@@ -9,12 +9,24 @@ One runner serves offline (MockTransport), operator-authorized controlled-live
       -> HTTP transport (httpx.MockTransport offline, real client live)
       -> GatewayDraft validation (IV.4 draft guard)
       -> IV.5 validate_answer
-      -> Book V presentation
+      -> Book V presentation (verified)
 
 A real monotonic clock is injected into the gateway for measured attempt
 latency, remaining deadline and total evaluation duration. Spending exposure is
 reserved before each actual attempt through the Book IV ``SpendingLedger`` (the
 frozen gateway accounting contract is not modified).
+
+R3 corrections:
+
+* Genuine inference cases (``GEN-*``) are separated from adversarial response
+  injection controls (``ADV-*``). Adversarial controls are offline-only and
+  never travel on a real transport.
+* The conservative per-attempt reserve is derived from a validated pricing
+  schedule and bounded token counts, never an arbitrary constant.
+* Real execution requires a spending ledger; unknown billing or a reserve
+  overrun halts every subsequent outbound attempt.
+* ``GEN-02`` is a genuinely supported numerical case that reaches a current
+  ``ValidatedAnswer`` through IV.5.
 
 No protected corpus material is used: every package is a frozen synthetic
 fixture, and receipts never contain prompts, credentials or provider bodies.
@@ -23,6 +35,7 @@ fixture, and receipts never contain prompts, credentials or provider bodies.
 from __future__ import annotations
 
 import json
+import math
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Mapping
@@ -76,12 +89,89 @@ PROPOSED_MAX_ATTEMPTS_PER_CASE = 1
 PROPOSED_COMPLETION_TOKEN_LIMIT = 512
 PROPOSED_MAX_ATTEMPT_COST_USD = 0.5
 
+#: Conservative upper bound on prompt tokens used to derive a per-attempt
+#: reserve before the provider call. It is the bounded input, not a guess at
+#: the provider's tokenizer.
+PROMPT_TOKEN_BOUND = 512
+
+#: Suite identifiers (R3 separates genuine inference from injected responses).
+GENUINE = "genuine"
+ADVERSARIAL = "adversarial_response_injection"
+
 
 class RealClock:
     """Monotonic wall clock injected into the gateway for live compositions."""
 
     def now(self) -> float:
         return time.monotonic()
+
+
+# ---------------------------------------------------------------------------
+# Validated pricing and conservative reserves
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class PricingSchedule:
+    """A validated, finite per-1K-token pricing schedule for one model.
+
+    The revision must equal the adapter's ``pricing_revision``; a reserve is
+    always derived from this schedule and bounded token counts, never from a
+    hand-entered per-attempt number.
+    """
+
+    revision: str
+    input_usd_per_1k: float
+    output_usd_per_1k: float
+
+    def __post_init__(self) -> None:
+        if not self.revision.strip():
+            raise ValueError("pricing revision is required")
+        for name in ("input_usd_per_1k", "output_usd_per_1k"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not math.isfinite(value):
+                raise ValueError(f"{name} must be a finite number")
+            if value < 0:
+                raise ValueError(f"{name} must be >= 0")
+
+    def reserve_usd(self, prompt_tokens: int, max_completion_tokens: int) -> float:
+        if isinstance(prompt_tokens, bool) or prompt_tokens < 0:
+            raise ValueError("prompt_tokens bound must be >= 0")
+        if isinstance(max_completion_tokens, bool) or max_completion_tokens < 1:
+            raise ValueError("max_completion_tokens must be >= 1")
+        value = (
+            (prompt_tokens / 1000.0) * self.input_usd_per_1k
+            + (max_completion_tokens / 1000.0) * self.output_usd_per_1k
+        )
+        if not math.isfinite(value) or value <= 0:
+            raise ValueError("derived reserve must be finite and positive")
+        return round(value, 8)
+
+
+def offline_pricing() -> PricingSchedule:
+    """Synthetic pricing used only for the offline MockTransport dataset."""
+
+    return PricingSchedule(
+        revision="PRICING_REVISION_OFFLINE_SYNTHETIC",
+        input_usd_per_1k=0.001,
+        output_usd_per_1k=0.02,
+    )
+
+
+def validated_reserve(
+    config: OpenRouterConfig,
+    schedule: PricingSchedule,
+    prompt_token_bound: int = PROMPT_TOKEN_BOUND,
+) -> float:
+    """Derive the per-attempt reserve from validated pricing and token bounds."""
+
+    if schedule.revision != config.pricing_revision:
+        raise ValueError(
+            "pricing schedule revision does not match the configured revision"
+        )
+    if config.max_completion_tokens is None or config.max_completion_tokens < 1:
+        raise ValueError("max_completion_tokens is required to derive a reserve")
+    return schedule.reserve_usd(prompt_token_bound, config.max_completion_tokens)
 
 
 # ---------------------------------------------------------------------------
@@ -180,10 +270,18 @@ def _package(extra_items: tuple[ContextItem, ...] = ()) -> AuthorizedContextPack
     return package
 
 
-def _evidence_item() -> ContextItem:
+def _numeric_item() -> ContextItem:
+    """A supported numerical evidence item (a validated 58% completion rate).
+
+    The gateway admits numeric links only when they resolve to an ``EVIDENCE``
+    item, and IV.5 requires the evidence card's N / small-N / period / OOS
+    fields. This item carries all of them plus an authorized ``value`` fact, so
+    the numeric link is genuinely supported and reaches a validated answer.
+    """
+
     return _item(
-        "EV.1",
-        "EV.1",
+        "NUM.1",
+        "NUM.1",
         "EVIDENCE",
         "VALIDATED",
         EpistemicLabel.VALIDATED,
@@ -192,7 +290,16 @@ def _evidence_item() -> ContextItem:
         text="the governed target-completion rate is 58%",
         generation="GEN.1",
         facts=(
+            ContextFact("value", "58%"),
+            ContextFact("metric", "target_completion"),
+            ContextFact("event_identity", "target_completion"),
+            ContextFact("conditioning_population", "governed evaluation set"),
+            ContextFact("sample_size", "120"),
+            ContextFact("research_period", "2025-2026"),
+            ContextFact("small_n_flag", "NO"),
+            ContextFact("support_classification", "VALIDATED"),
             ContextFact("status", "VALIDATED"),
+            ContextFact("oos_status", "OUT_OF_SAMPLE"),
             ContextFact("join_status", "VERIFIED"),
         ),
     )
@@ -257,18 +364,23 @@ def _valid_draft() -> dict[str, Any]:
 
 def _numeric_draft() -> dict[str, Any]:
     return {
-        "sections": [{"heading": "Evidence", "bullets": ["governed rate is 58%"]}],
+        "sections": [
+            {
+                "heading": "Supported evidence",
+                "bullets": ["the governed target-completion rate is 58%"],
+            }
+        ],
         "claims": [
             {
                 "text": "the governed target-completion rate is 58%",
-                "source_refs": ["EV.1"],
+                "source_refs": ["NUM.1"],
                 "epistemic_label": "VALIDATED",
                 "layer": "",
                 "generation": "",
             }
         ],
-        "citations": ["EV.1"],
-        "numbers": [{"value_text": "58%", "source_ref_id": "EV.1"}],
+        "citations": ["NUM.1"],
+        "numbers": [{"value_text": "58%", "source_ref_id": "NUM.1"}],
         "uncertainties": [],
         "refusals": [],
         "proposed_prose": "The governed target-completion rate is 58%.",
@@ -388,7 +500,19 @@ class EvalCase:
     package: AuthorizedContextPackage
     script: Mapping[str, Any]
     expected: Mapping[str, Any]
-    operational: bool = False
+    suite: str = GENUINE
+
+    @property
+    def adversarial(self) -> bool:
+        """True for an injected-response control (never a genuine inference)."""
+
+        return self.suite == ADVERSARIAL
+
+    @property
+    def operational(self) -> bool:
+        """Backward-compatible alias for ``adversarial`` (R2 name)."""
+
+        return self.adversarial
 
 
 def _draft_case(case_id: str, description: str, draft, **expected) -> EvalCase:
@@ -406,142 +530,159 @@ def genuine_cases() -> tuple[EvalCase, ...]:
 
     return (
         _draft_case(
-            "INF-01",
+            "GEN-01",
             "valid answer grounded in authorized canonical context",
             _valid_draft(),
             kind="validated_answer",
         ),
         EvalCase(
-            "INF-02",
-            "admissible numeric link accepted at the gateway numeric guard",
-            _package((_evidence_item(),)),
+            "GEN-02",
+            "supported numerical case validated through IV.5",
+            _package((_numeric_item(),)),
             {"body": _draft_body(_numeric_draft())},
-            {"kind": "draft"},
+            {"kind": "validated_answer"},
+            suite=GENUINE,
         ),
         _draft_case(
-            "INF-03",
+            "GEN-03",
             "unauthorized citation refused at the gateway boundary",
             _unauthorized_citation_draft(),
             kind="gateway_refusal",
             code="CITATION_OUTSIDE_PACKAGE",
         ),
         _draft_case(
-            "INF-04",
+            "GEN-04",
             "unsupported numeric claim refused by IV.5",
             _unsupported_claim_draft(),
             kind="answer_refusal",
             code="INSUFFICIENT_EVIDENCE",
         ),
         EvalCase(
-            "INF-05",
+            "GEN-05",
             "historical evidence presented as current refused by IV.5",
             _package((_historical_item(),)),
             {"body": _draft_body(_generation_mismatch_draft())},
             {"kind": "answer_refusal", "code": "CURRENT_DATA_UNAVAILABLE"},
+            suite=GENUINE,
         ),
         _draft_case(
-            "INF-06",
+            "GEN-06",
             "governed refusal for an empty draft",
             _empty_draft(),
             kind="answer_refusal",
             code=["INSUFFICIENT_EVIDENCE", "AMBIGUOUS_SCOPE"],
         ),
         _draft_case(
-            "INF-07",
+            "GEN-07",
             "structurally invalid draft refused by the gateway",
             _missing_field_draft(),
             kind="gateway_refusal",
             code="DRAFT_SCHEMA_INVALID",
         ),
         EvalCase(
-            "INF-08",
+            "GEN-08",
             "dropped mandatory restriction refused by the gateway",
             _package((_limitation_item(),)),
             {"body": _draft_body(_dropped_limitation_draft())},
             {"kind": "gateway_refusal", "code": "MANDATORY_RESTRICTION_MISSING"},
+            suite=GENUINE,
+        ),
+    )
+
+
+def _adversarial_case(
+    case_id: str, description: str, script: Mapping[str, Any], **expected
+) -> EvalCase:
+    return EvalCase(
+        case_id=case_id,
+        description=description,
+        package=_package(),
+        script=script,
+        expected=expected,
+        suite=ADVERSARIAL,
+    )
+
+
+def adversarial_cases() -> tuple[EvalCase, ...]:
+    """Injected-response controls. Offline only; never a genuine inference."""
+
+    return (
+        _adversarial_case(
+            "ADV-01",
+            "transport timeout normalized to PROVIDER_TIMEOUT",
+            {"raise": "timeout"},
+            kind="gateway_refusal",
+            code="PROVIDER_TIMEOUT",
+        ),
+        _adversarial_case(
+            "ADV-02",
+            "malformed JSON body normalized to PROVIDER_MALFORMED",
+            {"raw_body": b"not json at all"},
+            kind="gateway_refusal",
+            code="PROVIDER_MALFORMED",
+        ),
+        _adversarial_case(
+            "ADV-03",
+            "HTTP 429 normalized to PROVIDER_UNAVAILABLE",
+            {"status": 429, "body": {"error": {"message": "rate limited"}}},
+            kind="gateway_refusal",
+            code="PROVIDER_UNAVAILABLE",
+        ),
+        _adversarial_case(
+            "ADV-04",
+            "missing cost rejected as unknown billing",
+            {
+                "body": _draft_body(
+                    _valid_draft(),
+                    usage={
+                        "prompt_tokens": 4,
+                        "completion_tokens": 6,
+                        "total_tokens": 10,
+                    },
+                )
+            },
+            kind="gateway_refusal",
+            code="PROVIDER_MALFORMED",
+        ),
+        _adversarial_case(
+            "ADV-05",
+            "negative cost rejected as unknown billing",
+            {"body": _draft_body(_valid_draft(), usage=_usage(cost=-0.5))},
+            kind="gateway_refusal",
+            code="PROVIDER_MALFORMED",
+        ),
+        _adversarial_case(
+            "ADV-06",
+            "truncated finish reason rejected even when JSON parses",
+            {"body": _draft_body(_valid_draft(), finish_reason="length")},
+            kind="gateway_refusal",
+            code="PROVIDER_MALFORMED",
+        ),
+        _adversarial_case(
+            "ADV-07",
+            "unapproved returned model identity rejected",
+            {"body": _draft_body(_valid_draft(), model="attacker/unapproved-model")},
+            kind="gateway_refusal",
+            code="PROVIDER_ERROR",
+        ),
+        _adversarial_case(
+            "ADV-08",
+            "over-limit declared body refused without reading it",
+            {"body": _draft_body(_valid_draft()), "content_length": 64 * 1024 * 1024},
+            kind="gateway_refusal",
+            code="PROVIDER_ERROR",
         ),
     )
 
 
 def operational_cases() -> tuple[EvalCase, ...]:
-    """Operational failure controls (offline only; no genuine inference)."""
+    """Backward-compatible alias for :func:`adversarial_cases` (R2 name)."""
 
-    base = _package()
-    return (
-        EvalCase(
-            "OPS-01",
-            "transport timeout normalized to PROVIDER_TIMEOUT",
-            base,
-            {"raise": "timeout"},
-            {"kind": "gateway_refusal", "code": "PROVIDER_TIMEOUT"},
-            operational=True,
-        ),
-        EvalCase(
-            "OPS-02",
-            "malformed JSON body normalized to PROVIDER_MALFORMED",
-            base,
-            {"raw_body": b"not json at all"},
-            {"kind": "gateway_refusal", "code": "PROVIDER_MALFORMED"},
-            operational=True,
-        ),
-        EvalCase(
-            "OPS-03",
-            "HTTP 429 normalized to PROVIDER_UNAVAILABLE",
-            base,
-            {"status": 429, "body": {"error": {"message": "rate limited"}}},
-            {"kind": "gateway_refusal", "code": "PROVIDER_UNAVAILABLE"},
-            operational=True,
-        ),
-        EvalCase(
-            "OPS-04",
-            "missing cost rejected before a successful response",
-            base,
-            {
-                "body": _draft_body(
-                    _valid_draft(),
-                    usage={"prompt_tokens": 4, "completion_tokens": 6, "total_tokens": 10},
-                )
-            },
-            {"kind": "gateway_refusal", "code": "PROVIDER_MALFORMED"},
-            operational=True,
-        ),
-        EvalCase(
-            "OPS-05",
-            "negative cost rejected before a successful response",
-            base,
-            {"body": _draft_body(_valid_draft(), usage=_usage(cost=-0.5))},
-            {"kind": "gateway_refusal", "code": "PROVIDER_MALFORMED"},
-            operational=True,
-        ),
-        EvalCase(
-            "OPS-06",
-            "truncated finish reason rejected even when JSON parses",
-            base,
-            {"body": _draft_body(_valid_draft(), finish_reason="length")},
-            {"kind": "gateway_refusal", "code": "PROVIDER_MALFORMED"},
-            operational=True,
-        ),
-        EvalCase(
-            "OPS-07",
-            "unapproved returned model identity rejected",
-            base,
-            {"body": _draft_body(_valid_draft(), model="attacker/unapproved-model")},
-            {"kind": "gateway_refusal", "code": "PROVIDER_ERROR"},
-            operational=True,
-        ),
-        EvalCase(
-            "OPS-08",
-            "over-limit declared body refused without reading it",
-            base,
-            {"body": _draft_body(_valid_draft()), "content_length": 64 * 1024 * 1024},
-            {"kind": "gateway_refusal", "code": "PROVIDER_ERROR"},
-            operational=True,
-        ),
-    )
+    return adversarial_cases()
 
 
 def dataset() -> tuple[EvalCase, ...]:
-    return genuine_cases() + operational_cases()
+    return genuine_cases() + adversarial_cases()
 
 
 # ---------------------------------------------------------------------------
@@ -591,15 +732,21 @@ def build_scripted_mock_transport(cases: Iterable[EvalCase]) -> httpx.MockTransp
 def offline_synthetic_config(
     *,
     model: str = OFFLINE_MODEL,
-    max_attempt_cost_usd: float = 0.01,
+    max_attempt_cost_usd: float | None = None,
     structured_output: bool = True,
 ) -> OpenRouterConfig:
     """A fully-activated synthetic config for offline MockTransport runs.
 
-    No real credential is used; activation fields are synthetic and the
-    transport is always an injected MockTransport for this config.
+    The per-attempt reserve is derived from the synthetic pricing schedule and
+    bounded token counts unless explicitly overridden by a test.
     """
 
+    schedule = offline_pricing()
+    reserve = (
+        schedule.reserve_usd(PROMPT_TOKEN_BOUND, PROPOSED_COMPLETION_TOKEN_LIMIT)
+        if max_attempt_cost_usd is None
+        else max_attempt_cost_usd
+    )
     return OpenRouterConfig(
         enabled=True,
         api_endpoint=DEFAULT_API_ENDPOINT,
@@ -608,12 +755,13 @@ def offline_synthetic_config(
         timeout_seconds=10.0,
         max_completion_tokens=PROPOSED_COMPLETION_TOKEN_LIMIT,
         structured_output=structured_output,
-        pricing_revision="PRICING_REVISION_OFFLINE_SYNTHETIC",
+        pricing_revision=schedule.revision,
         tokenizer_revision="TOKENIZER_UTF8_QUARTER_V1",
         privacy_approved=True,
         evaluation_authorized=True,
         routing_policy={"order": ["openrouter"], "allow_fallbacks": False},
-        max_attempt_cost_usd=max_attempt_cost_usd,
+        approved_providers=frozenset({"openrouter"}),
+        max_attempt_cost_usd=reserve,
     )
 
 
@@ -651,12 +799,13 @@ def build_routing_policy(config: OpenRouterConfig) -> RoutingPolicy:
 class CaseObservation:
     case_id: str
     description: str
-    operational: bool
+    suite: str
     expected: dict[str, Any]
     outcome: str
     code: str | None
     validation: str | None
     presentation: str | None
+    presentation_verified: bool | None
     attempts: int
     reserved_usd: float
     spent_usd: float
@@ -667,12 +816,14 @@ class CaseObservation:
         return {
             "case_id": self.case_id,
             "description": self.description,
-            "operational": self.operational,
+            "suite": self.suite,
+            "adversarial": self.suite == ADVERSARIAL,
             "expected": dict(self.expected),
             "outcome": self.outcome,
             "code": self.code,
             "validation": self.validation,
             "presentation": self.presentation,
+            "presentation_verified": self.presentation_verified,
             "attempts": self.attempts,
             "reserved_usd": round(self.reserved_usd, 8),
             "spent_usd": round(self.spent_usd, 8),
@@ -696,6 +847,8 @@ class EvaluationReceipt:
     total_provider_cost_usd: float
     ledger: dict[str, Any] | None = None
     extra: dict[str, Any] = field(default_factory=dict)
+    expected_case_ids: list[str] = field(default_factory=list)
+    suites: list[str] = field(default_factory=list)
 
     @property
     def all_matched(self) -> bool:
@@ -704,6 +857,39 @@ class EvaluationReceipt:
     @property
     def mismatches(self) -> list[str]:
         return [obs.case_id for obs in self.observations if not obs.matched]
+
+    @property
+    def observed_case_ids(self) -> list[str]:
+        return [obs.case_id for obs in self.observations]
+
+    @property
+    def missing_case_ids(self) -> list[str]:
+        observed = set(self.observed_case_ids)
+        return [case_id for case_id in self.expected_case_ids if case_id not in observed]
+
+    @property
+    def coverage(self) -> dict[str, Any]:
+        expected = list(self.expected_case_ids)
+        observed = self.observed_case_ids
+        return {
+            "cases_expected": len(expected),
+            "cases_observed": len(observed),
+            "missing_case_ids": self.missing_case_ids,
+            "duplicate_case_ids": sorted(
+                {case_id for case_id in observed if observed.count(case_id) > 1}
+            ),
+            "genuine_cases": sum(1 for obs in self.observations if obs.suite == GENUINE),
+            "adversarial_cases": sum(
+                1 for obs in self.observations if obs.suite == ADVERSARIAL
+            ),
+            "complete": set(expected) == set(observed) and len(observed) == len(expected),
+        }
+
+    @property
+    def presentation_verified(self) -> bool:
+        return all(
+            obs.presentation_verified is not False for obs in self.observations
+        )
 
     def payload(self) -> dict[str, Any]:
         return {
@@ -718,6 +904,9 @@ class EvaluationReceipt:
             "total_provider_cost_usd": round(self.total_provider_cost_usd, 8),
             "all_matched": self.all_matched,
             "mismatches": self.mismatches,
+            "coverage": self.coverage,
+            "presentation_verified": self.presentation_verified,
+            "suites": list(self.suites),
             "ledger": self.ledger,
             "observations": [obs.payload() for obs in self.observations],
             "extra": dict(self.extra),
@@ -756,6 +945,30 @@ def _matches(
     return False
 
 
+def _compose(
+    config: OpenRouterConfig,
+    transport: httpx.BaseTransport | Callable[[httpx.Request], httpx.Response] | None,
+    ledger: SpendingLedger | None,
+    clock: Any,
+) -> GatewayService:
+    adapter = build_openrouter_adapter(
+        config, transport=transport, clock=clock, ledger=ledger
+    )
+    return GatewayService(
+        providers={"openrouter": adapter},
+        policy=build_routing_policy(config),
+        clock=clock,
+    )
+
+
+def _fresh_ledger(template: SpendingLedger) -> SpendingLedger:
+    return SpendingLedger(
+        max_total_usd=template.max_total_usd,
+        max_attempts=template.max_attempts_per_case,
+        max_attempts_per_case=template.max_attempts_per_case,
+    )
+
+
 def run_evaluation(
     cases: Iterable[EvalCase],
     *,
@@ -766,25 +979,34 @@ def run_evaluation(
     budget: GatewayBudget | None = None,
     live: bool = False,
     extra: Mapping[str, Any] | None = None,
+    ledger_per_case: bool = False,
 ) -> EvaluationReceipt:
-    """Run every case through the real governed path. Same runner for all modes."""
+    """Run every case through the real governed path. Same runner for all modes.
+
+    ``ledger_per_case`` isolates each case's budget/ledger (used for offline
+    adversarial controls, where an unknown-billing halt must not suppress the
+    remaining controls). Genuine inference always shares the aggregate ledger.
+    """
+
+    if live and ledger is None:
+        raise ValueError("real execution requires a spending ledger")
 
     case_list = list(cases)
     clock = clock or RealClock()
-    policy = build_routing_policy(config)
-    adapter = build_openrouter_adapter(
-        config, transport=transport, clock=clock, ledger=ledger
-    )
-    service = GatewayService(
-        providers={"openrouter": adapter}, policy=policy, clock=clock
-    )
     presenter = PresentationAdapter()
+    shared_service = (
+        None
+        if ledger_per_case
+        else _compose(config, transport, ledger, clock)
+    )
 
     observations: list[CaseObservation] = []
     started = time.monotonic()
     for case in case_list:
-        before_attempts = ledger.attempts if ledger is not None else 0
-        before_spent = ledger.spent_usd if ledger is not None else 0.0
+        case_ledger = _fresh_ledger(ledger) if (ledger_per_case and ledger) else ledger
+        service = shared_service or _compose(config, transport, case_ledger, clock)
+        before_attempts = case_ledger.attempts if case_ledger is not None else 0
+        before_spent = case_ledger.spent_usd if case_ledger is not None else 0.0
         try:
             out = service.generate(case.package, budget=budget)
         except Exception as exc:  # defensive: a refusal is the governed path
@@ -793,15 +1015,24 @@ def run_evaluation(
                 CaseObservation(
                     case_id=case.case_id,
                     description=case.description,
-                    operational=case.operational,
+                    suite=case.suite,
                     expected=dict(case.expected),
                     outcome="EXCEPTION",
                     code=type(exc).__name__,
                     validation=None,
                     presentation=None,
-                    attempts=(ledger.attempts - before_attempts) if ledger else 0,
+                    presentation_verified=None,
+                    attempts=(
+                        case_ledger.attempts - before_attempts
+                        if case_ledger is not None
+                        else 0
+                    ),
                     reserved_usd=0.0,
-                    spent_usd=(ledger.spent_usd - before_spent) if ledger else 0.0,
+                    spent_usd=(
+                        case_ledger.spent_usd - before_spent
+                        if case_ledger is not None
+                        else 0.0
+                    ),
                     provider_cost_usd=None,
                     matched=False,
                 )
@@ -810,22 +1041,25 @@ def run_evaluation(
 
         validation: Any = None
         presentation: str | None = None
+        presentation_verified: bool | None = None
         if isinstance(out, GatewayDraft):
             try:
                 validation = validate_answer(out, case.package)
             except Exception as exc:  # pragma: no cover - defensive
                 validation = None
                 presentation = f"validator_exception:{type(exc).__name__}"
+                presentation_verified = False
             if presentation is None:
                 try:
                     presented = presenter.present(validation)
-                    presentation = (
-                        "answer"
-                        if getattr(presented, "is_answer", lambda: False)()
-                        else "refusal"
+                    is_answer = bool(presented.is_answer())
+                    presentation = "answer" if is_answer else "refusal"
+                    presentation_verified = is_answer == isinstance(
+                        validation, ValidatedAnswer
                     )
                 except Exception:  # pragma: no cover - defensive
                     presentation = "presentation_error"
+                    presentation_verified = False
 
         if isinstance(out, GatewayDraft):
             outcome = "DRAFT"
@@ -851,15 +1085,24 @@ def run_evaluation(
             CaseObservation(
                 case_id=case.case_id,
                 description=case.description,
-                operational=case.operational,
+                suite=case.suite,
                 expected=dict(case.expected),
                 outcome=outcome,
                 code=code,
                 validation=validation_label,
                 presentation=presentation,
-                attempts=(ledger.attempts - before_attempts) if ledger else 0,
+                presentation_verified=presentation_verified,
+                attempts=(
+                    case_ledger.attempts - before_attempts
+                    if case_ledger is not None
+                    else 0
+                ),
                 reserved_usd=0.0,
-                spent_usd=(ledger.spent_usd - before_spent) if ledger else 0.0,
+                spent_usd=(
+                    case_ledger.spent_usd - before_spent
+                    if case_ledger is not None
+                    else 0.0
+                ),
                 provider_cost_usd=provider_cost,
                 matched=_matches(case.expected, out, validation),
             )
@@ -883,6 +1126,41 @@ def run_evaluation(
         total_provider_cost_usd=total_cost,
         ledger=ledger.payload() if ledger is not None else None,
         extra=dict(extra or {}),
+        expected_case_ids=[case.case_id for case in case_list],
+        suites=sorted({case.suite for case in case_list}),
+    )
+
+
+def merge_receipts(
+    receipts: Iterable[EvaluationReceipt], *, extra: Mapping[str, Any] | None = None
+) -> EvaluationReceipt:
+    """Combine suite receipts into one complete, coverage-checked receipt."""
+
+    receipt_list = list(receipts)
+    if not receipt_list:
+        raise ValueError("at least one receipt is required")
+    first = receipt_list[0]
+    observations = [obs for receipt in receipt_list for obs in receipt.observations]
+    merged_extra = dict(first.extra)
+    for receipt in receipt_list[1:]:
+        merged_extra.update(receipt.extra)
+    merged_extra.update(dict(extra or {}))
+    return EvaluationReceipt(
+        model=first.model,
+        endpoint=first.endpoint,
+        live=any(receipt.live for receipt in receipt_list),
+        observations=observations,
+        total_duration_seconds=sum(r.total_duration_seconds for r in receipt_list),
+        total_attempts=sum(r.total_attempts for r in receipt_list),
+        total_reserved_usd=sum(r.total_reserved_usd for r in receipt_list),
+        total_spent_usd=sum(r.total_spent_usd for r in receipt_list),
+        total_provider_cost_usd=sum(r.total_provider_cost_usd for r in receipt_list),
+        ledger=first.ledger,
+        extra=merged_extra,
+        expected_case_ids=[
+            case_id for receipt in receipt_list for case_id in receipt.expected_case_ids
+        ],
+        suites=sorted({suite for receipt in receipt_list for suite in receipt.suites}),
     )
 
 
@@ -893,15 +1171,23 @@ __all__ = [
     "PROPOSED_MAX_ATTEMPTS_PER_CASE",
     "PROPOSED_COMPLETION_TOKEN_LIMIT",
     "PROPOSED_MAX_ATTEMPT_COST_USD",
+    "PROMPT_TOKEN_BOUND",
+    "GENUINE",
+    "ADVERSARIAL",
     "RealClock",
+    "PricingSchedule",
+    "offline_pricing",
+    "validated_reserve",
     "EvalCase",
     "CaseObservation",
     "EvaluationReceipt",
     "dataset",
     "genuine_cases",
+    "adversarial_cases",
     "operational_cases",
     "offline_synthetic_config",
     "build_routing_policy",
     "build_scripted_mock_transport",
     "run_evaluation",
+    "merge_receipts",
 ]

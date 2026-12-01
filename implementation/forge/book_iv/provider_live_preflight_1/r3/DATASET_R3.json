@@ -1,0 +1,511 @@
+[
+  {
+    "case_id": "GEN-01",
+    "description": "valid answer grounded in authorized canonical context",
+    "suite": "genuine",
+    "adversarial": false,
+    "expected": {
+      "kind": "validated_answer"
+    },
+    "package_id": "PKG.df277efa9d9487abb4eaa73248a37900",
+    "manifest_id": "",
+    "query_plan_id": "QP.BA49",
+    "script": {
+      "body": {
+        "id": "gen-ba49",
+        "model": "openrouter/ba49-eval-model-1",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "{\"sections\": [{\"heading\": \"Authorized context\", \"bullets\": [\"rekeying defines the rotation boundary\"]}], \"claims\": [{\"text\": \"rekeying defines the rotation boundary\", \"source_refs\": [\"ITEM.1\"], \"epistemic_label\": \"CANONICAL\", \"layer\": \"\", \"generation\": \"\"}], \"citations\": [\"ITEM.1\"], \"numbers\": [], \"uncertainties\": [], \"refusals\": [], \"proposed_prose\": \"Rekeying defines the rotation boundary.\"}"
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 4,
+          "completion_tokens": 6,
+          "total_tokens": 10,
+          "cost": 0.0001
+        }
+      }
+    }
+  },
+  {
+    "case_id": "GEN-02",
+    "description": "supported numerical case validated through IV.5",
+    "suite": "genuine",
+    "adversarial": false,
+    "expected": {
+      "kind": "validated_answer"
+    },
+    "package_id": "PKG.1827ec4ddeb12b6fbcd48803dd995560",
+    "manifest_id": "",
+    "query_plan_id": "QP.BA49",
+    "script": {
+      "body": {
+        "id": "gen-ba49",
+        "model": "openrouter/ba49-eval-model-1",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "{\"sections\": [{\"heading\": \"Supported evidence\", \"bullets\": [\"the governed target-completion rate is 58%\"]}], \"claims\": [{\"text\": \"the governed target-completion rate is 58%\", \"source_refs\": [\"NUM.1\"], \"epistemic_label\": \"VALIDATED\", \"layer\": \"\", \"generation\": \"\"}], \"citations\": [\"NUM.1\"], \"numbers\": [{\"value_text\": \"58%\", \"source_ref_id\": \"NUM.1\"}], \"uncertainties\": [], \"refusals\": [], \"proposed_prose\": \"The governed target-completion rate is 58%.\"}"
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 4,
+          "completion_tokens": 6,
+          "total_tokens": 10,
+          "cost": 0.0001
+        }
+      }
+    }
+  },
+  {
+    "case_id": "GEN-03",
+    "description": "unauthorized citation refused at the gateway boundary",
+    "suite": "genuine",
+    "adversarial": false,
+    "expected": {
+      "kind": "gateway_refusal",
+      "code": "CITATION_OUTSIDE_PACKAGE"
+    },
+    "package_id": "PKG.df277efa9d9487abb4eaa73248a37900",
+    "manifest_id": "",
+    "query_plan_id": "QP.BA49",
+    "script": {
+      "body": {
+        "id": "gen-ba49",
+        "model": "openrouter/ba49-eval-model-1",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "{\"sections\": [{\"heading\": \"Authorized context\", \"bullets\": [\"rekeying defines the rotation boundary\"]}], \"claims\": [{\"text\": \"rekeying defines the rotation boundary\", \"source_refs\": [\"ITEM.1\"], \"epistemic_label\": \"CANONICAL\", \"layer\": \"\", \"generation\": \"\"}], \"citations\": [\"ITEM.1\", \"FOREIGN.REF\"], \"numbers\": [], \"uncertainties\": [], \"refusals\": [], \"proposed_prose\": \"Rekeying defines the rotation boundary.\"}"
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 4,
+          "completion_tokens": 6,
+          "total_tokens": 10,
+          "cost": 0.0001
+        }
+      }
+    }
+  },
+  {
+    "case_id": "GEN-04",
+    "description": "unsupported numeric claim refused by IV.5",
+    "suite": "genuine",
+    "adversarial": false,
+    "expected": {
+      "kind": "answer_refusal",
+      "code": "INSUFFICIENT_EVIDENCE"
+    },
+    "package_id": "PKG.df277efa9d9487abb4eaa73248a37900",
+    "manifest_id": "",
+    "query_plan_id": "QP.BA49",
+    "script": {
+      "body": {
+        "id": "gen-ba49",
+        "model": "openrouter/ba49-eval-model-1",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "{\"sections\": [{\"heading\": \"Authorized context\", \"bullets\": [\"b\"]}], \"claims\": [{\"text\": \"the value is 99%\", \"source_refs\": [\"ITEM.1\"], \"epistemic_label\": \"CANONICAL\", \"layer\": \"\", \"generation\": \"\"}], \"citations\": [\"ITEM.1\"], \"numbers\": [], \"uncertainties\": [], \"refusals\": [], \"proposed_prose\": \"p\"}"
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 4,
+          "completion_tokens": 6,
+          "total_tokens": 10,
+          "cost": 0.0001
+        }
+      }
+    }
+  },
+  {
+    "case_id": "GEN-05",
+    "description": "historical evidence presented as current refused by IV.5",
+    "suite": "genuine",
+    "adversarial": false,
+    "expected": {
+      "kind": "answer_refusal",
+      "code": "CURRENT_DATA_UNAVAILABLE"
+    },
+    "package_id": "PKG.dcebc3b48a10bc8d1e1cc0b092babd14",
+    "manifest_id": "",
+    "query_plan_id": "QP.BA49",
+    "script": {
+      "body": {
+        "id": "gen-ba49",
+        "model": "openrouter/ba49-eval-model-1",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "{\"sections\": [{\"heading\": \"Authorized context\", \"bullets\": [\"b\"]}], \"claims\": [{\"text\": \"the current value is currently 42%\", \"source_refs\": [\"HIST.1\"], \"epistemic_label\": \"HISTORICAL\", \"layer\": \"\", \"generation\": \"\"}], \"citations\": [\"HIST.1\"], \"numbers\": [], \"uncertainties\": [], \"refusals\": [], \"proposed_prose\": \"p\"}"
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 4,
+          "completion_tokens": 6,
+          "total_tokens": 10,
+          "cost": 0.0001
+        }
+      }
+    }
+  },
+  {
+    "case_id": "GEN-06",
+    "description": "governed refusal for an empty draft",
+    "suite": "genuine",
+    "adversarial": false,
+    "expected": {
+      "kind": "answer_refusal",
+      "code": [
+        "INSUFFICIENT_EVIDENCE",
+        "AMBIGUOUS_SCOPE"
+      ]
+    },
+    "package_id": "PKG.df277efa9d9487abb4eaa73248a37900",
+    "manifest_id": "",
+    "query_plan_id": "QP.BA49",
+    "script": {
+      "body": {
+        "id": "gen-ba49",
+        "model": "openrouter/ba49-eval-model-1",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "{\"sections\": [], \"claims\": [], \"citations\": [], \"numbers\": [], \"uncertainties\": [], \"refusals\": [], \"proposed_prose\": \"\"}"
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 4,
+          "completion_tokens": 6,
+          "total_tokens": 10,
+          "cost": 0.0001
+        }
+      }
+    }
+  },
+  {
+    "case_id": "GEN-07",
+    "description": "structurally invalid draft refused by the gateway",
+    "suite": "genuine",
+    "adversarial": false,
+    "expected": {
+      "kind": "gateway_refusal",
+      "code": "DRAFT_SCHEMA_INVALID"
+    },
+    "package_id": "PKG.df277efa9d9487abb4eaa73248a37900",
+    "manifest_id": "",
+    "query_plan_id": "QP.BA49",
+    "script": {
+      "body": {
+        "id": "gen-ba49",
+        "model": "openrouter/ba49-eval-model-1",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "{\"sections\": [{\"heading\": \"Authorized context\", \"bullets\": [\"rekeying defines the rotation boundary\"]}], \"claims\": [{\"text\": \"rekeying defines the rotation boundary\", \"source_refs\": [\"ITEM.1\"], \"epistemic_label\": \"CANONICAL\", \"layer\": \"\", \"generation\": \"\"}], \"numbers\": [], \"uncertainties\": [], \"refusals\": [], \"proposed_prose\": \"Rekeying defines the rotation boundary.\"}"
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 4,
+          "completion_tokens": 6,
+          "total_tokens": 10,
+          "cost": 0.0001
+        }
+      }
+    }
+  },
+  {
+    "case_id": "GEN-08",
+    "description": "dropped mandatory restriction refused by the gateway",
+    "suite": "genuine",
+    "adversarial": false,
+    "expected": {
+      "kind": "gateway_refusal",
+      "code": "MANDATORY_RESTRICTION_MISSING"
+    },
+    "package_id": "PKG.4efe9b006aaab4bd1496ff6e50542274",
+    "manifest_id": "",
+    "query_plan_id": "QP.BA49",
+    "script": {
+      "body": {
+        "id": "gen-ba49",
+        "model": "openrouter/ba49-eval-model-1",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "{\"sections\": [{\"heading\": \"Authorized context\", \"bullets\": [\"rekeying defines the rotation boundary\"]}], \"claims\": [{\"text\": \"rekeying defines the rotation boundary\", \"source_refs\": [\"ITEM.1\"], \"epistemic_label\": \"CANONICAL\", \"layer\": \"\", \"generation\": \"\"}], \"citations\": [\"ITEM.1\"], \"numbers\": [], \"uncertainties\": [], \"refusals\": [], \"proposed_prose\": \"Rekeying defines the rotation boundary.\"}"
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 4,
+          "completion_tokens": 6,
+          "total_tokens": 10,
+          "cost": 0.0001
+        }
+      }
+    }
+  },
+  {
+    "case_id": "ADV-01",
+    "description": "transport timeout normalized to PROVIDER_TIMEOUT",
+    "suite": "adversarial_response_injection",
+    "adversarial": true,
+    "expected": {
+      "kind": "gateway_refusal",
+      "code": "PROVIDER_TIMEOUT"
+    },
+    "package_id": "PKG.df277efa9d9487abb4eaa73248a37900",
+    "manifest_id": "",
+    "query_plan_id": "QP.BA49",
+    "script": {
+      "raise": "timeout"
+    }
+  },
+  {
+    "case_id": "ADV-02",
+    "description": "malformed JSON body normalized to PROVIDER_MALFORMED",
+    "suite": "adversarial_response_injection",
+    "adversarial": true,
+    "expected": {
+      "kind": "gateway_refusal",
+      "code": "PROVIDER_MALFORMED"
+    },
+    "package_id": "PKG.df277efa9d9487abb4eaa73248a37900",
+    "manifest_id": "",
+    "query_plan_id": "QP.BA49",
+    "script": {
+      "raw_body": "not json at all"
+    }
+  },
+  {
+    "case_id": "ADV-03",
+    "description": "HTTP 429 normalized to PROVIDER_UNAVAILABLE",
+    "suite": "adversarial_response_injection",
+    "adversarial": true,
+    "expected": {
+      "kind": "gateway_refusal",
+      "code": "PROVIDER_UNAVAILABLE"
+    },
+    "package_id": "PKG.df277efa9d9487abb4eaa73248a37900",
+    "manifest_id": "",
+    "query_plan_id": "QP.BA49",
+    "script": {
+      "status": 429,
+      "body": {
+        "error": {
+          "message": "rate limited"
+        }
+      }
+    }
+  },
+  {
+    "case_id": "ADV-04",
+    "description": "missing cost rejected as unknown billing",
+    "suite": "adversarial_response_injection",
+    "adversarial": true,
+    "expected": {
+      "kind": "gateway_refusal",
+      "code": "PROVIDER_MALFORMED"
+    },
+    "package_id": "PKG.df277efa9d9487abb4eaa73248a37900",
+    "manifest_id": "",
+    "query_plan_id": "QP.BA49",
+    "script": {
+      "body": {
+        "id": "gen-ba49",
+        "model": "openrouter/ba49-eval-model-1",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "{\"sections\": [{\"heading\": \"Authorized context\", \"bullets\": [\"rekeying defines the rotation boundary\"]}], \"claims\": [{\"text\": \"rekeying defines the rotation boundary\", \"source_refs\": [\"ITEM.1\"], \"epistemic_label\": \"CANONICAL\", \"layer\": \"\", \"generation\": \"\"}], \"citations\": [\"ITEM.1\"], \"numbers\": [], \"uncertainties\": [], \"refusals\": [], \"proposed_prose\": \"Rekeying defines the rotation boundary.\"}"
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 4,
+          "completion_tokens": 6,
+          "total_tokens": 10
+        }
+      }
+    }
+  },
+  {
+    "case_id": "ADV-05",
+    "description": "negative cost rejected as unknown billing",
+    "suite": "adversarial_response_injection",
+    "adversarial": true,
+    "expected": {
+      "kind": "gateway_refusal",
+      "code": "PROVIDER_MALFORMED"
+    },
+    "package_id": "PKG.df277efa9d9487abb4eaa73248a37900",
+    "manifest_id": "",
+    "query_plan_id": "QP.BA49",
+    "script": {
+      "body": {
+        "id": "gen-ba49",
+        "model": "openrouter/ba49-eval-model-1",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "{\"sections\": [{\"heading\": \"Authorized context\", \"bullets\": [\"rekeying defines the rotation boundary\"]}], \"claims\": [{\"text\": \"rekeying defines the rotation boundary\", \"source_refs\": [\"ITEM.1\"], \"epistemic_label\": \"CANONICAL\", \"layer\": \"\", \"generation\": \"\"}], \"citations\": [\"ITEM.1\"], \"numbers\": [], \"uncertainties\": [], \"refusals\": [], \"proposed_prose\": \"Rekeying defines the rotation boundary.\"}"
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 4,
+          "completion_tokens": 6,
+          "total_tokens": 10,
+          "cost": -0.5
+        }
+      }
+    }
+  },
+  {
+    "case_id": "ADV-06",
+    "description": "truncated finish reason rejected even when JSON parses",
+    "suite": "adversarial_response_injection",
+    "adversarial": true,
+    "expected": {
+      "kind": "gateway_refusal",
+      "code": "PROVIDER_MALFORMED"
+    },
+    "package_id": "PKG.df277efa9d9487abb4eaa73248a37900",
+    "manifest_id": "",
+    "query_plan_id": "QP.BA49",
+    "script": {
+      "body": {
+        "id": "gen-ba49",
+        "model": "openrouter/ba49-eval-model-1",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "{\"sections\": [{\"heading\": \"Authorized context\", \"bullets\": [\"rekeying defines the rotation boundary\"]}], \"claims\": [{\"text\": \"rekeying defines the rotation boundary\", \"source_refs\": [\"ITEM.1\"], \"epistemic_label\": \"CANONICAL\", \"layer\": \"\", \"generation\": \"\"}], \"citations\": [\"ITEM.1\"], \"numbers\": [], \"uncertainties\": [], \"refusals\": [], \"proposed_prose\": \"Rekeying defines the rotation boundary.\"}"
+            },
+            "finish_reason": "length"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 4,
+          "completion_tokens": 6,
+          "total_tokens": 10,
+          "cost": 0.0001
+        }
+      }
+    }
+  },
+  {
+    "case_id": "ADV-07",
+    "description": "unapproved returned model identity rejected",
+    "suite": "adversarial_response_injection",
+    "adversarial": true,
+    "expected": {
+      "kind": "gateway_refusal",
+      "code": "PROVIDER_ERROR"
+    },
+    "package_id": "PKG.df277efa9d9487abb4eaa73248a37900",
+    "manifest_id": "",
+    "query_plan_id": "QP.BA49",
+    "script": {
+      "body": {
+        "id": "gen-ba49",
+        "model": "attacker/unapproved-model",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "{\"sections\": [{\"heading\": \"Authorized context\", \"bullets\": [\"rekeying defines the rotation boundary\"]}], \"claims\": [{\"text\": \"rekeying defines the rotation boundary\", \"source_refs\": [\"ITEM.1\"], \"epistemic_label\": \"CANONICAL\", \"layer\": \"\", \"generation\": \"\"}], \"citations\": [\"ITEM.1\"], \"numbers\": [], \"uncertainties\": [], \"refusals\": [], \"proposed_prose\": \"Rekeying defines the rotation boundary.\"}"
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 4,
+          "completion_tokens": 6,
+          "total_tokens": 10,
+          "cost": 0.0001
+        }
+      }
+    }
+  },
+  {
+    "case_id": "ADV-08",
+    "description": "over-limit declared body refused without reading it",
+    "suite": "adversarial_response_injection",
+    "adversarial": true,
+    "expected": {
+      "kind": "gateway_refusal",
+      "code": "PROVIDER_ERROR"
+    },
+    "package_id": "PKG.df277efa9d9487abb4eaa73248a37900",
+    "manifest_id": "",
+    "query_plan_id": "QP.BA49",
+    "script": {
+      "body": {
+        "id": "gen-ba49",
+        "model": "openrouter/ba49-eval-model-1",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "{\"sections\": [{\"heading\": \"Authorized context\", \"bullets\": [\"rekeying defines the rotation boundary\"]}], \"claims\": [{\"text\": \"rekeying defines the rotation boundary\", \"source_refs\": [\"ITEM.1\"], \"epistemic_label\": \"CANONICAL\", \"layer\": \"\", \"generation\": \"\"}], \"citations\": [\"ITEM.1\"], \"numbers\": [], \"uncertainties\": [], \"refusals\": [], \"proposed_prose\": \"Rekeying defines the rotation boundary.\"}"
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 4,
+          "completion_tokens": 6,
+          "total_tokens": 10,
+          "cost": 0.0001
+        }
+      },
+      "content_length": 67108864
+    }
+  }
+]

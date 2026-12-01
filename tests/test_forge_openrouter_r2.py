@@ -21,11 +21,14 @@ import app.forge.adapters.openrouter as openrouter_module
 from app.forge.adapters.evaluation import (
     OFFLINE_MODEL,
     EvaluationReceipt,
+    PricingSchedule,
     RealClock,
+    adversarial_cases,
     build_routing_policy,
     build_scripted_mock_transport,
     dataset,
     genuine_cases,
+    offline_pricing,
     offline_synthetic_config,
     run_evaluation,
 )
@@ -354,7 +357,7 @@ def test_provider_routing_policy_sent_and_fallback_disabled() -> None:
         return _resp(req)
 
     adapter = OpenRouterAdapter(
-        _config(routing_policy={"order": ["openrouter"]}),
+        _config(routing_policy={"order": ["openrouter"], "allow_fallbacks": False}),
         transport=httpx.MockTransport(handler),
     )
     adapter.generate(LLMRequest(prompt="hi"), timeout_seconds=5.0)
@@ -673,16 +676,17 @@ def test_offline_runner_through_mocktransport_complete() -> None:
         transport=build_scripted_mock_transport(cases),
         ledger=ledger,
         clock=RealClock(),
+        ledger_per_case=True,
     )
     assert isinstance(receipt, EvaluationReceipt)
     assert receipt.all_matched, receipt.mismatches
     assert len(receipt.observations) == 16
     by_id = {obs.case_id: obs for obs in receipt.observations}
-    assert by_id["INF-01"].validation == "VALIDATED_ANSWER"
-    assert by_id["INF-01"].presentation == "answer"
-    assert by_id["INF-03"].code == "CITATION_OUTSIDE_PACKAGE"
-    assert by_id["INF-04"].validation == "INSUFFICIENT_EVIDENCE"
-    assert by_id["INF-05"].validation == "CURRENT_DATA_UNAVAILABLE"
+    assert by_id["GEN-01"].validation == "VALIDATED_ANSWER"
+    assert by_id["GEN-01"].presentation == "answer"
+    assert by_id["GEN-03"].code == "CITATION_OUTSIDE_PACKAGE"
+    assert by_id["GEN-04"].validation == "INSUFFICIENT_EVIDENCE"
+    assert by_id["GEN-05"].validation == "CURRENT_DATA_UNAVAILABLE"
     # A cancelled result is never presented as an answer (no such case exists;
     # every refusal records a governed code and no presentation).
 
@@ -696,12 +700,14 @@ def test_live_execution_denied_without_approval() -> None:
         called["n"] += 1
         return _resp(req)
 
+    pricing = PricingSchedule("PRICING_R2", 0.001, 0.02)
     denied_config = _config(privacy_approved=False)
     receipt, denial = harness.controlled_live(
         denied_config,
         force=True,
         transport=httpx.MockTransport(handler),
         cases=cases,
+        pricing=pricing,
     )
     assert receipt is None
     assert denial is not None and "privacy_approved" in denial
@@ -712,6 +718,7 @@ def test_live_execution_denied_without_approval() -> None:
         force=False,
         transport=httpx.MockTransport(handler),
         cases=cases,
+        pricing=pricing,
     )
     assert receipt is None
     assert denial is not None and "approval" in denial
@@ -736,6 +743,7 @@ def test_authorized_execution_path_proven_with_mocktransport() -> None:
         ledger=ledger,
         budget=budget,
         cases=cases,
+        pricing=offline_pricing(),
     )
     assert denial is None
     assert receipt is not None
@@ -776,11 +784,11 @@ def test_current_iv5_validation_and_citation_containment() -> None:
     assert isinstance(answer, ValidatedAnswer)
     assert answer.citation_authority_contract == "CITATION_AUTHORITY_CONTRACT_V1"
     # INF-03 unauthorized citation is contained at the gateway boundary.
-    assert all(obs.outcome != "DRAFT" for obs in receipt.observations if obs.case_id == "INF-03")
+    assert all(obs.outcome != "DRAFT" for obs in receipt.observations if obs.case_id == "GEN-03")
 
 
 def test_provider_error_and_timeout_refusals_are_bounded() -> None:
-    cases = [c for c in dataset() if c.operational]
+    cases = [c for c in dataset() if c.adversarial]
     receipt = run_evaluation(
         cases,
         config=offline_synthetic_config(),

@@ -1,29 +1,31 @@
 #!/usr/bin/env python3
-"""BA-49 R2 OpenRouter evaluation harness — offline / preflight / controlled-live.
+"""BA-49 R3 OpenRouter evaluation harness — offline / preflight / controlled-live.
 
 One evaluation runner (`app.forge.adapters.evaluation.run_evaluation`) is used
 by every mode. It traverses the real governed path:
 
     synthetic authorized context -> GatewayService -> OpenRouterAdapter
       -> HTTP transport -> GatewayDraft guard -> IV.5 validate_answer
-      -> Book V presentation
+      -> Book V presentation (verified)
 
 Modes:
 
-  offline         Run the complete synthetic dataset through the runner using
-                  httpx.MockTransport. No credential, no network, no charge.
-                  Proves the exact runner used by live mode end-to-end.
+  offline         Run the genuine dataset through the runner using
+                  httpx.MockTransport, then the adversarial response-injection
+                  controls with an isolated ledger per case. No credential, no
+                  network, no charge. Proves the exact runner used by live mode.
 
   preflight       Validate every live-activation, privacy, routing, pricing,
-                  tokenizer, completion-token and spending requirement. Makes
-                  no inference request.
+                  tokenizer, completion-token, spending and pricing-schedule
+                  requirement. Makes no inference request.
 
   controlled-live Execute genuine inference against the real provider through
                   the governed gateway. Requires (a) every live-activation
-                  requirement and (b) explicit operator approval
-                  (FORGE_OPENROUTER_FORCE_CONTROLLED_LIVE=1). Uses only the
-                  frozen synthetic dataset, bounds attempts / completion tokens
-                  and conservatively reserves spending before every attempt.
+                  requirement, (b) a spending ledger, (c) a validated pricing
+                  schedule and (d) explicit operator approval
+                  (FORGE_OPENROUTER_FORCE_CONTROLLED_LIVE=1). Only the frozen
+                  genuine dataset is executed; adversarial response-injection
+                  controls are offline-only.
 
 No protected corpus material is ever sent. Receipts never contain prompts,
 credentials or provider bodies.
@@ -33,6 +35,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import sys
 from pathlib import Path
@@ -42,17 +45,21 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from app.forge.adapters.evaluation import (  # noqa: E402
+    PROMPT_TOKEN_BOUND,
     PROPOSED_MAX_BUDGET_USD,
     PROPOSED_MAX_OUTBOUND_ATTEMPTS,
     PROPOSED_COMPLETION_TOKEN_LIMIT,
-    PROPOSED_MAX_ATTEMPT_COST_USD,
     EvaluationReceipt,
+    PricingSchedule,
     RealClock,
+    adversarial_cases,
     build_scripted_mock_transport,
-    dataset,
     genuine_cases,
+    merge_receipts,
+    offline_pricing,
     offline_synthetic_config,
     run_evaluation,
+    validated_reserve,
 )
 from app.forge.adapters.openrouter import (  # noqa: E402
     DEFAULT_API_ENDPOINT,
@@ -107,8 +114,29 @@ def _write_receipt(receipt: EvaluationReceipt, path: str | None) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Offline
+# Pricing
 # ---------------------------------------------------------------------------
+
+
+def pricing_from_environment(config: OpenRouterConfig) -> PricingSchedule:
+    """Build the validated pricing schedule from operator configuration.
+
+    A missing price is not defaulted to zero: the reserve cannot be derived, so
+    preflight fails closed.
+    """
+
+    input_price = _float_env("FORGE_OPENROUTER_INPUT_USD_PER_1K", -1.0)
+    output_price = _float_env("FORGE_OPENROUTER_OUTPUT_USD_PER_1K", -1.0)
+    if input_price < 0 or output_price < 0:
+        raise ValueError(
+            "validated pricing is not configured "
+            "(FORGE_OPENROUTER_INPUT_USD_PER_1K / FORGE_OPENROUTER_OUTPUT_USD_PER_1K)"
+        )
+    return PricingSchedule(
+        revision=config.pricing_revision,
+        input_usd_per_1k=input_price,
+        output_usd_per_1k=output_price,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -116,7 +144,7 @@ def _write_receipt(receipt: EvaluationReceipt, path: str | None) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _budget_envelope(config: OpenRouterConfig) -> dict[str, float | int]:
+def _budget_envelope(config: OpenRouterConfig) -> dict[str, float | int | str]:
     return {
         "max_budget_usd": _float_env("FORGE_OPENROUTER_MAX_BUDGET_USD", PROPOSED_MAX_BUDGET_USD),
         "max_outbound_attempts": _int_env(
@@ -129,32 +157,57 @@ def _budget_envelope(config: OpenRouterConfig) -> dict[str, float | int]:
         "max_attempt_cost_usd": config.max_attempt_cost_usd
         if config.max_attempt_cost_usd is not None
         else 0.0,
+        "prompt_token_bound": PROMPT_TOKEN_BOUND,
     }
 
 
-def preflight_problems(config: OpenRouterConfig) -> list[str]:
-    """Return every unmet live-activation / spending requirement."""
+def preflight_problems(
+    config: OpenRouterConfig, pricing: PricingSchedule | None = None
+) -> list[str]:
+    """Return every unmet live-activation / spending / pricing requirement."""
 
     problems = list(missing_live_activation_requirements(config))
     envelope = _budget_envelope(config)
-    if envelope["max_budget_usd"] <= 0:
-        problems.append("max_budget_usd must be > 0")
-    if envelope["max_outbound_attempts"] < 1:
+    if not math.isfinite(float(envelope["max_budget_usd"])) or float(
+        envelope["max_budget_usd"]
+    ) <= 0:
+        problems.append("max_budget_usd must be finite and > 0")
+    if isinstance(envelope["max_outbound_attempts"], bool) or int(
+        envelope["max_outbound_attempts"]
+    ) < 1:
         problems.append("max_outbound_attempts must be >= 1")
-    if envelope["max_completion_tokens"] < 1:
+    if int(envelope["max_completion_tokens"]) < 1:
         problems.append("max_completion_tokens must be >= 1")
-    if envelope["max_attempt_cost_usd"] <= 0:
-        problems.append("max_attempt_cost_usd must be > 0")
+    if not math.isfinite(float(envelope["max_attempt_cost_usd"])) or float(
+        envelope["max_attempt_cost_usd"]
+    ) <= 0:
+        problems.append("max_attempt_cost_usd must be finite and > 0")
+
+    try:
+        schedule = pricing if pricing is not None else pricing_from_environment(config)
+        reserve = validated_reserve(config, schedule, PROMPT_TOKEN_BOUND)
+    except ValueError as exc:
+        problems.append(f"pricing: {exc}")
+    else:
+        configured = float(envelope["max_attempt_cost_usd"])
+        if configured + 1e-12 < reserve:
+            problems.append(
+                "max_attempt_cost_usd is below the validated pricing reserve "
+                f"(${reserve:.8f})"
+            )
     return problems
 
 
 def run_preflight() -> int:
-    print("== BA-49 R2 live preflight (no inference) ==")
+    print("== BA-49 R3 live preflight (no inference) ==")
     config = openrouter_config_from_environment()
 
     print(f"enabled                = {config.enabled}")
     print(f"api_endpoint           = {config.api_endpoint}")
-    print(f"endpoint_allowlisted   = {config.api_endpoint in {DEFAULT_API_ENDPOINT, 'https://eu.openrouter.ai/api/v1/chat/completions'}}")
+    print(
+        "endpoint_allowlisted   = "
+        f"{config.api_endpoint in {DEFAULT_API_ENDPOINT, 'https://eu.openrouter.ai/api/v1/chat/completions'}}"
+    )
     print(f"model                  = {config.model!r}")
     print(f"api_key_set            = {bool(config.api_key.strip())}")
     print(f"privacy_approved       = {config.privacy_approved}")
@@ -162,9 +215,24 @@ def run_preflight() -> int:
     print(f"pricing_revision       = {config.pricing_revision!r}")
     print(f"tokenizer_revision     = {config.tokenizer_revision!r}")
     print(f"max_completion_tokens  = {config.max_completion_tokens}")
-    print(f"routing_policy         = {json.dumps(dict(config.routing_policy)) if config.routing_policy else None}")
+    print(
+        "routing_policy         = "
+        f"{json.dumps(dict(config.routing_policy)) if config.routing_policy else None}"
+    )
     print(f"max_attempt_cost_usd   = {config.max_attempt_cost_usd}")
     print(f"budget_envelope        = {json.dumps(_budget_envelope(config), sort_keys=True)}")
+
+    try:
+        schedule = pricing_from_environment(config)
+        reserve = validated_reserve(config, schedule, PROMPT_TOKEN_BOUND)
+    except ValueError as exc:
+        print(f"derived_pricing_reserve = unavailable ({exc})")
+    else:
+        print(
+            "derived_pricing_reserve = "
+            f"${reserve:.8f} "
+            f"(input ${schedule.input_usd_per_1k}/1k, output ${schedule.output_usd_per_1k}/1k)"
+        )
 
     problems = preflight_problems(config)
     if problems:
@@ -176,12 +244,13 @@ def run_preflight() -> int:
             "FORGE_OPENROUTER_MODEL, FORGE_OPENROUTER_PRIVACY_APPROVED=true, "
             "FORGE_OPENROUTER_EVALUATION_AUTHORIZED=true, "
             "FORGE_OPENROUTER_PRICING_REVISION, FORGE_OPENROUTER_TOKENIZER_REVISION, "
-            "FORGE_OPENROUTER_MAX_COMPLETION_TOKENS, FORGE_OPENROUTER_ROUTING_POLICY "
-            "and FORGE_OPENROUTER_MAX_ATTEMPT_COST_USD before live use."
+            "FORGE_OPENROUTER_MAX_COMPLETION_TOKENS, FORGE_OPENROUTER_ROUTING_POLICY, "
+            "FORGE_OPENROUTER_INPUT_USD_PER_1K, FORGE_OPENROUTER_OUTPUT_USD_PER_1K and "
+            "FORGE_OPENROUTER_MAX_ATTEMPT_COST_USD before live use."
         )
         return 1
 
-    _ok("preflight: every live-activation and spending requirement is satisfied")
+    _ok("preflight: every live-activation, pricing and spending requirement is satisfied")
     print("Note: preflight makes no inference request.")
     return 0
 
@@ -200,6 +269,7 @@ def controlled_live(
     budget: GatewayBudget | None = None,
     cases=None,
     clock=RealClock(),
+    pricing: PricingSchedule | None = None,
 ) -> tuple[EvaluationReceipt | None, str | None]:
     """Execute genuine inference through the governed gateway when authorized.
 
@@ -208,7 +278,7 @@ def controlled_live(
     exercise the authorised path without network access.
     """
 
-    problems = preflight_problems(config)
+    problems = preflight_problems(config, pricing)
     if problems:
         return None, "activation requirements not satisfied: " + "; ".join(problems)
     if not force:
@@ -216,7 +286,17 @@ def controlled_live(
             f"operator execution approval missing ({_FORCE_ENV}=1 is required)"
         )
 
+    # Real inference requires a spending ledger; it is never optional.
+    if transport is None and ledger is None:
+        return None, "real execution requires a spending ledger"
+
     case_list = list(cases) if cases is not None else list(genuine_cases())
+    if any(case.adversarial for case in case_list):
+        return None, "adversarial response injection cases are offline-only"
+
+    schedule = pricing if pricing is not None else pricing_from_environment(config)
+    reserve = validated_reserve(config, schedule, PROMPT_TOKEN_BOUND)
+
     envelope = _budget_envelope(config)
     ledger = ledger or SpendingLedger(
         max_total_usd=float(envelope["max_budget_usd"]),
@@ -243,13 +323,15 @@ def controlled_live(
             "transport": "real-https" if transport is None else type(transport).__name__,
             "operator_force": True,
             "budget_envelope": envelope,
+            "pricing_revision": schedule.revision,
+            "derived_reserve_usd": reserve,
         },
     )
     return receipt, None
 
 
-def run_controlled_live() -> int:
-    print("== BA-49 R2 controlled-live evaluation ==")
+def run_controlled_live(receipt_path: str = "") -> int:
+    print("== BA-49 R3 controlled-live evaluation ==")
     force = os.getenv(_FORCE_ENV, "").strip() in ("1", "true", "yes")
     print(f"{_FORCE_ENV} = {os.getenv(_FORCE_ENV) or '(unset)'}")
 
@@ -262,6 +344,8 @@ def run_controlled_live() -> int:
     if receipt is None:
         return _fail(f"controlled-live refused: {denial}")
 
+    # Persist the receipt before evaluating it, so a mismatch is still recorded.
+    _write_receipt(receipt, receipt_path or None)
     _print_receipt(receipt)
     if not receipt.all_matched:
         return _fail(
@@ -274,8 +358,82 @@ def run_controlled_live() -> int:
     return 0
 
 
+# ---------------------------------------------------------------------------
+# Offline
+# ---------------------------------------------------------------------------
+
+
+def run_offline(receipt_path: str = "") -> int:
+    """Run genuine inference and adversarial controls through the real runner."""
+
+    print("== BA-49 R3 offline evaluation (httpx.MockTransport) ==")
+    config = offline_synthetic_config()
+
+    genuine = genuine_cases()
+    genuine_ledger = SpendingLedger(
+        max_total_usd=PROPOSED_MAX_BUDGET_USD,
+        max_attempts=len(genuine) + 5,
+        max_attempts_per_case=1,
+    )
+    genuine_receipt = run_evaluation(
+        genuine,
+        config=config,
+        transport=build_scripted_mock_transport(genuine),
+        ledger=genuine_ledger,
+        clock=RealClock(),
+        live=False,
+        extra={
+            "mode": "offline",
+            "suite": "genuine",
+            "transport": "httpx.MockTransport",
+        },
+    )
+
+    adversarial = adversarial_cases()
+    adversarial_ledger = SpendingLedger(
+        max_total_usd=PROPOSED_MAX_BUDGET_USD,
+        max_attempts=1,
+        max_attempts_per_case=1,
+    )
+    adversarial_receipt = run_evaluation(
+        adversarial,
+        config=config,
+        transport=build_scripted_mock_transport(adversarial),
+        ledger=adversarial_ledger,
+        clock=RealClock(),
+        live=False,
+        ledger_per_case=True,
+        extra={
+            "mode": "offline",
+            "suite": "adversarial",
+            "transport": "httpx.MockTransport",
+        },
+    )
+
+    receipt = merge_receipts(
+        [genuine_receipt, adversarial_receipt],
+        extra={
+            "mode": "offline",
+            "transport": "httpx.MockTransport",
+            "genuine_ledger": genuine_ledger.payload(),
+        },
+    )
+    _print_receipt(receipt)
+    _write_receipt(receipt, receipt_path or None)
+    if not receipt.all_matched:
+        return _fail("offline evaluation mismatches: " + ", ".join(receipt.mismatches))
+    if not receipt.coverage["complete"]:
+        return _fail(f"offline evaluation coverage incomplete: {receipt.coverage}")
+    _ok(
+        f"offline evaluation: {len(receipt.observations)} cases matched; "
+        f"{receipt.total_attempts} attempts; logged provider cost "
+        f"${receipt.total_provider_cost_usd:.8f}"
+    )
+    return 0
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="BA-49 R2 OpenRouter evaluation harness")
+    parser = argparse.ArgumentParser(description="BA-49 R3 OpenRouter evaluation harness")
     parser.add_argument(
         "--mode",
         choices=("offline", "preflight", "controlled-live"),
@@ -285,7 +443,10 @@ def main() -> int:
     parser.add_argument(
         "--receipt",
         default="",
-        help="Optional path to write the machine-readable evaluation receipt (offline/controlled-live).",
+        help=(
+            "Path to write the machine-readable evaluation receipt "
+            "(offline/controlled-live). controlled-live persists here."
+        ),
     )
     args = parser.parse_args()
 
@@ -294,40 +455,8 @@ def main() -> int:
     if args.mode == "preflight":
         return run_preflight()
     if args.mode == "controlled-live":
-        return run_controlled_live()
+        return run_controlled_live(args.receipt)
     return _fail(f"unknown mode: {args.mode}")
-
-
-def run_offline(receipt_path: str = "") -> int:
-    """Run the complete dataset through the real runner via MockTransport."""
-
-    print("== BA-49 R2 offline evaluation (httpx.MockTransport) ==")
-    cases = dataset()
-    config = offline_synthetic_config()
-    ledger = SpendingLedger(
-        max_total_usd=PROPOSED_MAX_BUDGET_USD,
-        max_attempts=len(cases) + 5,
-        max_attempts_per_case=1,
-    )
-    receipt = run_evaluation(
-        cases,
-        config=config,
-        transport=build_scripted_mock_transport(cases),
-        ledger=ledger,
-        clock=RealClock(),
-        live=False,
-        extra={"mode": "offline", "transport": "httpx.MockTransport"},
-    )
-    _print_receipt(receipt)
-    _write_receipt(receipt, receipt_path or None)
-    if not receipt.all_matched:
-        return _fail("offline evaluation mismatches: " + ", ".join(receipt.mismatches))
-    _ok(
-        f"offline evaluation: {len(receipt.observations)} cases matched; "
-        f"{receipt.total_attempts} attempts; logged provider cost "
-        f"${receipt.total_provider_cost_usd:.8f}"
-    )
-    return 0
 
 
 if __name__ == "__main__":

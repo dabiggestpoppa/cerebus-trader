@@ -51,7 +51,7 @@ import os
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any, Callable, NoReturn
 
 import httpx
 
@@ -161,8 +161,11 @@ class OpenRouterConfig:
     #: Returned model identities explicitly approved in addition to
     #: ``model``. Empty means only ``model`` itself may be returned.
     approved_returned_models: frozenset[str] = frozenset()
-    #: Conservative worst-case cost of one attempt. Required (and positive) for
-    #: live activation so exposure is reserved before every actual attempt.
+    #: Provider identities explicitly approved to serve the response. Empty
+    #: means the approved ``routing_policy["order"]`` list is authoritative.
+    approved_providers: frozenset[str] = frozenset()
+    #: Conservative worst-case cost of one attempt. Required (and positive and
+    #: finite) for live activation so exposure is reserved before every attempt.
     max_attempt_cost_usd: float | None = None
 
     def __post_init__(self) -> None:
@@ -179,8 +182,15 @@ class OpenRouterConfig:
             self.routing_policy, Mapping
         ):
             raise ValueError("routing_policy must be a mapping or None")
-        if self.max_attempt_cost_usd is not None and self.max_attempt_cost_usd < 0:
-            raise ValueError("max_attempt_cost_usd must be >= 0")
+        if not math.isfinite(self.timeout_seconds):
+            raise ValueError("timeout_seconds must be finite")
+        if self.max_attempt_cost_usd is not None:
+            if isinstance(self.max_attempt_cost_usd, bool) or not math.isfinite(
+                self.max_attempt_cost_usd
+            ):
+                raise ValueError("max_attempt_cost_usd must be a finite number")
+            if self.max_attempt_cost_usd < 0:
+                raise ValueError("max_attempt_cost_usd must be >= 0")
 
     def is_configured(self) -> bool:
         """True only when enabled with minimum credentials and model.
@@ -198,6 +208,20 @@ class OpenRouterConfig:
         approved = {self.model} if self.model else set()
         approved |= set(self.approved_returned_models)
         approved.discard("")
+        return frozenset(approved)
+
+    def approved_provider_set(self) -> frozenset[str]:
+        """Providers permitted to serve this request (empty == unconstrained).
+
+        Explicit ``approved_providers`` wins; otherwise the approved routing
+        policy's ``order`` list is authoritative. An empty result means the
+        provider identity cannot be verified and is not rejected here.
+        """
+        approved = set(self.approved_providers)
+        if not approved and isinstance(self.routing_policy, Mapping):
+            order = self.routing_policy.get("order")
+            if isinstance(order, (list, tuple, set, frozenset)):
+                approved.update(str(provider) for provider in order if str(provider))
         return frozenset(approved)
 
 
@@ -229,7 +253,13 @@ def missing_live_activation_requirements(config: OpenRouterConfig) -> tuple[str,
         problems.append("max_completion_tokens")
     if not config.routing_policy:
         problems.append("routing_policy")
-    if config.max_attempt_cost_usd is None or config.max_attempt_cost_usd <= 0:
+    elif config.routing_policy.get("allow_fallbacks") is not False:
+        # Unauthorized provider fallback is prohibited, not merely defaulted off.
+        problems.append("routing_policy.allow_fallbacks")
+    reserve = config.max_attempt_cost_usd
+    if reserve is None or isinstance(reserve, bool) or not math.isfinite(reserve):
+        problems.append("max_attempt_cost_usd")
+    elif reserve <= 0:
         problems.append("max_attempt_cost_usd")
     return tuple(problems)
 
@@ -335,11 +365,15 @@ class SpendingLedger:
     events: list[dict[str, Any]] = field(default_factory=list)
 
     def __post_init__(self) -> None:
+        if isinstance(self.max_total_usd, bool) or not math.isfinite(
+            self.max_total_usd
+        ):
+            raise ValueError("max_total_usd must be a finite number")
         if self.max_total_usd < 0:
             raise ValueError("max_total_usd must be >= 0")
-        if self.max_attempts < 1:
+        if isinstance(self.max_attempts, bool) or self.max_attempts < 1:
             raise ValueError("max_attempts must be >= 1")
-        if self.max_attempts_per_case < 1:
+        if isinstance(self.max_attempts_per_case, bool) or self.max_attempts_per_case < 1:
             raise ValueError("max_attempts_per_case must be >= 1")
 
     def can_reserve(self, reserve_usd: float | None) -> tuple[bool, str]:
@@ -349,7 +383,9 @@ class SpendingLedger:
             return False, "aggregate attempt cap reached"
         if reserve_usd is None:
             return False, "unknown billing exposure"
-        if not math.isfinite(reserve_usd) or reserve_usd < 0:
+        if isinstance(reserve_usd, bool) or not math.isfinite(reserve_usd):
+            return False, "invalid conservative reserve"
+        if reserve_usd < 0:
             return False, "invalid conservative reserve"
         if self.spent_usd + self.reserved_usd + reserve_usd > self.max_total_usd + 1e-9:
             return False, "conservative spending reserve would exceed the budget"
@@ -372,6 +408,7 @@ class SpendingLedger:
         exposure = max(reserve_usd, actual_cost_usd)
         self.spent_usd += exposure
         self.reported_cost_usd += actual_cost_usd
+        overrun = actual_cost_usd - reserve_usd > 1e-9
         self.events.append(
             {
                 "event": "settle_success",
@@ -381,6 +418,12 @@ class SpendingLedger:
                 "exposure_usd": round(exposure, 8),
             }
         )
+        # Reserve overrun means the pricing-derived reserve was not
+        # conservative: no further outbound attempt may be made.
+        if overrun:
+            self.halt("reported cost exceeded the conservative reserve")
+        elif self.spent_usd - self.max_total_usd > 1e-9:
+            self.halt("spending exceeded the finite budget")
 
     def settle_failure(self, reserve_usd: float) -> None:
         self.reserved_usd -= reserve_usd
@@ -395,6 +438,8 @@ class SpendingLedger:
                 "exposure_usd": round(reserve_usd, 8),
             }
         )
+        if self.spent_usd - self.max_total_usd > 1e-9:
+            self.halt("failure exposure exceeded the finite budget")
 
     def halt(self, reason: str) -> None:
         self.halted = True
@@ -414,6 +459,15 @@ class SpendingLedger:
             "halt_reason": self.halt_reason,
             "events": list(self.events),
         }
+
+
+class UnknownBillingExposure(ProviderMalformedResponseError):
+    """Provider accounting is missing or untrustworthy.
+
+    Book IV treats this as *unknown billing*: the spending ledger halts
+    immediately so no further outbound attempt can be made. It is a
+    ``ProviderMalformedResponseError`` for the gateway's refusal mapping.
+    """
 
 
 def build_openrouter_adapter(
@@ -542,6 +596,13 @@ class OpenRouterAdapter:
                 "live activation requirements not satisfied: " + ", ".join(missing)
             )
 
+        # Real execution requires a spending ledger. An injected transport is
+        # an isolated test/offline composition and may run without one.
+        if self._live and self._ledger is None:
+            raise ProviderConfigurationError(
+                "real execution requires a spending ledger"
+            )
+
         if timeout_seconds <= 0:
             raise ProviderInvalidRequestError(
                 "timeout_seconds must be > 0",
@@ -627,9 +688,11 @@ class OpenRouterAdapter:
                 )
 
             result = self._parse_response(response, request, raw_body)
-        except BaseException:
+        except BaseException as exc:
             if self._ledger is not None and reserve_usd is not None:
                 self._ledger.settle_failure(reserve_usd)
+                if isinstance(exc, UnknownBillingExposure):
+                    self._ledger.halt("unknown billing exposure: " + str(exc))
             raise
 
         if self._ledger is not None and reserve_usd is not None:
@@ -760,7 +823,9 @@ class OpenRouterAdapter:
         # unless the approved policy explicitly allows it.
         if self._config.routing_policy:
             routing = dict(self._config.routing_policy)
-            routing.setdefault("allow_fallbacks", False)
+            # Unauthorized provider fallback is prohibited outright; a policy
+            # that permits it never reaches this point (activation gate).
+            routing["allow_fallbacks"] = False
             body["provider"] = routing
 
         headers: dict[str, str] = {
@@ -901,6 +966,20 @@ class OpenRouterAdapter:
                 provider_name=self.provider_name,
             )
 
+        # A response served by a provider outside the approved routing order is
+        # an unauthorized fallback, even if the model identity is approved.
+        returned_provider = body.get("provider")
+        if returned_provider is not None:
+            if not isinstance(returned_provider, str) or not returned_provider.strip():
+                self._malformed()
+            approved_providers = self._config.approved_provider_set()
+            if approved_providers and returned_provider not in approved_providers:
+                raise ProviderUnknownError(
+                    "provider fallback to an unapproved provider",
+                    provider_type=self.provider_type,
+                    provider_name=self.provider_name,
+                )
+
         usage = self._parse_usage(body.get("usage"))
 
         return LLMResponse(
@@ -912,16 +991,20 @@ class OpenRouterAdapter:
         )
 
     def _parse_usage(self, usage: Any) -> LLMUsage:
-        """Validate provider accounting, never fabricating or negating cost."""
+        """Validate provider accounting, never fabricating or negating cost.
+
+        Missing or untrustworthy accounting is *unknown billing*: the ledger
+        halts immediately so no further outbound attempt can be made.
+        """
         if not isinstance(usage, Mapping):
-            self._malformed()
+            self._unknown_billing()
 
         prompt_tokens = _token_count(usage.get("prompt_tokens"))
         if prompt_tokens is None:
-            self._malformed()
+            self._unknown_billing()
         completion_tokens = _token_count(usage.get("completion_tokens"))
         if completion_tokens is None:
-            self._malformed()
+            self._unknown_billing()
 
         raw_total = usage.get("total_tokens")
         if raw_total is None:
@@ -929,16 +1012,16 @@ class OpenRouterAdapter:
         else:
             total_tokens = _token_count(raw_total)
             if total_tokens is None:
-                self._malformed()
+                self._unknown_billing()
             if total_tokens != prompt_tokens + completion_tokens:
-                self._malformed()
+                self._unknown_billing()
 
         cost = usage.get("cost")
         if cost is None or isinstance(cost, bool) or not isinstance(cost, (int, float)):
-            self._malformed()
+            self._unknown_billing()
         cost_value = float(cost)
         if not math.isfinite(cost_value) or cost_value < 0:
-            self._malformed()
+            self._unknown_billing()
 
         return LLMUsage(
             prompt_tokens=prompt_tokens,
@@ -950,6 +1033,13 @@ class OpenRouterAdapter:
     def _malformed(self) -> None:
         raise ProviderMalformedResponseError(
             _safe_message("malformed_response"),
+            provider_type=self.provider_type,
+            provider_name=self.provider_name,
+        )
+
+    def _unknown_billing(self) -> NoReturn:
+        raise UnknownBillingExposure(
+            "provider accounting is missing or invalid",
             provider_type=self.provider_type,
             provider_name=self.provider_name,
         )
@@ -969,6 +1059,7 @@ __all__ = [
     "DEFAULT_API_ENDPOINT",
     "MAX_RESPONSE_BYTES",
     "SpendingLedger",
+    "UnknownBillingExposure",
     "OpenRouterConfig",
     "OpenRouterAdapter",
     "build_openrouter_adapter",
