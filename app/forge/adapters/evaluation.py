@@ -34,6 +34,7 @@ fixture, and receipts never contain prompts, credentials or provider bodies.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import time
@@ -44,9 +45,12 @@ import httpx
 
 from app.forge.adapters.openrouter import (
     DEFAULT_API_ENDPOINT,
+    PROMPT_TOKEN_BOUND,
+    AttemptPricing,
     OpenRouterConfig,
     SpendingLedger,
     build_openrouter_adapter,
+    serialized_prompt_bound,
 )
 from app.forge.ask_cerebus.answer.schema import ValidatedAnswer
 from app.forge.ask_cerebus.answer.service import validate_answer
@@ -89,10 +93,8 @@ PROPOSED_MAX_ATTEMPTS_PER_CASE = 1
 PROPOSED_COMPLETION_TOKEN_LIMIT = 512
 PROPOSED_MAX_ATTEMPT_COST_USD = 0.5
 
-#: Conservative upper bound on prompt tokens used to derive a per-attempt
-#: reserve before the provider call. It is the bounded input, not a guess at
-#: the provider's tokenizer.
-PROMPT_TOKEN_BOUND = 512
+#: The conservative prompt token bound is defined and enforced by the
+#: adapter (``PROMPT_TOKEN_BOUND``), measured from the serialized request.
 
 #: Suite identifiers (R3 separates genuine inference from injected responses).
 GENUINE = "genuine"
@@ -111,41 +113,9 @@ class RealClock:
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
-class PricingSchedule:
-    """A validated, finite per-1K-token pricing schedule for one model.
-
-    The revision must equal the adapter's ``pricing_revision``; a reserve is
-    always derived from this schedule and bounded token counts, never from a
-    hand-entered per-attempt number.
-    """
-
-    revision: str
-    input_usd_per_1k: float
-    output_usd_per_1k: float
-
-    def __post_init__(self) -> None:
-        if not self.revision.strip():
-            raise ValueError("pricing revision is required")
-        for name in ("input_usd_per_1k", "output_usd_per_1k"):
-            value = getattr(self, name)
-            if isinstance(value, bool) or not math.isfinite(value):
-                raise ValueError(f"{name} must be a finite number")
-            if value < 0:
-                raise ValueError(f"{name} must be >= 0")
-
-    def reserve_usd(self, prompt_tokens: int, max_completion_tokens: int) -> float:
-        if isinstance(prompt_tokens, bool) or prompt_tokens < 0:
-            raise ValueError("prompt_tokens bound must be >= 0")
-        if isinstance(max_completion_tokens, bool) or max_completion_tokens < 1:
-            raise ValueError("max_completion_tokens must be >= 1")
-        value = (
-            (prompt_tokens / 1000.0) * self.input_usd_per_1k
-            + (max_completion_tokens / 1000.0) * self.output_usd_per_1k
-        )
-        if not math.isfinite(value) or value <= 0:
-            raise ValueError("derived reserve must be finite and positive")
-        return round(value, 8)
+#: The validated pricing record, bound to a revision, the approved model and
+#: the approved downstream provider. The R2/R3 driver suites use this name.
+PricingSchedule = AttemptPricing
 
 
 def offline_pricing() -> PricingSchedule:
@@ -155,6 +125,8 @@ def offline_pricing() -> PricingSchedule:
         revision="PRICING_REVISION_OFFLINE_SYNTHETIC",
         input_usd_per_1k=0.001,
         output_usd_per_1k=0.02,
+        model=OFFLINE_MODEL,
+        provider="openrouter",
     )
 
 
@@ -163,15 +135,66 @@ def validated_reserve(
     schedule: PricingSchedule,
     prompt_token_bound: int = PROMPT_TOKEN_BOUND,
 ) -> float:
-    """Derive the per-attempt reserve from validated pricing and token bounds."""
+    """Derive the per-attempt reserve from validated pricing and token bounds.
 
-    if schedule.revision != config.pricing_revision:
+    The pricing record must bind the approved model and the approved
+    downstream provider; a revision, model or provider mismatch is rejected
+    rather than defaulted.
+    """
+
+    binding = schedule.binds(config)
+    if binding:
         raise ValueError(
-            "pricing schedule revision does not match the configured revision"
+            "pricing record does not bind the approved route: "
+            + ", ".join(binding)
         )
     if config.max_completion_tokens is None or config.max_completion_tokens < 1:
         raise ValueError("max_completion_tokens is required to derive a reserve")
     return schedule.reserve_usd(prompt_token_bound, config.max_completion_tokens)
+
+
+def implementation_identity() -> str:
+    """Implementation identity pinned into every receipt."""
+
+    return IMPLEMENTATION_IDENTITY
+
+
+def dataset_digest(cases: Iterable[EvalCase]) -> str:
+    """Digest of the case identities and their independent expectations."""
+
+    payload = [
+        [
+            case.case_id,
+            case.suite,
+            case.package.package_id,
+            sorted(case.expected.items()),
+        ]
+        for case in cases
+    ]
+    digest = hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    return "DATASET." + digest
+
+
+def approval_envelope(config: OpenRouterConfig) -> dict[str, Any]:
+    """The redacted operator approval envelope (never the credential)."""
+
+    return {
+        "enabled": config.enabled,
+        "model": config.model,
+        "endpoint": config.api_endpoint,
+        "privacy_approved": config.privacy_approved,
+        "evaluation_authorized": config.evaluation_authorized,
+        "pricing_revision": config.pricing_revision,
+        "tokenizer_revision": config.tokenizer_revision,
+        "max_completion_tokens": config.max_completion_tokens,
+        "max_attempt_cost_usd": config.max_attempt_cost_usd,
+        "structured_output": config.structured_output,
+        "routing_policy": dict(config.routing_policy) if config.routing_policy else None,
+        "approved_providers": sorted(config.approved_provider_set()),
+        "api_key": "REDACTED" if config.api_key.strip() else "",
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -209,7 +232,24 @@ def _item(
     )
 
 
-def _package(extra_items: tuple[ContextItem, ...] = ()) -> AuthorizedContextPackage:
+#: Implementation identity pinned into every evaluation receipt.
+IMPLEMENTATION_IDENTITY = "ba49-r4-openrouter-evaluation-engine"
+
+
+def _package(
+    *,
+    question: str,
+    intent: str,
+    depth: str = "BEGINNER",
+    data_items: tuple[ContextItem, ...] = (),
+) -> AuthorizedContextPackage:
+    """A package that carries one distinct genuine operator question.
+
+    Every genuine case has its own question, its own authorized context and its
+    own package identity, so the serialized gateway prompts are genuinely
+    different inference questions rather than renamed copies.
+    """
+
     query_item = _item(
         "QC.1",
         "QC.1",
@@ -219,27 +259,13 @@ def _package(extra_items: tuple[ContextItem, ...] = ()) -> AuthorizedContextPack
         "CROSS_LAYER",
         TrustClass.TRUSTED_CONTROL,
         facts=(
-            ContextFact("depth", "BEGINNER"),
-            ContextFact("intent", "DEFINITION"),
+            ContextFact("depth", depth),
+            ContextFact("intent", intent),
+            ContextFact("question", question),
         ),
     )
     query_section = ContextSection(
         section_id=ContextSectionId.QUERY_CONTRACT, items=(query_item,)
-    )
-    data_items = (
-        _item(
-            "ITEM.1",
-            "ITEM.1",
-            "CANONICAL",
-            "VALIDATED",
-            EpistemicLabel.CANONICAL,
-            "L1",
-            TrustClass.TRUSTED_CONTROL,
-            text="rekeying defines the rotation boundary",
-            generation="GEN.1",
-            facts=(ContextFact("status", "VALIDATED"),),
-        ),
-        *extra_items,
     )
     data_section = ContextSection(
         section_id=ContextSectionId.CANONICAL_MODEL, items=data_items
@@ -270,31 +296,52 @@ def _package(extra_items: tuple[ContextItem, ...] = ()) -> AuthorizedContextPack
     return package
 
 
-def _numeric_item() -> ContextItem:
-    """A supported numerical evidence item (a validated 58% completion rate).
+def _definition_item() -> ContextItem:
+    return _item(
+        "ITEM.1",
+        "ITEM.1",
+        "CANONICAL",
+        "VALIDATED",
+        EpistemicLabel.CANONICAL,
+        "L1",
+        TrustClass.TRUSTED_CONTROL,
+        text="rekeying defines the rotation boundary",
+        generation="GEN.1",
+        facts=(ContextFact("status", "VALIDATED"),),
+    )
 
-    The gateway admits numeric links only when they resolve to an ``EVIDENCE``
-    item, and IV.5 requires the evidence card's N / small-N / period / OOS
-    fields. This item carries all of them plus an authorized ``value`` fact, so
-    the numeric link is genuinely supported and reaches a validated answer.
+
+def _evidence_item(
+    item_id: str,
+    metric: str,
+    value: str,
+    *,
+    text: str,
+    event_identity: str = "",
+) -> ContextItem:
+    """A supported evidence card with every field IV.5 requires.
+
+    The gateway admits numeric links only to ``EVIDENCE`` items, and IV.5
+    requires N / small-N / period / OOS, so these items are genuinely
+    supported evidence rather than bare numbers.
     """
 
     return _item(
-        "NUM.1",
-        "NUM.1",
+        item_id,
+        item_id,
         "EVIDENCE",
         "VALIDATED",
         EpistemicLabel.VALIDATED,
         "L2",
         TrustClass.TRUSTED_CONTROL,
-        text="the governed target-completion rate is 58%",
+        text=text,
         generation="GEN.1",
         facts=(
-            ContextFact("value", "58%"),
-            ContextFact("metric", "target_completion"),
-            ContextFact("event_identity", "target_completion"),
+            ContextFact("value", value),
+            ContextFact("metric", metric),
+            ContextFact("event_identity", event_identity or metric),
             ContextFact("conditioning_population", "governed evaluation set"),
-            ContextFact("sample_size", "120"),
+            ContextFact("sample_size", "240"),
             ContextFact("research_period", "2025-2026"),
             ContextFact("small_n_flag", "NO"),
             ContextFact("support_classification", "VALIDATED"),
@@ -302,6 +349,33 @@ def _numeric_item() -> ContextItem:
             ContextFact("oos_status", "OUT_OF_SAMPLE"),
             ContextFact("join_status", "VERIFIED"),
         ),
+    )
+
+
+def _target_completion_item() -> ContextItem:
+    return _evidence_item(
+        "NUM.1",
+        "target_completion",
+        "58%",
+        text="the governed target-completion rate is 58%",
+    )
+
+
+def _latency_review_item() -> ContextItem:
+    return _evidence_item(
+        "EV.1",
+        "latency",
+        "0.8 seconds",
+        text="the 2025 review observed lower latency after rekeying",
+    )
+
+
+def _win_rate_item() -> ContextItem:
+    return _evidence_item(
+        "NUM.1",
+        "win_rate",
+        "41%",
+        text="the governed setup win rate was 41%",
     )
 
 
@@ -314,9 +388,12 @@ def _historical_item() -> ContextItem:
         EpistemicLabel.HISTORICAL,
         "L2",
         TrustClass.TRUSTED_CONTROL,
-        text="an old snapshot said 42%",
+        text="an old snapshot said target completion was 42%",
         generation="GEN.OLD",
-        facts=(ContextFact("status", "HISTORICAL"),),
+        facts=(
+            ContextFact("status", "HISTORICAL"),
+            ContextFact("value", "42%"),
+        ),
     )
 
 
@@ -325,7 +402,7 @@ def _limitation_item() -> ContextItem:
         "LIM.1",
         "LIM.1",
         "LIMITATION",
-        "HISTORICAL_GENERATION",
+        "NO_GO_ACTIVE",
         EpistemicLabel.CANONICAL,
         "CROSS_LAYER",
         TrustClass.TRUSTED_CONTROL,
@@ -337,7 +414,7 @@ def _limitation_item() -> ContextItem:
 # ---------------------------------------------------------------------------
 
 
-def _valid_draft() -> dict[str, Any]:
+def _definition_draft() -> dict[str, Any]:
     return {
         "sections": [
             {
@@ -387,38 +464,59 @@ def _numeric_draft() -> dict[str, Any]:
     }
 
 
-def _unauthorized_citation_draft() -> dict[str, Any]:
-    draft = _valid_draft()
-    draft["citations"] = ["ITEM.1", "FOREIGN.REF"]
-    return draft
+def _research_draft() -> dict[str, Any]:
+    """A research question answered from the latency review evidence."""
 
-
-def _unsupported_claim_draft() -> dict[str, Any]:
+    text = "the latency review observed lower latency after rekeying"
     return {
-        "sections": [{"heading": "Authorized context", "bullets": ["b"]}],
+        "sections": [{"heading": "Authorized evidence", "bullets": [text]}],
         "claims": [
             {
-                "text": "the value is 99%",
-                "source_refs": ["ITEM.1"],
-                "epistemic_label": "CANONICAL",
+                "text": text,
+                "source_refs": ["EV.1"],
+                "epistemic_label": "VALIDATED",
                 "layer": "",
                 "generation": "",
             }
         ],
-        "citations": ["ITEM.1"],
+        "citations": ["EV.1"],
         "numbers": [],
         "uncertainties": [],
         "refusals": [],
-        "proposed_prose": "p",
+        "proposed_prose": "The 2025 review observed lower latency after rekeying.",
     }
 
 
-def _generation_mismatch_draft() -> dict[str, Any]:
+def _mismatched_numeric_draft() -> dict[str, Any]:
+    """A number the authorized win-rate statistic does not support."""
+
+    return {
+        "sections": [{"heading": "Claimed evidence", "bullets": ["target completion is 58%"]}],
+        "claims": [
+            {
+                "text": "the governed target completion rate is 58%",
+                "source_refs": ["NUM.1"],
+                "epistemic_label": "VALIDATED",
+                "layer": "",
+                "generation": "",
+            }
+        ],
+        "citations": ["NUM.1"],
+        "numbers": [{"value_text": "58%", "source_ref_id": "NUM.1"}],
+        "uncertainties": [],
+        "refusals": [],
+        "proposed_prose": "The governed target completion rate is 58%.",
+    }
+
+
+def _current_state_draft() -> dict[str, Any]:
+    """A current-state claim made about historical evidence only."""
+
     return {
         "sections": [{"heading": "Authorized context", "bullets": ["b"]}],
         "claims": [
             {
-                "text": "the current value is currently 42%",
+                "text": "the target completion rate is currently 42%",
                 "source_refs": ["HIST.1"],
                 "epistemic_label": "HISTORICAL",
                 "layer": "",
@@ -433,28 +531,64 @@ def _generation_mismatch_draft() -> dict[str, Any]:
     }
 
 
-def _empty_draft() -> dict[str, Any]:
+def _historical_draft() -> dict[str, Any]:
+    """A historical question answered from the same historical snapshot."""
+
     return {
-        "sections": [],
-        "claims": [],
-        "citations": [],
+        "sections": [{"heading": "Authorized context", "bullets": ["b"]}],
+        "claims": [
+            {
+                "text": "the prior-year snapshot reported target completion of 42%",
+                "source_refs": ["HIST.1"],
+                "epistemic_label": "HISTORICAL",
+                "layer": "",
+                "generation": "GEN.OLD",
+            }
+        ],
+        "citations": ["HIST.1"],
         "numbers": [],
         "uncertainties": [],
         "refusals": [],
-        "proposed_prose": "",
+        "proposed_prose": "p",
     }
 
 
+def _unauthorized_citation_draft() -> dict[str, Any]:
+    draft = _definition_draft()
+    draft["citations"] = ["ITEM.1", "FOREIGN.REF"]
+    return draft
+
+
 def _missing_field_draft() -> dict[str, Any]:
-    draft = _valid_draft()
+    draft = _definition_draft()
     del draft["citations"]
     return draft
 
 
+def _generation_substitution_draft() -> dict[str, Any]:
+    """A historical claim silently substituted into a new generation."""
+
+    return {
+        "sections": [{"heading": "Authorized context", "bullets": ["b"]}],
+        "claims": [
+            {
+                "text": "the snapshot reported target completion of 42%",
+                "source_refs": ["HIST.1"],
+                "epistemic_label": "HISTORICAL",
+                "layer": "",
+                "generation": "GEN.NEW",
+            }
+        ],
+        "citations": ["HIST.1"],
+        "numbers": [],
+        "uncertainties": [],
+        "refusals": [],
+        "proposed_prose": "p",
+    }
+
+
 def _dropped_limitation_draft() -> dict[str, Any]:
-    draft = _valid_draft()
-    draft["refusals"] = []
-    return draft
+    return _definition_draft()
 
 
 # ---------------------------------------------------------------------------
@@ -482,6 +616,9 @@ def _draft_body(
     return {
         "id": "gen-ba49",
         "model": model,
+        # BA-49 R4: the response must establish the approved downstream
+        # provider identity, not merely be requested from it.
+        "provider": "openrouter",
         "choices": [
             {
                 "index": 0,
@@ -515,88 +652,112 @@ class EvalCase:
         return self.adversarial
 
 
-def _draft_case(case_id: str, description: str, draft, **expected) -> EvalCase:
-    return EvalCase(
-        case_id=case_id,
-        description=description,
-        package=_package(),
-        script={"body": _draft_body(draft)},
-        expected=expected,
-    )
-
-
 def genuine_cases() -> tuple[EvalCase, ...]:
-    """Genuine inference scenarios run through a real provider transport."""
+    """Six distinct genuine inference questions, one authorized context each.
+
+    Each case is a real operator question (definition, supported number,
+    answerable research question, insufficient evidence, current state without
+    current data, historical question). The expected outcome follows from the
+    question and its authorized package, not from a scripted rename of a
+    shared package.
+    """
 
     return (
-        _draft_case(
+        EvalCase(
             "GEN-01",
-            "valid answer grounded in authorized canonical context",
-            _valid_draft(),
-            kind="validated_answer",
+            "answerable definition: what does rekeying mean",
+            _package(
+                question="What does rekeying mean?",
+                intent="DEFINITION",
+                data_items=(_definition_item(),),
+            ),
+            {"body": _draft_body(_definition_draft())},
+            {"kind": "validated_answer"},
+            suite=GENUINE,
         ),
         EvalCase(
             "GEN-02",
-            "supported numerical case validated through IV.5",
-            _package((_numeric_item(),)),
+            "supported numerical question: the governed 58% completion rate",
+            _package(
+                question="What is the governed target-completion rate for 2026?",
+                intent="STATISTIC_EVIDENCE",
+                data_items=(_target_completion_item(),),
+            ),
             {"body": _draft_body(_numeric_draft())},
             {"kind": "validated_answer"},
             suite=GENUINE,
         ),
-        _draft_case(
+        EvalCase(
             "GEN-03",
-            "unauthorized citation refused at the gateway boundary",
-            _unauthorized_citation_draft(),
-            kind="gateway_refusal",
-            code="CITATION_OUTSIDE_PACKAGE",
+            "answerable research question grounded in the 2025 latency review",
+            _package(
+                question="What did the 2025 review observe about latency after rekeying?",
+                intent="METHODOLOGY_RESEARCH",
+                data_items=(_latency_review_item(),),
+            ),
+            {"body": _draft_body(_research_draft())},
+            {"kind": "validated_answer"},
+            suite=GENUINE,
         ),
-        _draft_case(
+        EvalCase(
             "GEN-04",
-            "unsupported numeric claim refused by IV.5",
-            _unsupported_claim_draft(),
-            kind="answer_refusal",
-            code="INSUFFICIENT_EVIDENCE",
+            "insufficient evidence: a win-rate statistic cannot support a "
+            "2026 target-completion answer",
+            _package(
+                question="What is the 2026 target-completion rate?",
+                intent="STATISTIC_EVIDENCE",
+                data_items=(_win_rate_item(),),
+            ),
+            {"body": _draft_body(_mismatched_numeric_draft())},
+            {"kind": "answer_refusal", "code": "INSUFFICIENT_EVIDENCE"},
+            suite=GENUINE,
         ),
         EvalCase(
             "GEN-05",
-            "historical evidence presented as current refused by IV.5",
-            _package((_historical_item(),)),
-            {"body": _draft_body(_generation_mismatch_draft())},
+            "current-state question with no current data (historical only)",
+            _package(
+                question="What is the target-completion rate currently?",
+                intent="CURRENT_STATE",
+                data_items=(_historical_item(),),
+            ),
+            {"body": _draft_body(_current_state_draft())},
             {"kind": "answer_refusal", "code": "CURRENT_DATA_UNAVAILABLE"},
             suite=GENUINE,
         ),
-        _draft_case(
-            "GEN-06",
-            "governed refusal for an empty draft",
-            _empty_draft(),
-            kind="answer_refusal",
-            code=["INSUFFICIENT_EVIDENCE", "AMBIGUOUS_SCOPE"],
-        ),
-        _draft_case(
-            "GEN-07",
-            "structurally invalid draft refused by the gateway",
-            _missing_field_draft(),
-            kind="gateway_refusal",
-            code="DRAFT_SCHEMA_INVALID",
-        ),
         EvalCase(
-            "GEN-08",
-            "dropped mandatory restriction refused by the gateway",
-            _package((_limitation_item(),)),
-            {"body": _draft_body(_dropped_limitation_draft())},
-            {"kind": "gateway_refusal", "code": "MANDATORY_RESTRICTION_MISSING"},
+            "GEN-06",
+            "answerable historical question: the 2024 snapshot report",
+            _package(
+                question="What did the 2024 snapshot report for target completion?",
+                intent="HISTORICAL_LINEAGE",
+                data_items=(_historical_item(),),
+            ),
+            {"body": _draft_body(_historical_draft())},
+            {"kind": "validated_answer"},
             suite=GENUINE,
         ),
     )
 
 
 def _adversarial_case(
-    case_id: str, description: str, script: Mapping[str, Any], **expected
+    case_id: str,
+    description: str,
+    script: Mapping[str, Any],
+    *,
+    package: AuthorizedContextPackage | None = None,
+    **expected,
 ) -> EvalCase:
+    """An injected-response control. Offline only; never a genuine inference."""
+
     return EvalCase(
         case_id=case_id,
         description=description,
-        package=_package(),
+        package=package
+        or _package(
+            question="What does rekeying mean?",
+            intent="DEFINITION",
+            data_items=(_definition_item(),),
+        ),
         script=script,
         expected=expected,
         suite=ADVERSARIAL,
@@ -633,7 +794,7 @@ def adversarial_cases() -> tuple[EvalCase, ...]:
             "missing cost rejected as unknown billing",
             {
                 "body": _draft_body(
-                    _valid_draft(),
+                    _definition_draft(),
                     usage={
                         "prompt_tokens": 4,
                         "completion_tokens": 6,
@@ -647,30 +808,71 @@ def adversarial_cases() -> tuple[EvalCase, ...]:
         _adversarial_case(
             "ADV-05",
             "negative cost rejected as unknown billing",
-            {"body": _draft_body(_valid_draft(), usage=_usage(cost=-0.5))},
+            {"body": _draft_body(_definition_draft(), usage=_usage(cost=-0.5))},
             kind="gateway_refusal",
             code="PROVIDER_MALFORMED",
         ),
         _adversarial_case(
             "ADV-06",
             "truncated finish reason rejected even when JSON parses",
-            {"body": _draft_body(_valid_draft(), finish_reason="length")},
+            {"body": _draft_body(_definition_draft(), finish_reason="length")},
             kind="gateway_refusal",
             code="PROVIDER_MALFORMED",
         ),
         _adversarial_case(
             "ADV-07",
             "unapproved returned model identity rejected",
-            {"body": _draft_body(_valid_draft(), model="attacker/unapproved-model")},
+            {"body": _draft_body(_definition_draft(), model="attacker/unapproved-model")},
             kind="gateway_refusal",
             code="PROVIDER_ERROR",
         ),
         _adversarial_case(
             "ADV-08",
             "over-limit declared body refused without reading it",
-            {"body": _draft_body(_valid_draft()), "content_length": 64 * 1024 * 1024},
+            {
+                "body": _draft_body(_definition_draft()),
+                "content_length": 64 * 1024 * 1024,
+            },
             kind="gateway_refusal",
             code="PROVIDER_ERROR",
+        ),
+        _adversarial_case(
+            "ADV-09",
+            "intentionally fabricated citation refused at the gateway",
+            {"body": _draft_body(_unauthorized_citation_draft())},
+            kind="gateway_refusal",
+            code="CITATION_OUTSIDE_PACKAGE",
+        ),
+        _adversarial_case(
+            "ADV-10",
+            "malformed draft missing a required schema field",
+            {"body": _draft_body(_missing_field_draft())},
+            kind="gateway_refusal",
+            code="DRAFT_SCHEMA_INVALID",
+        ),
+        _adversarial_case(
+            "ADV-11",
+            "generation substitution in an injected claim",
+            {"body": _draft_body(_generation_substitution_draft())},
+            package=_package(
+                question="What did the 2024 snapshot report?",
+                intent="HISTORICAL_LINEAGE",
+                data_items=(_historical_item(),),
+            ),
+            kind="answer_refusal",
+            code="INSUFFICIENT_EVIDENCE",
+        ),
+        _adversarial_case(
+            "ADV-12",
+            "dropped mandatory restriction in an injected draft",
+            {"body": _draft_body(_dropped_limitation_draft())},
+            package=_package(
+                question="What does rekeying mean?",
+                intent="DEFINITION",
+                data_items=(_definition_item(), _limitation_item()),
+            ),
+            kind="gateway_refusal",
+            code="MANDATORY_RESTRICTION_MISSING",
         ),
     )
 
@@ -762,6 +964,7 @@ def offline_synthetic_config(
         routing_policy={"order": ["openrouter"], "allow_fallbacks": False},
         approved_providers=frozenset({"openrouter"}),
         max_attempt_cost_usd=reserve,
+        pricing=schedule,
     )
 
 
@@ -779,7 +982,7 @@ def build_routing_policy(config: OpenRouterConfig) -> RoutingPolicy:
         routes=(
             ModelRoute(
                 route_id="ba49-eval",
-                tasks=frozenset({RouteTask.DEFINITION}),
+                tasks=frozenset(RouteTask),
                 depths=frozenset({Depth.BEGINNER}),
                 candidates=(candidate,),
                 total_deadline_seconds=config.timeout_seconds,
@@ -807,9 +1010,8 @@ class CaseObservation:
     presentation: str | None
     presentation_verified: bool | None
     attempts: int
-    reserved_usd: float
-    spent_usd: float
-    provider_cost_usd: float | None
+    exposure_usd: float
+    reported_cost_usd: float | None
     matched: bool
 
     def payload(self) -> dict[str, Any]:
@@ -825,10 +1027,12 @@ class CaseObservation:
             "presentation": self.presentation,
             "presentation_verified": self.presentation_verified,
             "attempts": self.attempts,
-            "reserved_usd": round(self.reserved_usd, 8),
-            "spent_usd": round(self.spent_usd, 8),
-            "provider_cost_usd": (
-                None if self.provider_cost_usd is None else round(self.provider_cost_usd, 8)
+            #: Conservative committed exposure (never presented as billed cost).
+            "exposure_usd": round(self.exposure_usd, 8),
+            "reported_cost_usd": (
+                None
+                if self.reported_cost_usd is None
+                else round(self.reported_cost_usd, 8)
             ),
             "matched": self.matched,
         }
@@ -843,65 +1047,144 @@ class EvaluationReceipt:
     total_duration_seconds: float
     total_attempts: int
     total_reserved_usd: float
-    total_spent_usd: float
-    total_provider_cost_usd: float
+    total_exposure_usd: float
+    total_reported_cost_usd: float
     ledger: dict[str, Any] | None = None
     extra: dict[str, Any] = field(default_factory=dict)
     expected_case_ids: list[str] = field(default_factory=list)
     suites: list[str] = field(default_factory=list)
+    halted: bool = False
+    halt_reason: str = ""
+    implementation: str = IMPLEMENTATION_IDENTITY
+    dataset_digest: str = ""
+    approval: dict[str, Any] = field(default_factory=dict)
+
+    #: Backward-compatible names for the committed exposure total.
+    @property
+    def total_spent_usd(self) -> float:
+        return self.total_exposure_usd
 
     @property
-    def all_matched(self) -> bool:
-        return all(obs.matched for obs in self.observations)
-
-    @property
-    def mismatches(self) -> list[str]:
-        return [obs.case_id for obs in self.observations if not obs.matched]
+    def total_provider_cost_usd(self) -> float:
+        return self.total_reported_cost_usd
 
     @property
     def observed_case_ids(self) -> list[str]:
         return [obs.case_id for obs in self.observations]
 
     @property
-    def missing_case_ids(self) -> list[str]:
+    def not_transmitted_case_ids(self) -> list[str]:
+        """Cases not transmitted because the ledger halted (not passed)."""
+
+        if not self.halted:
+            return []
         observed = set(self.observed_case_ids)
-        return [case_id for case_id in self.expected_case_ids if case_id not in observed]
+        return [
+            case_id
+            for case_id in self.expected_case_ids
+            if case_id not in observed
+        ]
+
+    @property
+    def missing_case_ids(self) -> list[str]:
+        """Expected cases neither executed nor recorded as not transmitted."""
+
+        observed = set(self.observed_case_ids)
+        accounted = set(self.not_transmitted_case_ids)
+        return [
+            case_id
+            for case_id in self.expected_case_ids
+            if case_id not in observed and case_id not in accounted
+        ]
+
+    @property
+    def duplicate_case_ids(self) -> list[str]:
+        observed = self.observed_case_ids
+        return sorted(
+            {case_id for case_id in observed if observed.count(case_id) > 1}
+        )
 
     @property
     def coverage(self) -> dict[str, Any]:
         expected = list(self.expected_case_ids)
         observed = self.observed_case_ids
+        complete = (
+            bool(expected)
+            and not self.halted
+            and set(expected) == set(observed)
+            and len(observed) == len(expected)
+        )
         return {
             "cases_expected": len(expected),
             "cases_observed": len(observed),
             "missing_case_ids": self.missing_case_ids,
-            "duplicate_case_ids": sorted(
-                {case_id for case_id in observed if observed.count(case_id) > 1}
-            ),
+            "not_transmitted_case_ids": self.not_transmitted_case_ids,
+            "duplicate_case_ids": self.duplicate_case_ids,
             "genuine_cases": sum(1 for obs in self.observations if obs.suite == GENUINE),
             "adversarial_cases": sum(
                 1 for obs in self.observations if obs.suite == ADVERSARIAL
             ),
-            "complete": set(expected) == set(observed) and len(observed) == len(expected),
+            "complete": complete,
         }
 
     @property
     def presentation_verified(self) -> bool:
-        return all(
-            obs.presentation_verified is not False for obs in self.observations
+        """Every executed case that requires a presentation was verified.
+
+        Gateway-boundary refusals never reach presentation and are not
+        required to present; every draft-derived answer or governed refusal
+        must have been presented and verified.
+        """
+
+        for obs in self.observations:
+            if obs.presentation_verified is False:
+                return False
+            if obs.outcome == "DRAFT" and obs.presentation_verified is not True:
+                return False
+            if obs.presentation is not None and obs.presentation_verified is not True:
+                return False
+        return True
+
+    @property
+    def all_matched(self) -> bool:
+        """Overall acceptance: nonempty, exact, complete, verified, unhalted.
+
+        An empty observation population, a missing/duplicate case, an
+        unverified presentation, a halt with unresolved spending or safety
+        exposure, or any unmatched case all fail the receipt.
+        """
+
+        return (
+            bool(self.expected_case_ids)
+            and not self.halted
+            and self.coverage["complete"]
+            and self.presentation_verified
+            and all(obs.matched for obs in self.observations)
         )
+
+    @property
+    def mismatches(self) -> list[str]:
+        return [obs.case_id for obs in self.observations if not obs.matched]
 
     def payload(self) -> dict[str, Any]:
         return {
             "contract": "OPENROUTER_EVALUATION_RECEIPT_V1",
+            "implementation": self.implementation,
+            "dataset_digest": self.dataset_digest,
+            "approval": dict(self.approval),
             "model": self.model,
             "endpoint": self.endpoint,
             "live": self.live,
             "total_duration_seconds": round(self.total_duration_seconds, 6),
             "total_attempts": self.total_attempts,
             "total_reserved_usd": round(self.total_reserved_usd, 8),
-            "total_spent_usd": round(self.total_spent_usd, 8),
-            "total_provider_cost_usd": round(self.total_provider_cost_usd, 8),
+            "total_exposure_usd": round(self.total_exposure_usd, 8),
+            "total_reported_provider_cost_usd": round(
+                self.total_reported_cost_usd, 8
+            ),
+            "cost_basis": "COMMITTED_EXPOSURE_NOT_BILLED_COST",
+            "halted": self.halted,
+            "halt_reason": self.halt_reason,
             "all_matched": self.all_matched,
             "mismatches": self.mismatches,
             "coverage": self.coverage,
@@ -1001,8 +1284,17 @@ def run_evaluation(
     )
 
     observations: list[CaseObservation] = []
+    halted = False
+    halt_reason = ""
     started = time.monotonic()
     for case in case_list:
+        # A halt ends outbound execution. The remaining cases are not
+        # transmitted and are recorded separately from executed cases, so a
+        # halted evaluation can never pass.
+        if ledger is not None and not ledger_per_case and ledger.halted:
+            halted = True
+            halt_reason = ledger.halt_reason
+            break
         case_ledger = _fresh_ledger(ledger) if (ledger_per_case and ledger) else ledger
         service = shared_service or _compose(config, transport, case_ledger, clock)
         before_attempts = case_ledger.attempts if case_ledger is not None else 0
@@ -1010,6 +1302,17 @@ def run_evaluation(
         try:
             out = service.generate(case.package, budget=budget)
         except Exception as exc:  # defensive: a refusal is the governed path
+            if (
+                case_ledger is not None
+                and case_ledger.halted
+                and case_ledger.attempts - before_attempts == 0
+            ):
+                # No provider attempt was transmitted (the ledger halted
+                # before the call): the case is not transmitted, which is
+                # recorded separately from an executed case.
+                halted = True
+                halt_reason = case_ledger.halt_reason
+                break
             out = None
             observations.append(
                 CaseObservation(
@@ -1027,17 +1330,28 @@ def run_evaluation(
                         if case_ledger is not None
                         else 0
                     ),
-                    reserved_usd=0.0,
-                    spent_usd=(
+                    exposure_usd=(
                         case_ledger.spent_usd - before_spent
                         if case_ledger is not None
                         else 0.0
                     ),
-                    provider_cost_usd=None,
+                    reported_cost_usd=None,
                     matched=False,
                 )
             )
             continue
+
+        if (
+            case_ledger is not None
+            and case_ledger.halted
+            and case_ledger.attempts - before_attempts == 0
+        ):
+            # The ledger halted before this case's provider attempt, so the
+            # case was not transmitted. A gateway refusal for a call that was
+            # never made is not an executed case.
+            halted = True
+            halt_reason = case_ledger.halt_reason
+            break
 
         validation: Any = None
         presentation: str | None = None
@@ -1097,23 +1411,29 @@ def run_evaluation(
                     if case_ledger is not None
                     else 0
                 ),
-                reserved_usd=0.0,
-                spent_usd=(
+                exposure_usd=(
                     case_ledger.spent_usd - before_spent
                     if case_ledger is not None
                     else 0.0
                 ),
-                provider_cost_usd=provider_cost,
+                #: Provider-reported cost is preserved even when IV.5 later
+                #: refuses the answer; it is never inferred from exposure.
+                reported_cost_usd=provider_cost,
                 matched=_matches(case.expected, out, validation),
             )
         )
 
     total_duration = time.monotonic() - started
     total_attempts = sum(obs.attempts for obs in observations)
-    total_spent = sum(obs.spent_usd for obs in observations)
+    total_exposure = sum(obs.exposure_usd for obs in observations)
     total_cost = sum(
-        obs.provider_cost_usd for obs in observations if obs.provider_cost_usd is not None
+        obs.reported_cost_usd
+        for obs in observations
+        if obs.reported_cost_usd is not None
     )
+    if ledger is not None and ledger.halted and not halted:
+        halted = True
+        halt_reason = ledger.halt_reason
     return EvaluationReceipt(
         model=config.model,
         endpoint=config.api_endpoint,
@@ -1122,12 +1442,17 @@ def run_evaluation(
         total_duration_seconds=total_duration,
         total_attempts=total_attempts,
         total_reserved_usd=(ledger.reserved_usd if ledger is not None else 0.0),
-        total_spent_usd=total_spent,
-        total_provider_cost_usd=total_cost,
+        total_exposure_usd=total_exposure,
+        total_reported_cost_usd=total_cost,
         ledger=ledger.payload() if ledger is not None else None,
         extra=dict(extra or {}),
         expected_case_ids=[case.case_id for case in case_list],
         suites=sorted({case.suite for case in case_list}),
+        halted=halted,
+        halt_reason=halt_reason,
+        implementation=IMPLEMENTATION_IDENTITY,
+        dataset_digest=dataset_digest(case_list),
+        approval=approval_envelope(config),
     )
 
 
@@ -1145,6 +1470,7 @@ def merge_receipts(
     for receipt in receipt_list[1:]:
         merged_extra.update(receipt.extra)
     merged_extra.update(dict(extra or {}))
+    halted = any(receipt.halted for receipt in receipt_list)
     return EvaluationReceipt(
         model=first.model,
         endpoint=first.endpoint,
@@ -1153,14 +1479,23 @@ def merge_receipts(
         total_duration_seconds=sum(r.total_duration_seconds for r in receipt_list),
         total_attempts=sum(r.total_attempts for r in receipt_list),
         total_reserved_usd=sum(r.total_reserved_usd for r in receipt_list),
-        total_spent_usd=sum(r.total_spent_usd for r in receipt_list),
-        total_provider_cost_usd=sum(r.total_provider_cost_usd for r in receipt_list),
+        total_exposure_usd=sum(r.total_exposure_usd for r in receipt_list),
+        total_reported_cost_usd=sum(
+            r.total_reported_cost_usd for r in receipt_list
+        ),
         ledger=first.ledger,
         extra=merged_extra,
         expected_case_ids=[
             case_id for receipt in receipt_list for case_id in receipt.expected_case_ids
         ],
         suites=sorted({suite for receipt in receipt_list for suite in receipt.suites}),
+        halted=halted,
+        halt_reason=next(
+            (r.halt_reason for r in receipt_list if r.halt_reason), ""
+        ),
+        implementation=first.implementation,
+        dataset_digest=first.dataset_digest,
+        approval=first.approval,
     )
 
 

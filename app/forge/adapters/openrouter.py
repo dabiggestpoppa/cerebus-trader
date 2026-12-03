@@ -85,6 +85,17 @@ DEFAULT_API_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"
 #: Upper bound on a single provider response body (guards against runaway bodies).
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 
+#: Conservative upper bound on the prompt exposure (tokens) of one serialized
+#: request, including the structured-output schema and headers.
+#:
+#: The previous BA-49 value (512) was a declared assumption: a serialized
+#: draft request measures ~3.7-5.2 KB before headers, so 512 did not bound the
+#: actual exposure. The bound is now derived from the serialized bytes (a
+#: UTF-8 token is never shorter than one byte, so the byte length is a
+#: conservative token bound) and every request is measured before transport;
+#: a request above this bound is rejected without an outbound attempt.
+PROMPT_TOKEN_BOUND = 8192
+
 #: Allowlisted live endpoints. Only these HTTPS endpoints may be used for real
 #: traffic; redirects are disabled so credentials never follow a redirect.
 _ALLOWED_ENDPOINTS = frozenset(
@@ -130,6 +141,79 @@ def _safe_message(failure_class: str) -> str:
 Transport = Callable[[httpx.Request], httpx.Response]
 
 
+def serialized_prompt_bound(request: httpx.Request) -> int:
+    """Conservative prompt-token bound for the bytes actually sent.
+
+    UTF-8 encoded tokens are never shorter than one byte, so the byte length
+    of the serialized body plus the headers is a valid upper bound on the
+    provider prompt exposure. The structured-output schema is part of the body
+    and is therefore bounded too.
+    """
+
+    body = request.content or b""
+    header_bytes = sum(
+        len(name.encode("utf-8")) + len(value.encode("utf-8")) + 4
+        for name, value in request.headers.items()
+    )
+    return max(1, len(body) + header_bytes)
+
+
+@dataclass(frozen=True)
+class AttemptPricing:
+    """A validated per-1K-token pricing record bound to one approved route.
+
+    The record names the revision and the exact approved model and downstream
+    provider it prices. It is the only source of the conservative per-attempt
+    reserve; a revision, model or provider mismatch is rejected rather than
+    defaulted. An operator-entered reserve string alone never proves a valid
+    upper bound.
+    """
+
+    revision: str
+    input_usd_per_1k: float
+    output_usd_per_1k: float
+    model: str = ""
+    provider: str = ""
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.revision, str) or not self.revision.strip():
+            raise ValueError("pricing revision is required")
+        for name in ("input_usd_per_1k", "output_usd_per_1k"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not math.isfinite(value):
+                raise ValueError(f"{name} must be a finite number")
+            if value < 0:
+                raise ValueError(f"{name} must be >= 0")
+
+    def reserve_usd(self, prompt_tokens: int, max_completion_tokens: int) -> float:
+        if isinstance(prompt_tokens, bool) or prompt_tokens < 0:
+            raise ValueError("prompt_tokens bound must be >= 0")
+        if isinstance(max_completion_tokens, bool) or max_completion_tokens < 1:
+            raise ValueError("max_completion_tokens must be >= 1")
+        value = (
+            (prompt_tokens / 1000.0) * self.input_usd_per_1k
+            + (max_completion_tokens / 1000.0) * self.output_usd_per_1k
+        )
+        if not math.isfinite(value) or value <= 0:
+            raise ValueError("derived reserve must be finite and positive")
+        return round(value, 8)
+
+    def binds(self, config: "OpenRouterConfig") -> tuple[str, ...]:
+        """Problems binding this record to the approved model and route."""
+
+        problems: list[str] = []
+        if self.revision != config.pricing_revision:
+            problems.append("revision")
+        if not self.model or self.model != config.model:
+            problems.append("model")
+        approved = config.approved_provider_set()
+        if not approved:
+            problems.append("approved_providers")
+        elif self.provider not in approved:
+            problems.append("provider")
+        return tuple(problems)
+
+
 def _is_unknown_model(model: str) -> bool:
     value = (model or "").strip()
     return not value or value.lower() == _UNKNOWN_MODEL
@@ -167,6 +251,10 @@ class OpenRouterConfig:
     #: Conservative worst-case cost of one attempt. Required (and positive and
     #: finite) for live activation so exposure is reserved before every attempt.
     max_attempt_cost_usd: float | None = None
+    #: Validated pricing record bound to this model and the approved route.
+    #: Required for real execution; an injected transport is an isolated
+    #: composition. A supplied record that does not bind is rejected.
+    pricing: AttemptPricing | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.api_endpoint, str) or not self.api_endpoint.strip():
@@ -191,6 +279,20 @@ class OpenRouterConfig:
                 raise ValueError("max_attempt_cost_usd must be a finite number")
             if self.max_attempt_cost_usd < 0:
                 raise ValueError("max_attempt_cost_usd must be >= 0")
+        if self.pricing is not None:
+            if not isinstance(self.pricing, AttemptPricing):
+                raise ValueError("pricing must be a validated pricing record")
+            if self.pricing.revision != self.pricing_revision:
+                raise ValueError(
+                    "pricing revision does not match the configured revision"
+                )
+            if self.pricing.model != self.model:
+                raise ValueError("pricing record does not bind the approved model")
+            approved = self.approved_provider_set()
+            if approved and self.pricing.provider not in approved:
+                raise ValueError(
+                    "pricing record does not bind the approved provider"
+                )
 
     def is_configured(self) -> bool:
         """True only when enabled with minimum credentials and model.
@@ -589,6 +691,7 @@ class OpenRouterAdapter:
         injected transport cannot bypass the live-activation boundary.
         """
         self.calls += 1
+        self._billing_established = False
         self._fail_closed_if_not_configured()
         missing = missing_live_activation_requirements(self._config)
         if missing:
@@ -601,6 +704,12 @@ class OpenRouterAdapter:
         if self._live and self._ledger is None:
             raise ProviderConfigurationError(
                 "real execution requires a spending ledger"
+            )
+        # Real execution also requires a validated pricing record: exposure
+        # cannot be bounded from an unvalidated operator-supplied value.
+        if self._live and self._config.pricing is None:
+            raise ProviderConfigurationError(
+                "real execution requires validated pricing"
             )
 
         if timeout_seconds <= 0:
@@ -618,6 +727,37 @@ class OpenRouterAdapter:
                 provider_name=self.provider_name,
             )
 
+        # Build the serialized request first (no network). The exposure that
+        # would actually be sent -- including the structured-output schema and
+        # headers -- is bounded and checked against the approved reserve.
+        http_request = self._build_request(request, timeout_seconds)
+        exposure_bound = serialized_prompt_bound(http_request)
+        if exposure_bound > PROMPT_TOKEN_BOUND:
+            raise ProviderConfigurationError(
+                "serialized request exposure exceeds the validated prompt "
+                f"token bound ({exposure_bound} > {PROMPT_TOKEN_BOUND})"
+            )
+        pricing = self._config.pricing
+        if pricing is not None:
+            binding = pricing.binds(self._config)
+            if binding:
+                raise ProviderConfigurationError(
+                    "pricing record does not bind the approved route: "
+                    + ", ".join(binding)
+                )
+            required_reserve = pricing.reserve_usd(
+                exposure_bound, self._config.max_completion_tokens or 0
+            )
+            configured_reserve = self._config.max_attempt_cost_usd
+            if (
+                configured_reserve is None
+                or configured_reserve + 1e-12 < required_reserve
+            ):
+                raise ProviderConfigurationError(
+                    "reserved exposure does not cover the serialized request "
+                    f"bound (${required_reserve:.8f})"
+                )
+
         # Conservative spending reservation before the actual attempt.
         reserve_usd: float | None = None
         if self._ledger is not None:
@@ -631,7 +771,6 @@ class OpenRouterAdapter:
             self._ledger.reserve(reserve_usd)  # type: ignore[arg-type]
 
         try:
-            http_request = self._build_request(request, timeout_seconds)
             # Redacted summary only: never retain the raw request or its
             # Authorization header.
             self.last_request = {
@@ -691,8 +830,18 @@ class OpenRouterAdapter:
         except BaseException as exc:
             if self._ledger is not None and reserve_usd is not None:
                 self._ledger.settle_failure(reserve_usd)
-                if isinstance(exc, UnknownBillingExposure):
-                    self._ledger.halt("unknown billing exposure: " + str(exc))
+                # An outbound attempt that leaves no established billing
+                # metadata (invalid/absent usage, oversized or malformed body,
+                # timeout, cancellation, unapproved provider or model) has
+                # unresolved exposure: preserve the known reserve and halt
+                # every subsequent outbound attempt.
+                if isinstance(exc, UnknownBillingExposure) or not (
+                    self._billing_established
+                ):
+                    self._ledger.halt(
+                        "unresolved billing exposure (unknown billing) after "
+                        "a provider attempt"
+                    )
             raise
 
         if self._ledger is not None and reserve_usd is not None:
@@ -966,21 +1115,33 @@ class OpenRouterAdapter:
                 provider_name=self.provider_name,
             )
 
+        # The actual downstream provider identity must be established and must
+        # be the approved route. A missing identity is never silently
+        # attributed to the requested route: it is unresolved routing and
+        # accounting evidence.
+        approved_providers = self._config.approved_provider_set()
+        if not approved_providers:
+            raise ProviderConfigurationError(
+                "no approved downstream route is declared"
+            )
+        returned_provider = body.get("provider")
+        if not isinstance(returned_provider, str) or not returned_provider.strip():
+            raise ProviderUnknownError(
+                "provider returned no downstream route identity",
+                provider_type=self.provider_type,
+                provider_name=self.provider_name,
+            )
         # A response served by a provider outside the approved routing order is
         # an unauthorized fallback, even if the model identity is approved.
-        returned_provider = body.get("provider")
-        if returned_provider is not None:
-            if not isinstance(returned_provider, str) or not returned_provider.strip():
-                self._malformed()
-            approved_providers = self._config.approved_provider_set()
-            if approved_providers and returned_provider not in approved_providers:
-                raise ProviderUnknownError(
-                    "provider fallback to an unapproved provider",
-                    provider_type=self.provider_type,
-                    provider_name=self.provider_name,
-                )
+        if returned_provider not in approved_providers:
+            raise ProviderUnknownError(
+                "provider fallback to an unapproved provider",
+                provider_type=self.provider_type,
+                provider_name=self.provider_name,
+            )
 
         usage = self._parse_usage(body.get("usage"))
+        self._billing_established = True
 
         return LLMResponse(
             text=content or "",
@@ -1058,6 +1219,9 @@ __all__ = [
     "OPENROUTER_PROVIDER_CONTRACT_V1",
     "DEFAULT_API_ENDPOINT",
     "MAX_RESPONSE_BYTES",
+    "PROMPT_TOKEN_BOUND",
+    "AttemptPricing",
+    "serialized_prompt_bound",
     "SpendingLedger",
     "UnknownBillingExposure",
     "OpenRouterConfig",

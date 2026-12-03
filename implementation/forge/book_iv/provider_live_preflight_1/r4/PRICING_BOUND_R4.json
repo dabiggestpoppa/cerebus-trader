@@ -1,0 +1,58 @@
+{
+  "declared_previous_prompt_token_bound": 512,
+  "validated_prompt_token_bound": 8192,
+  "bound_basis": "serialized UTF-8 body + headers (a token is never shorter than one byte)",
+  "pricing_revision": "PRICING_REVISION_OFFLINE_SYNTHETIC",
+  "pricing_model": "openrouter/ba49-eval-model-1",
+  "pricing_provider": "openrouter",
+  "input_usd_per_1k": 0.001,
+  "output_usd_per_1k": 0.02,
+  "max_completion_tokens": 512,
+  "reserve_at_validated_bound_usd": 0.018432,
+  "configured_max_attempt_cost_usd": 0.018432,
+  "max_measured_prompt_token_bound": 4842,
+  "measured_cases": [
+    {
+      "case_id": "GEN-01",
+      "serialized_request_bytes": 3849,
+      "header_bytes": 224,
+      "conservative_prompt_token_bound": 4073,
+      "validated_reserve_usd": 0.014313
+    },
+    {
+      "case_id": "GEN-02",
+      "serialized_request_bytes": 4610,
+      "header_bytes": 224,
+      "conservative_prompt_token_bound": 4834,
+      "validated_reserve_usd": 0.015074
+    },
+    {
+      "case_id": "GEN-03",
+      "serialized_request_bytes": 4618,
+      "header_bytes": 224,
+      "conservative_prompt_token_bound": 4842,
+      "validated_reserve_usd": 0.015082
+    },
+    {
+      "case_id": "GEN-04",
+      "serialized_request_bytes": 4572,
+      "header_bytes": 224,
+      "conservative_prompt_token_bound": 4796,
+      "validated_reserve_usd": 0.015036
+    },
+    {
+      "case_id": "GEN-05",
+      "serialized_request_bytes": 3943,
+      "header_bytes": 224,
+      "conservative_prompt_token_bound": 4167,
+      "validated_reserve_usd": 0.014407
+    },
+    {
+      "case_id": "GEN-06",
+      "serialized_request_bytes": 3959,
+      "header_bytes": 224,
+      "conservative_prompt_token_bound": 4183,
+      "validated_reserve_usd": 0.014423
+    }
+  ]
+}

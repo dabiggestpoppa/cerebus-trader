@@ -222,6 +222,9 @@ def _draft_response(
     body = {
         "id": "gen-e2e",
         "model": model,
+        # BA-49 R4: the response must establish the approved downstream
+        # provider identity, not merely be requested from it.
+        "provider": OPENROUTER_PROVIDER,
         "choices": [
             {
                 "index": 0,

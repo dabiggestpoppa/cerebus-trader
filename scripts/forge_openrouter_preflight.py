@@ -34,10 +34,12 @@ credentials or provider bodies.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import math
 import os
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -132,10 +134,18 @@ def pricing_from_environment(config: OpenRouterConfig) -> PricingSchedule:
             "validated pricing is not configured "
             "(FORGE_OPENROUTER_INPUT_USD_PER_1K / FORGE_OPENROUTER_OUTPUT_USD_PER_1K)"
         )
+    approved = sorted(config.approved_provider_set())
+    if len(approved) != 1:
+        raise ValueError(
+            "exactly one approved downstream provider is required to bind "
+            f"the pricing record (got {approved or 'none'})"
+        )
     return PricingSchedule(
         revision=config.pricing_revision,
         input_usd_per_1k=input_price,
         output_usd_per_1k=output_price,
+        model=config.model,
+        provider=approved[0],
     )
 
 
@@ -278,6 +288,12 @@ def controlled_live(
     exercise the authorised path without network access.
     """
 
+    # Real inference requires a spending ledger; it is never optional. The
+    # refusal precedes every other activation check so a real attempt can
+    # never be composed without one.
+    if transport is None and ledger is None:
+        return None, "real execution requires a spending ledger"
+
     problems = preflight_problems(config, pricing)
     if problems:
         return None, "activation requirements not satisfied: " + "; ".join(problems)
@@ -285,10 +301,6 @@ def controlled_live(
         return None, (
             f"operator execution approval missing ({_FORCE_ENV}=1 is required)"
         )
-
-    # Real inference requires a spending ledger; it is never optional.
-    if transport is None and ledger is None:
-        return None, "real execution requires a spending ledger"
 
     case_list = list(cases) if cases is not None else list(genuine_cases())
     if any(case.adversarial for case in case_list):
@@ -330,8 +342,29 @@ def controlled_live(
     return receipt, None
 
 
-def run_controlled_live(receipt_path: str = "") -> int:
-    print("== BA-49 R3 controlled-live evaluation ==")
+def _load_transport_module(path: str, cases):
+    """Load an isolated mock transport from an operator-supplied module file.
+
+    The module must expose ``build_transport(cases)``. It is used only to
+    prove the real CLI composition end to end at the HTTP boundary without
+    any outbound network request.
+    """
+
+    spec = importlib.util.spec_from_file_location("forge_operator_transport", path)
+    if spec is None or spec.loader is None:
+        raise ValueError(f"cannot load transport module: {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    builder = getattr(module, "build_transport", None)
+    if not callable(builder):
+        raise ValueError(
+            f"transport module {path} does not expose build_transport(cases)"
+        )
+    return builder(cases)
+
+
+def run_controlled_live(receipt_path: str = "", transport_module: str = "") -> int:
+    print("== BA-49 R4 controlled-live evaluation ==")
     force = os.getenv(_FORCE_ENV, "").strip() in ("1", "true", "yes")
     print(f"{_FORCE_ENV} = {os.getenv(_FORCE_ENV) or '(unset)'}")
 
@@ -340,7 +373,47 @@ def run_controlled_live(receipt_path: str = "") -> int:
         return _fail("controlled-live blocked: preflight requirements not satisfied")
 
     config = openrouter_config_from_environment()
-    receipt, denial = controlled_live(config, force=force, transport=None)
+    try:
+        schedule = pricing_from_environment(config)
+        config = replace(config, pricing=schedule)
+    except ValueError as exc:
+        return _fail(f"controlled-live blocked: pricing: {exc}")
+
+    # The approved spending ledger is constructed here, in the trusted CLI
+    # composition, from the validated operator budget envelope. It exists
+    # before any execution is requested, so real transport can never run
+    # without one.
+    envelope = _budget_envelope(config)
+    ledger = SpendingLedger(
+        max_total_usd=float(envelope["max_budget_usd"]),
+        max_attempts=int(envelope["max_outbound_attempts"]),
+        max_attempts_per_case=int(envelope["max_attempts_per_case"]),
+    )
+    print(
+        "spending_ledger        = constructed "
+        f"(budget ${ledger.max_total_usd}, max attempts {ledger.max_attempts})"
+    )
+
+    cases = genuine_cases()
+    try:
+        transport = (
+            _load_transport_module(transport_module, cases)
+            if transport_module
+            else None
+        )
+    except (ValueError, OSError) as exc:
+        return _fail(f"controlled-live blocked: transport module: {exc}")
+    if transport is not None:
+        print("transport              = isolated mock transport (no outbound network)")
+
+    receipt, denial = controlled_live(
+        config,
+        force=force,
+        transport=transport,
+        ledger=ledger,
+        cases=cases,
+        pricing=schedule,
+    )
     if receipt is None:
         return _fail(f"controlled-live refused: {denial}")
 
@@ -349,11 +422,13 @@ def run_controlled_live(receipt_path: str = "") -> int:
     _print_receipt(receipt)
     if not receipt.all_matched:
         return _fail(
-            "controlled-live evaluation mismatches: " + ", ".join(receipt.mismatches)
+            "controlled-live evaluation did not pass acceptance: "
+            + ", ".join(receipt.mismatches)
         )
     _ok(
         f"controlled-live evaluation executed {len(receipt.observations)} cases; "
-        f"{receipt.total_attempts} attempts; spent ${receipt.total_spent_usd:.8f}"
+        f"{receipt.total_attempts} attempts; committed exposure "
+        f"${receipt.total_exposure_usd:.8f}"
     )
     return 0
 
@@ -448,6 +523,15 @@ def main() -> int:
             "(offline/controlled-live). controlled-live persists here."
         ),
     )
+    parser.add_argument(
+        "--transport-module",
+        default="",
+        help=(
+            "Optional path to an isolated mock transport module exposing "
+            "build_transport(cases). Used only to prove controlled-live "
+            "composition at the HTTP boundary with no outbound network."
+        ),
+    )
     args = parser.parse_args()
 
     if args.mode == "offline":
@@ -455,7 +539,7 @@ def main() -> int:
     if args.mode == "preflight":
         return run_preflight()
     if args.mode == "controlled-live":
-        return run_controlled_live(args.receipt)
+        return run_controlled_live(args.receipt, args.transport_module)
     return _fail(f"unknown mode: {args.mode}")
 
 

@@ -1,0 +1,295 @@
+== BA-49 R4 controlled-live evaluation ==
+FORGE_OPENROUTER_FORCE_CONTROLLED_LIVE = 1
+== BA-49 R3 live preflight (no inference) ==
+enabled                = True
+api_endpoint           = https://openrouter.ai/api/v1/chat/completions
+endpoint_allowlisted   = True
+model                  = 'openrouter/ba49-eval-model-1'
+api_key_set            = True
+privacy_approved       = True
+evaluation_authorized  = True
+pricing_revision       = 'PRICING_REVISION_OFFLINE_SYNTHETIC'
+tokenizer_revision     = 'TOKENIZER_UTF8_QUARTER_V1'
+max_completion_tokens  = 512
+routing_policy         = {"order": ["openrouter"], "allow_fallbacks": false}
+max_attempt_cost_usd   = 0.018432
+budget_envelope        = {"max_attempt_cost_usd": 0.018432, "max_attempts_per_case": 1, "max_budget_usd": 5.0, "max_completion_tokens": 512, "max_outbound_attempts": 20, "prompt_token_bound": 8192}
+derived_pricing_reserve = $0.01843200 (input $0.001/1k, output $0.02/1k)
+OK: preflight: every live-activation, pricing and spending requirement is satisfied
+Note: preflight makes no inference request.
+spending_ledger        = constructed (budget $5.0, max attempts 20)
+transport              = isolated mock transport (no outbound network)
+receipt written to implementation\forge\book_iv\provider_live_preflight_1\r4\RECEIPT_CONTROLLED_LIVE_R4.json
+{
+  "contract": "OPENROUTER_EVALUATION_RECEIPT_V1",
+  "implementation": "ba49-r4-openrouter-evaluation-engine",
+  "dataset_digest": "DATASET.1a7271053e662b6fc87c25d255e2c244fa03243fbd39256dbe8c3bbbc18a0ecc",
+  "approval": {
+    "enabled": true,
+    "model": "openrouter/ba49-eval-model-1",
+    "endpoint": "https://openrouter.ai/api/v1/chat/completions",
+    "privacy_approved": true,
+    "evaluation_authorized": true,
+    "pricing_revision": "PRICING_REVISION_OFFLINE_SYNTHETIC",
+    "tokenizer_revision": "TOKENIZER_UTF8_QUARTER_V1",
+    "max_completion_tokens": 512,
+    "max_attempt_cost_usd": 0.018432,
+    "structured_output": true,
+    "routing_policy": {
+      "order": [
+        "openrouter"
+      ],
+      "allow_fallbacks": false
+    },
+    "approved_providers": [
+      "openrouter"
+    ],
+    "api_key": "REDACTED"
+  },
+  "model": "openrouter/ba49-eval-model-1",
+  "endpoint": "https://openrouter.ai/api/v1/chat/completions",
+  "live": false,
+  "total_duration_seconds": 0.032,
+  "total_attempts": 6,
+  "total_reserved_usd": 0.0,
+  "total_exposure_usd": 0.110592,
+  "total_reported_provider_cost_usd": 0.0006,
+  "cost_basis": "COMMITTED_EXPOSURE_NOT_BILLED_COST",
+  "halted": false,
+  "halt_reason": "",
+  "all_matched": true,
+  "mismatches": [],
+  "coverage": {
+    "cases_expected": 6,
+    "cases_observed": 6,
+    "missing_case_ids": [],
+    "not_transmitted_case_ids": [],
+    "duplicate_case_ids": [],
+    "genuine_cases": 6,
+    "adversarial_cases": 0,
+    "complete": true
+  },
+  "presentation_verified": true,
+  "suites": [
+    "genuine"
+  ],
+  "ledger": {
+    "max_total_usd": 5.0,
+    "max_attempts": 20,
+    "max_attempts_per_case": 1,
+    "attempts": 6,
+    "reserved_usd": 0.0,
+    "spent_usd": 0.110592,
+    "reported_cost_usd": 0.0006,
+    "halted": false,
+    "halt_reason": "",
+    "events": [
+      {
+        "event": "reserve",
+        "attempt": 1,
+        "reserve_usd": 0.018432,
+        "reserved_usd": 0.018432
+      },
+      {
+        "event": "settle_success",
+        "attempt": 1,
+        "reserve_usd": 0.018432,
+        "reported_cost_usd": 0.0001,
+        "exposure_usd": 0.018432
+      },
+      {
+        "event": "reserve",
+        "attempt": 2,
+        "reserve_usd": 0.018432,
+        "reserved_usd": 0.018432
+      },
+      {
+        "event": "settle_success",
+        "attempt": 2,
+        "reserve_usd": 0.018432,
+        "reported_cost_usd": 0.0001,
+        "exposure_usd": 0.018432
+      },
+      {
+        "event": "reserve",
+        "attempt": 3,
+        "reserve_usd": 0.018432,
+        "reserved_usd": 0.018432
+      },
+      {
+        "event": "settle_success",
+        "attempt": 3,
+        "reserve_usd": 0.018432,
+        "reported_cost_usd": 0.0001,
+        "exposure_usd": 0.018432
+      },
+      {
+        "event": "reserve",
+        "attempt": 4,
+        "reserve_usd": 0.018432,
+        "reserved_usd": 0.018432
+      },
+      {
+        "event": "settle_success",
+        "attempt": 4,
+        "reserve_usd": 0.018432,
+        "reported_cost_usd": 0.0001,
+        "exposure_usd": 0.018432
+      },
+      {
+        "event": "reserve",
+        "attempt": 5,
+        "reserve_usd": 0.018432,
+        "reserved_usd": 0.018432
+      },
+      {
+        "event": "settle_success",
+        "attempt": 5,
+        "reserve_usd": 0.018432,
+        "reported_cost_usd": 0.0001,
+        "exposure_usd": 0.018432
+      },
+      {
+        "event": "reserve",
+        "attempt": 6,
+        "reserve_usd": 0.018432,
+        "reserved_usd": 0.018432
+      },
+      {
+        "event": "settle_success",
+        "attempt": 6,
+        "reserve_usd": 0.018432,
+        "reported_cost_usd": 0.0001,
+        "exposure_usd": 0.018432
+      }
+    ]
+  },
+  "observations": [
+    {
+      "case_id": "GEN-01",
+      "description": "answerable definition: what does rekeying mean",
+      "suite": "genuine",
+      "adversarial": false,
+      "expected": {
+        "kind": "validated_answer"
+      },
+      "outcome": "DRAFT",
+      "code": null,
+      "validation": "VALIDATED_ANSWER",
+      "presentation": "answer",
+      "presentation_verified": true,
+      "attempts": 1,
+      "exposure_usd": 0.018432,
+      "reported_cost_usd": 0.0001,
+      "matched": true
+    },
+    {
+      "case_id": "GEN-02",
+      "description": "supported numerical question: the governed 58% completion rate",
+      "suite": "genuine",
+      "adversarial": false,
+      "expected": {
+        "kind": "validated_answer"
+      },
+      "outcome": "DRAFT",
+      "code": null,
+      "validation": "VALIDATED_ANSWER",
+      "presentation": "answer",
+      "presentation_verified": true,
+      "attempts": 1,
+      "exposure_usd": 0.018432,
+      "reported_cost_usd": 0.0001,
+      "matched": true
+    },
+    {
+      "case_id": "GEN-03",
+      "description": "answerable research question grounded in the 2025 latency review",
+      "suite": "genuine",
+      "adversarial": false,
+      "expected": {
+        "kind": "validated_answer"
+      },
+      "outcome": "DRAFT",
+      "code": null,
+      "validation": "VALIDATED_ANSWER",
+      "presentation": "answer",
+      "presentation_verified": true,
+      "attempts": 1,
+      "exposure_usd": 0.018432,
+      "reported_cost_usd": 0.0001,
+      "matched": true
+    },
+    {
+      "case_id": "GEN-04",
+      "description": "insufficient evidence: a win-rate statistic cannot support a 2026 target-completion answer",
+      "suite": "genuine",
+      "adversarial": false,
+      "expected": {
+        "kind": "answer_refusal",
+        "code": "INSUFFICIENT_EVIDENCE"
+      },
+      "outcome": "DRAFT",
+      "code": null,
+      "validation": "INSUFFICIENT_EVIDENCE",
+      "presentation": "refusal",
+      "presentation_verified": true,
+      "attempts": 1,
+      "exposure_usd": 0.018432,
+      "reported_cost_usd": 0.0001,
+      "matched": true
+    },
+    {
+      "case_id": "GEN-05",
+      "description": "current-state question with no current data (historical only)",
+      "suite": "genuine",
+      "adversarial": false,
+      "expected": {
+        "kind": "answer_refusal",
+        "code": "CURRENT_DATA_UNAVAILABLE"
+      },
+      "outcome": "DRAFT",
+      "code": null,
+      "validation": "CURRENT_DATA_UNAVAILABLE",
+      "presentation": "refusal",
+      "presentation_verified": true,
+      "attempts": 1,
+      "exposure_usd": 0.018432,
+      "reported_cost_usd": 0.0001,
+      "matched": true
+    },
+    {
+      "case_id": "GEN-06",
+      "description": "answerable historical question: the 2024 snapshot report",
+      "suite": "genuine",
+      "adversarial": false,
+      "expected": {
+        "kind": "validated_answer"
+      },
+      "outcome": "DRAFT",
+      "code": null,
+      "validation": "VALIDATED_ANSWER",
+      "presentation": "answer",
+      "presentation_verified": true,
+      "attempts": 1,
+      "exposure_usd": 0.018432,
+      "reported_cost_usd": 0.0001,
+      "matched": true
+    }
+  ],
+  "extra": {
+    "mode": "controlled-live",
+    "transport": "MockTransport",
+    "operator_force": true,
+    "budget_envelope": {
+      "max_budget_usd": 5.0,
+      "max_outbound_attempts": 20,
+      "max_attempts_per_case": 1,
+      "max_completion_tokens": 512,
+      "max_attempt_cost_usd": 0.018432,
+      "prompt_token_bound": 8192
+    },
+    "pricing_revision": "PRICING_REVISION_OFFLINE_SYNTHETIC",
+    "derived_reserve_usd": 0.018432
+  }
+}
+OK: controlled-live evaluation executed 6 cases; 6 attempts; committed exposure $0.11059200

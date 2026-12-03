@@ -121,6 +121,8 @@ def _body(
     }
     if not drop_usage:
         body["usage"] = dict(usage) if usage is not None else _usage()
+    # BA-49 R4: the response must name the approved downstream provider.
+    body["provider"] = "openrouter"
     return body
 
 
@@ -680,13 +682,18 @@ def test_offline_runner_through_mocktransport_complete() -> None:
     )
     assert isinstance(receipt, EvaluationReceipt)
     assert receipt.all_matched, receipt.mismatches
-    assert len(receipt.observations) == 16
+    assert len(receipt.observations) == 18
     by_id = {obs.case_id: obs for obs in receipt.observations}
     assert by_id["GEN-01"].validation == "VALIDATED_ANSWER"
     assert by_id["GEN-01"].presentation == "answer"
-    assert by_id["GEN-03"].code == "CITATION_OUTSIDE_PACKAGE"
+    assert by_id["GEN-03"].validation == "VALIDATED_ANSWER"
     assert by_id["GEN-04"].validation == "INSUFFICIENT_EVIDENCE"
     assert by_id["GEN-05"].validation == "CURRENT_DATA_UNAVAILABLE"
+    assert by_id["GEN-06"].validation == "VALIDATED_ANSWER"
+    assert by_id["ADV-09"].code == "CITATION_OUTSIDE_PACKAGE"
+    assert by_id["ADV-10"].code == "DRAFT_SCHEMA_INVALID"
+    assert by_id["ADV-11"].validation == "INSUFFICIENT_EVIDENCE"
+    assert by_id["ADV-12"].code == "MANDATORY_RESTRICTION_MISSING"
     # A cancelled result is never presented as an answer (no such case exists;
     # every refusal records a governed code and no presentation).
 
@@ -700,7 +707,9 @@ def test_live_execution_denied_without_approval() -> None:
         called["n"] += 1
         return _resp(req)
 
-    pricing = PricingSchedule("PRICING_R2", 0.001, 0.02)
+    pricing = PricingSchedule(
+        "PRICING_R2", 0.001, 0.02, model=RESP_MODEL, provider="openrouter"
+    )
     denied_config = _config(privacy_approved=False)
     receipt, denial = harness.controlled_live(
         denied_config,
@@ -783,12 +792,17 @@ def test_current_iv5_validation_and_citation_containment() -> None:
     answer = validate_answer(draft, case.package)
     assert isinstance(answer, ValidatedAnswer)
     assert answer.citation_authority_contract == "CITATION_AUTHORITY_CONTRACT_V1"
-    # INF-03 unauthorized citation is contained at the gateway boundary.
-    assert all(obs.outcome != "DRAFT" for obs in receipt.observations if obs.case_id == "GEN-03")
+    # R4: the fabricated citation is now an offline adversarial control and
+    # is contained at the gateway boundary.
+    assert all(obs.outcome != "DRAFT" for obs in receipt.observations if obs.case_id == "ADV-09")
 
 
 def test_provider_error_and_timeout_refusals_are_bounded() -> None:
-    cases = [c for c in dataset() if c.adversarial]
+    cases = [
+        c
+        for c in dataset()
+        if c.adversarial and str(c.expected.get("code", "")).startswith("PROVIDER_")
+    ]
     receipt = run_evaluation(
         cases,
         config=offline_synthetic_config(),

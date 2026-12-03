@@ -93,6 +93,9 @@ def _response(
                 usage = dict(usage)
                 usage.setdefault("cost", 0.0)
                 normalized["usage"] = usage
+            # BA-49 R4: a successful response must establish the actual
+            # downstream provider identity (the approved route).
+            normalized.setdefault("provider", "openrouter")
             json_body = normalized
         content = json.dumps(json_body).encode("utf-8")
     return httpx.Response(
@@ -433,6 +436,7 @@ def test_missing_usage_is_rejected_not_fabricated() -> None:
     body = {
         "id": "g",
         "model": "m",
+        "provider": "openrouter",
         "choices": [
             {"index": 0, "message": {"role": "assistant", "content": "x"}, "finish_reason": "stop"}
         ],
@@ -460,6 +464,7 @@ def test_missing_cost_is_rejected_not_zeroed() -> None:
     body = {
         "id": "g",
         "model": "m",
+        "provider": "openrouter",
         "choices": [
             {"index": 0, "message": {"role": "assistant", "content": "x"}, "finish_reason": "stop"}
         ],

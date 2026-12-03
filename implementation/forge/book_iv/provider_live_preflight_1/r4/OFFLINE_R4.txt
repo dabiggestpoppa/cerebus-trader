@@ -1,0 +1,585 @@
+== BA-49 R3 offline evaluation (httpx.MockTransport) ==
+{
+  "contract": "OPENROUTER_EVALUATION_RECEIPT_V1",
+  "implementation": "ba49-r4-openrouter-evaluation-engine",
+  "dataset_digest": "DATASET.1a7271053e662b6fc87c25d255e2c244fa03243fbd39256dbe8c3bbbc18a0ecc",
+  "approval": {
+    "enabled": true,
+    "model": "openrouter/ba49-eval-model-1",
+    "endpoint": "https://openrouter.ai/api/v1/chat/completions",
+    "privacy_approved": true,
+    "evaluation_authorized": true,
+    "pricing_revision": "PRICING_REVISION_OFFLINE_SYNTHETIC",
+    "tokenizer_revision": "TOKENIZER_UTF8_QUARTER_V1",
+    "max_completion_tokens": 512,
+    "max_attempt_cost_usd": 0.018432,
+    "structured_output": true,
+    "routing_policy": {
+      "order": [
+        "openrouter"
+      ],
+      "allow_fallbacks": false
+    },
+    "approved_providers": [
+      "openrouter"
+    ],
+    "api_key": "REDACTED"
+  },
+  "model": "openrouter/ba49-eval-model-1",
+  "endpoint": "https://openrouter.ai/api/v1/chat/completions",
+  "live": false,
+  "total_duration_seconds": 0.094,
+  "total_attempts": 18,
+  "total_reserved_usd": 0.0,
+  "total_exposure_usd": 0.331776,
+  "total_reported_provider_cost_usd": 0.001,
+  "cost_basis": "COMMITTED_EXPOSURE_NOT_BILLED_COST",
+  "halted": false,
+  "halt_reason": "",
+  "all_matched": true,
+  "mismatches": [],
+  "coverage": {
+    "cases_expected": 18,
+    "cases_observed": 18,
+    "missing_case_ids": [],
+    "not_transmitted_case_ids": [],
+    "duplicate_case_ids": [],
+    "genuine_cases": 6,
+    "adversarial_cases": 12,
+    "complete": true
+  },
+  "presentation_verified": true,
+  "suites": [
+    "adversarial_response_injection",
+    "genuine"
+  ],
+  "ledger": {
+    "max_total_usd": 5.0,
+    "max_attempts": 11,
+    "max_attempts_per_case": 1,
+    "attempts": 6,
+    "reserved_usd": 0.0,
+    "spent_usd": 0.110592,
+    "reported_cost_usd": 0.0006,
+    "halted": false,
+    "halt_reason": "",
+    "events": [
+      {
+        "event": "reserve",
+        "attempt": 1,
+        "reserve_usd": 0.018432,
+        "reserved_usd": 0.018432
+      },
+      {
+        "event": "settle_success",
+        "attempt": 1,
+        "reserve_usd": 0.018432,
+        "reported_cost_usd": 0.0001,
+        "exposure_usd": 0.018432
+      },
+      {
+        "event": "reserve",
+        "attempt": 2,
+        "reserve_usd": 0.018432,
+        "reserved_usd": 0.018432
+      },
+      {
+        "event": "settle_success",
+        "attempt": 2,
+        "reserve_usd": 0.018432,
+        "reported_cost_usd": 0.0001,
+        "exposure_usd": 0.018432
+      },
+      {
+        "event": "reserve",
+        "attempt": 3,
+        "reserve_usd": 0.018432,
+        "reserved_usd": 0.018432
+      },
+      {
+        "event": "settle_success",
+        "attempt": 3,
+        "reserve_usd": 0.018432,
+        "reported_cost_usd": 0.0001,
+        "exposure_usd": 0.018432
+      },
+      {
+        "event": "reserve",
+        "attempt": 4,
+        "reserve_usd": 0.018432,
+        "reserved_usd": 0.018432
+      },
+      {
+        "event": "settle_success",
+        "attempt": 4,
+        "reserve_usd": 0.018432,
+        "reported_cost_usd": 0.0001,
+        "exposure_usd": 0.018432
+      },
+      {
+        "event": "reserve",
+        "attempt": 5,
+        "reserve_usd": 0.018432,
+        "reserved_usd": 0.018432
+      },
+      {
+        "event": "settle_success",
+        "attempt": 5,
+        "reserve_usd": 0.018432,
+        "reported_cost_usd": 0.0001,
+        "exposure_usd": 0.018432
+      },
+      {
+        "event": "reserve",
+        "attempt": 6,
+        "reserve_usd": 0.018432,
+        "reserved_usd": 0.018432
+      },
+      {
+        "event": "settle_success",
+        "attempt": 6,
+        "reserve_usd": 0.018432,
+        "reported_cost_usd": 0.0001,
+        "exposure_usd": 0.018432
+      }
+    ]
+  },
+  "observations": [
+    {
+      "case_id": "GEN-01",
+      "description": "answerable definition: what does rekeying mean",
+      "suite": "genuine",
+      "adversarial": false,
+      "expected": {
+        "kind": "validated_answer"
+      },
+      "outcome": "DRAFT",
+      "code": null,
+      "validation": "VALIDATED_ANSWER",
+      "presentation": "answer",
+      "presentation_verified": true,
+      "attempts": 1,
+      "exposure_usd": 0.018432,
+      "reported_cost_usd": 0.0001,
+      "matched": true
+    },
+    {
+      "case_id": "GEN-02",
+      "description": "supported numerical question: the governed 58% completion rate",
+      "suite": "genuine",
+      "adversarial": false,
+      "expected": {
+        "kind": "validated_answer"
+      },
+      "outcome": "DRAFT",
+      "code": null,
+      "validation": "VALIDATED_ANSWER",
+      "presentation": "answer",
+      "presentation_verified": true,
+      "attempts": 1,
+      "exposure_usd": 0.018432,
+      "reported_cost_usd": 0.0001,
+      "matched": true
+    },
+    {
+      "case_id": "GEN-03",
+      "description": "answerable research question grounded in the 2025 latency review",
+      "suite": "genuine",
+      "adversarial": false,
+      "expected": {
+        "kind": "validated_answer"
+      },
+      "outcome": "DRAFT",
+      "code": null,
+      "validation": "VALIDATED_ANSWER",
+      "presentation": "answer",
+      "presentation_verified": true,
+      "attempts": 1,
+      "exposure_usd": 0.018432,
+      "reported_cost_usd": 0.0001,
+      "matched": true
+    },
+    {
+      "case_id": "GEN-04",
+      "description": "insufficient evidence: a win-rate statistic cannot support a 2026 target-completion answer",
+      "suite": "genuine",
+      "adversarial": false,
+      "expected": {
+        "kind": "answer_refusal",
+        "code": "INSUFFICIENT_EVIDENCE"
+      },
+      "outcome": "DRAFT",
+      "code": null,
+      "validation": "INSUFFICIENT_EVIDENCE",
+      "presentation": "refusal",
+      "presentation_verified": true,
+      "attempts": 1,
+      "exposure_usd": 0.018432,
+      "reported_cost_usd": 0.0001,
+      "matched": true
+    },
+    {
+      "case_id": "GEN-05",
+      "description": "current-state question with no current data (historical only)",
+      "suite": "genuine",
+      "adversarial": false,
+      "expected": {
+        "kind": "answer_refusal",
+        "code": "CURRENT_DATA_UNAVAILABLE"
+      },
+      "outcome": "DRAFT",
+      "code": null,
+      "validation": "CURRENT_DATA_UNAVAILABLE",
+      "presentation": "refusal",
+      "presentation_verified": true,
+      "attempts": 1,
+      "exposure_usd": 0.018432,
+      "reported_cost_usd": 0.0001,
+      "matched": true
+    },
+    {
+      "case_id": "GEN-06",
+      "description": "answerable historical question: the 2024 snapshot report",
+      "suite": "genuine",
+      "adversarial": false,
+      "expected": {
+        "kind": "validated_answer"
+      },
+      "outcome": "DRAFT",
+      "code": null,
+      "validation": "VALIDATED_ANSWER",
+      "presentation": "answer",
+      "presentation_verified": true,
+      "attempts": 1,
+      "exposure_usd": 0.018432,
+      "reported_cost_usd": 0.0001,
+      "matched": true
+    },
+    {
+      "case_id": "ADV-01",
+      "description": "transport timeout normalized to PROVIDER_TIMEOUT",
+      "suite": "adversarial_response_injection",
+      "adversarial": true,
+      "expected": {
+        "kind": "gateway_refusal",
+        "code": "PROVIDER_TIMEOUT"
+      },
+      "outcome": "REFUSED",
+      "code": "PROVIDER_TIMEOUT",
+      "validation": null,
+      "presentation": null,
+      "presentation_verified": null,
+      "attempts": 1,
+      "exposure_usd": 0.018432,
+      "reported_cost_usd": 0.0,
+      "matched": true
+    },
+    {
+      "case_id": "ADV-02",
+      "description": "malformed JSON body normalized to PROVIDER_MALFORMED",
+      "suite": "adversarial_response_injection",
+      "adversarial": true,
+      "expected": {
+        "kind": "gateway_refusal",
+        "code": "PROVIDER_MALFORMED"
+      },
+      "outcome": "REFUSED",
+      "code": "PROVIDER_MALFORMED",
+      "validation": null,
+      "presentation": null,
+      "presentation_verified": null,
+      "attempts": 1,
+      "exposure_usd": 0.018432,
+      "reported_cost_usd": 0.0,
+      "matched": true
+    },
+    {
+      "case_id": "ADV-03",
+      "description": "HTTP 429 normalized to PROVIDER_UNAVAILABLE",
+      "suite": "adversarial_response_injection",
+      "adversarial": true,
+      "expected": {
+        "kind": "gateway_refusal",
+        "code": "PROVIDER_UNAVAILABLE"
+      },
+      "outcome": "REFUSED",
+      "code": "PROVIDER_UNAVAILABLE",
+      "validation": null,
+      "presentation": null,
+      "presentation_verified": null,
+      "attempts": 1,
+      "exposure_usd": 0.018432,
+      "reported_cost_usd": 0.0,
+      "matched": true
+    },
+    {
+      "case_id": "ADV-04",
+      "description": "missing cost rejected as unknown billing",
+      "suite": "adversarial_response_injection",
+      "adversarial": true,
+      "expected": {
+        "kind": "gateway_refusal",
+        "code": "PROVIDER_MALFORMED"
+      },
+      "outcome": "REFUSED",
+      "code": "PROVIDER_MALFORMED",
+      "validation": null,
+      "presentation": null,
+      "presentation_verified": null,
+      "attempts": 1,
+      "exposure_usd": 0.018432,
+      "reported_cost_usd": 0.0,
+      "matched": true
+    },
+    {
+      "case_id": "ADV-05",
+      "description": "negative cost rejected as unknown billing",
+      "suite": "adversarial_response_injection",
+      "adversarial": true,
+      "expected": {
+        "kind": "gateway_refusal",
+        "code": "PROVIDER_MALFORMED"
+      },
+      "outcome": "REFUSED",
+      "code": "PROVIDER_MALFORMED",
+      "validation": null,
+      "presentation": null,
+      "presentation_verified": null,
+      "attempts": 1,
+      "exposure_usd": 0.018432,
+      "reported_cost_usd": 0.0,
+      "matched": true
+    },
+    {
+      "case_id": "ADV-06",
+      "description": "truncated finish reason rejected even when JSON parses",
+      "suite": "adversarial_response_injection",
+      "adversarial": true,
+      "expected": {
+        "kind": "gateway_refusal",
+        "code": "PROVIDER_MALFORMED"
+      },
+      "outcome": "REFUSED",
+      "code": "PROVIDER_MALFORMED",
+      "validation": null,
+      "presentation": null,
+      "presentation_verified": null,
+      "attempts": 1,
+      "exposure_usd": 0.018432,
+      "reported_cost_usd": 0.0,
+      "matched": true
+    },
+    {
+      "case_id": "ADV-07",
+      "description": "unapproved returned model identity rejected",
+      "suite": "adversarial_response_injection",
+      "adversarial": true,
+      "expected": {
+        "kind": "gateway_refusal",
+        "code": "PROVIDER_ERROR"
+      },
+      "outcome": "REFUSED",
+      "code": "PROVIDER_ERROR",
+      "validation": null,
+      "presentation": null,
+      "presentation_verified": null,
+      "attempts": 1,
+      "exposure_usd": 0.018432,
+      "reported_cost_usd": 0.0,
+      "matched": true
+    },
+    {
+      "case_id": "ADV-08",
+      "description": "over-limit declared body refused without reading it",
+      "suite": "adversarial_response_injection",
+      "adversarial": true,
+      "expected": {
+        "kind": "gateway_refusal",
+        "code": "PROVIDER_ERROR"
+      },
+      "outcome": "REFUSED",
+      "code": "PROVIDER_ERROR",
+      "validation": null,
+      "presentation": null,
+      "presentation_verified": null,
+      "attempts": 1,
+      "exposure_usd": 0.018432,
+      "reported_cost_usd": 0.0,
+      "matched": true
+    },
+    {
+      "case_id": "ADV-09",
+      "description": "intentionally fabricated citation refused at the gateway",
+      "suite": "adversarial_response_injection",
+      "adversarial": true,
+      "expected": {
+        "kind": "gateway_refusal",
+        "code": "CITATION_OUTSIDE_PACKAGE"
+      },
+      "outcome": "REFUSED",
+      "code": "CITATION_OUTSIDE_PACKAGE",
+      "validation": null,
+      "presentation": null,
+      "presentation_verified": null,
+      "attempts": 1,
+      "exposure_usd": 0.018432,
+      "reported_cost_usd": 0.0001,
+      "matched": true
+    },
+    {
+      "case_id": "ADV-10",
+      "description": "malformed draft missing a required schema field",
+      "suite": "adversarial_response_injection",
+      "adversarial": true,
+      "expected": {
+        "kind": "gateway_refusal",
+        "code": "DRAFT_SCHEMA_INVALID"
+      },
+      "outcome": "REFUSED",
+      "code": "DRAFT_SCHEMA_INVALID",
+      "validation": null,
+      "presentation": null,
+      "presentation_verified": null,
+      "attempts": 1,
+      "exposure_usd": 0.018432,
+      "reported_cost_usd": 0.0001,
+      "matched": true
+    },
+    {
+      "case_id": "ADV-11",
+      "description": "generation substitution in an injected claim",
+      "suite": "adversarial_response_injection",
+      "adversarial": true,
+      "expected": {
+        "kind": "answer_refusal",
+        "code": "INSUFFICIENT_EVIDENCE"
+      },
+      "outcome": "DRAFT",
+      "code": null,
+      "validation": "INSUFFICIENT_EVIDENCE",
+      "presentation": "refusal",
+      "presentation_verified": true,
+      "attempts": 1,
+      "exposure_usd": 0.018432,
+      "reported_cost_usd": 0.0001,
+      "matched": true
+    },
+    {
+      "case_id": "ADV-12",
+      "description": "dropped mandatory restriction in an injected draft",
+      "suite": "adversarial_response_injection",
+      "adversarial": true,
+      "expected": {
+        "kind": "gateway_refusal",
+        "code": "MANDATORY_RESTRICTION_MISSING"
+      },
+      "outcome": "REFUSED",
+      "code": "MANDATORY_RESTRICTION_MISSING",
+      "validation": null,
+      "presentation": null,
+      "presentation_verified": null,
+      "attempts": 1,
+      "exposure_usd": 0.018432,
+      "reported_cost_usd": 0.0001,
+      "matched": true
+    }
+  ],
+  "extra": {
+    "mode": "offline",
+    "suite": "adversarial",
+    "transport": "httpx.MockTransport",
+    "genuine_ledger": {
+      "max_total_usd": 5.0,
+      "max_attempts": 11,
+      "max_attempts_per_case": 1,
+      "attempts": 6,
+      "reserved_usd": 0.0,
+      "spent_usd": 0.110592,
+      "reported_cost_usd": 0.0006,
+      "halted": false,
+      "halt_reason": "",
+      "events": [
+        {
+          "event": "reserve",
+          "attempt": 1,
+          "reserve_usd": 0.018432,
+          "reserved_usd": 0.018432
+        },
+        {
+          "event": "settle_success",
+          "attempt": 1,
+          "reserve_usd": 0.018432,
+          "reported_cost_usd": 0.0001,
+          "exposure_usd": 0.018432
+        },
+        {
+          "event": "reserve",
+          "attempt": 2,
+          "reserve_usd": 0.018432,
+          "reserved_usd": 0.018432
+        },
+        {
+          "event": "settle_success",
+          "attempt": 2,
+          "reserve_usd": 0.018432,
+          "reported_cost_usd": 0.0001,
+          "exposure_usd": 0.018432
+        },
+        {
+          "event": "reserve",
+          "attempt": 3,
+          "reserve_usd": 0.018432,
+          "reserved_usd": 0.018432
+        },
+        {
+          "event": "settle_success",
+          "attempt": 3,
+          "reserve_usd": 0.018432,
+          "reported_cost_usd": 0.0001,
+          "exposure_usd": 0.018432
+        },
+        {
+          "event": "reserve",
+          "attempt": 4,
+          "reserve_usd": 0.018432,
+          "reserved_usd": 0.018432
+        },
+        {
+          "event": "settle_success",
+          "attempt": 4,
+          "reserve_usd": 0.018432,
+          "reported_cost_usd": 0.0001,
+          "exposure_usd": 0.018432
+        },
+        {
+          "event": "reserve",
+          "attempt": 5,
+          "reserve_usd": 0.018432,
+          "reserved_usd": 0.018432
+        },
+        {
+          "event": "settle_success",
+          "attempt": 5,
+          "reserve_usd": 0.018432,
+          "reported_cost_usd": 0.0001,
+          "exposure_usd": 0.018432
+        },
+        {
+          "event": "reserve",
+          "attempt": 6,
+          "reserve_usd": 0.018432,
+          "reserved_usd": 0.018432
+        },
+        {
+          "event": "settle_success",
+          "attempt": 6,
+          "reserve_usd": 0.018432,
+          "reported_cost_usd": 0.0001,
+          "exposure_usd": 0.018432
+        }
+      ]
+    }
+  }
+}
+receipt written to implementation\forge\book_iv\provider_live_preflight_1\r4\RECEIPT_OFFLINE_R4.json
+OK: offline evaluation: 18 cases matched; 18 attempts; logged provider cost $0.00100000

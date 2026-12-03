@@ -125,8 +125,9 @@ def _body(
         }
     else:
         body["usage"] = dict(usage) if usage is not None else _usage()
-    if provider is not None:
-        body["provider"] = provider
+    # BA-49 R4: a successful response must establish the approved
+    # downstream provider identity.
+    body["provider"] = provider or "openrouter"
     return body
 
 
@@ -282,7 +283,13 @@ def test_r3_3_real_execution_requires_spending_ledger() -> None:
         transport=None,
         ledger=None,
         cases=genuine_cases()[:1],
-        pricing=PricingSchedule("PRICING_R3", 0.001, 0.02),
+        pricing=PricingSchedule(
+            "PRICING_R3",
+            0.001,
+            0.02,
+            model=RESP_MODEL,
+            provider="openrouter",
+        ),
     )
     assert receipt is None
     assert denial is not None and "spending ledger" in denial
@@ -341,7 +348,13 @@ def test_r3_4_non_finite_budget_and_reserve_rejected() -> None:
 
 
 def test_r3_5_reserve_is_derived_from_validated_pricing() -> None:
-    schedule = PricingSchedule("R3-PRICE", input_usd_per_1k=0.002, output_usd_per_1k=0.03)
+    schedule = PricingSchedule(
+        "R3-PRICE",
+        input_usd_per_1k=0.002,
+        output_usd_per_1k=0.03,
+        model=RESP_MODEL,
+        provider="openrouter",
+    )
     config = _config(
         pricing_revision="R3-PRICE",
         max_completion_tokens=100,
@@ -428,18 +441,17 @@ def test_r3_7_genuine_and_adversarial_suites_separated() -> None:
     assert all(case.case_id.startswith("GEN-") for case in genuine)
     assert all(case.case_id.startswith("ADV-") for case in adversarial)
     assert not ({case.case_id for case in genuine} & {case.case_id for case in adversarial})
-    # Adversarial controls are injected responses, never well-formed drafts.
+    assert len(genuine) == 6
+    assert len(adversarial) == 12
+    # Every adversarial control is offline-only and is never expected to
+    # produce a validated answer; every genuine case is a well-formed draft
+    # that is never an injected transport failure.
+    assert all(case.script.get("body") for case in genuine)
     assert all(
-        "raise" in case.script
-        or "raw_body" in case.script
-        or "status" in case.script
-        or "content_length" in case.script
-        or case.script.get("body", {}).get("usage", {}).get("cost") in (None, -0.5)
-        or case.script.get("body", {}).get("choices", [{}])[0].get("finish_reason")
-        == "length"
-        or case.script.get("body", {}).get("model") == "attacker/unapproved-model"
-        for case in adversarial
+        "raise" not in case.script and "raw_body" not in case.script
+        for case in genuine
     )
+    assert all(case.expected.get("kind") != "validated_answer" for case in adversarial)
 
 
 # ---------------------------------------------------------------------------
@@ -453,17 +465,16 @@ def test_r3_8_adversarial_injection_not_presented_as_genuine() -> None:
     adversarial_observations = [
         obs for obs in receipt.observations if obs.suite == ADVERSARIAL
     ]
-    assert len(genuine_observations) == 8
-    assert len(adversarial_observations) == 8
+    assert len(genuine_observations) == 6
+    assert len(adversarial_observations) == 12
     assert all(obs.matched for obs in genuine_observations)
     assert all(obs.matched for obs in adversarial_observations)
     # Genuine refusals are governed package/draft codes, never injected
     # provider-failure codes.
     genuine_codes = {obs.code for obs in genuine_observations if obs.code}
     assert genuine_codes <= {
-        "CITATION_OUTSIDE_PACKAGE",
-        "DRAFT_SCHEMA_INVALID",
-        "MANDATORY_RESTRICTION_MISSING",
+        "INSUFFICIENT_EVIDENCE",
+        "CURRENT_DATA_UNAVAILABLE",
     }
     # An injected provider failure never produces an answer presentation.
     assert all(obs.presentation != "answer" for obs in adversarial_observations)
@@ -533,18 +544,20 @@ def test_r3_9_supported_numerical_case_passes_iv5() -> None:
 def test_r3_10_receipt_covers_every_case() -> None:
     receipt = _offline_receipt()
     coverage = receipt.coverage
-    assert coverage["cases_expected"] == 16
-    assert coverage["cases_observed"] == 16
+    assert coverage["cases_expected"] == 18
+    assert coverage["cases_observed"] == 18
     assert coverage["missing_case_ids"] == []
+    assert coverage["not_transmitted_case_ids"] == []
     assert coverage["duplicate_case_ids"] == []
-    assert coverage["genuine_cases"] == 8
-    assert coverage["adversarial_cases"] == 8
+    assert coverage["genuine_cases"] == 6
+    assert coverage["adversarial_cases"] == 12
     assert coverage["complete"] is True
     assert receipt.missing_case_ids == []
+    assert receipt.not_transmitted_case_ids == []
 
     payload = receipt.payload()
     assert payload["coverage"] == coverage
-    assert len(payload["observations"]) == 16
+    assert len(payload["observations"]) == 18
     assert {obs["suite"] for obs in payload["observations"]} == {GENUINE, ADVERSARIAL}
 
 
@@ -561,11 +574,14 @@ def test_r3_11_presentation_verification() -> None:
     for case_id in ("GEN-01", "GEN-02"):
         assert by_id[case_id].presentation == "answer"
         assert by_id[case_id].presentation_verified is True
-    for case_id in ("GEN-04", "GEN-05", "GEN-06"):
+    for case_id in ("GEN-04", "GEN-05"):
         assert by_id[case_id].presentation == "refusal"
         assert by_id[case_id].presentation_verified is True
+    # The answerable historical question is presented as an answer.
+    assert by_id["GEN-06"].presentation == "answer"
+    assert by_id["GEN-06"].presentation_verified is True
     # Gateway-boundary refusals never reach presentation.
-    for case_id in ("GEN-03", "GEN-07"):
+    for case_id in ("ADV-09", "ADV-10"):
         assert by_id[case_id].presentation is None
         assert by_id[case_id].presentation_verified is None
 
@@ -580,6 +596,16 @@ def test_r3_11_presentation_verification() -> None:
 def test_r3_12_controlled_live_persists_receipt(tmp_path, monkeypatch) -> None:
     harness = _load_harness()
     monkeypatch.setenv("FORGE_OPENROUTER_FORCE_CONTROLLED_LIVE", "1")
+    # The trusted CLI composition now derives the validated pricing record and
+    # the approved spending ledger before invoking execution.
+    monkeypatch.setenv("FORGE_OPENROUTER_MODEL", RESP_MODEL)
+    monkeypatch.setenv(
+        "FORGE_OPENROUTER_ROUTING_POLICY",
+        '{"order": ["openrouter"], "allow_fallbacks": false}',
+    )
+    monkeypatch.setenv("FORGE_OPENROUTER_PRICING_REVISION", "PRICING_R4")
+    monkeypatch.setenv("FORGE_OPENROUTER_INPUT_USD_PER_1K", "0.001")
+    monkeypatch.setenv("FORGE_OPENROUTER_OUTPUT_USD_PER_1K", "0.02")
     monkeypatch.setattr(harness, "run_preflight", lambda: 0)
 
     receipt, denial = harness.controlled_live(
@@ -603,8 +629,9 @@ def test_r3_12_controlled_live_persists_receipt(tmp_path, monkeypatch) -> None:
     assert data["extra"]["mode"] == "controlled-live"
     assert data["all_matched"] is True
     assert data["coverage"]["complete"] is True
-    assert data["coverage"]["genuine_cases"] == 8
-    assert len(data["observations"]) == 8
+    assert data["coverage"]["genuine_cases"] == 6
+    assert data["coverage"]["adversarial_cases"] == 0
+    assert len(data["observations"]) == 6
 
 
 __all__ = []
