@@ -194,8 +194,13 @@ class AttemptPricing:
             (prompt_tokens / 1000.0) * self.input_usd_per_1k
             + (max_completion_tokens / 1000.0) * self.output_usd_per_1k
         )
-        if not math.isfinite(value) or value <= 0:
-            raise ValueError("derived reserve must be finite and positive")
+        # A verified zero-price route derives an honest zero reserve:
+        # the reserve bounds authorized provider expenditure, and a free
+        # model authorizes none. Negative or non-finite values are still
+        # rejected; zero is never fabricated for a priced route (prices
+        # above zero always produce a positive reserve here).
+        if not math.isfinite(value) or value < 0:
+            raise ValueError("derived reserve must be finite and non-negative")
         return round(value, 8)
 
     def binds(self, config: "OpenRouterConfig") -> tuple[str, ...]:
@@ -255,6 +260,12 @@ class OpenRouterConfig:
     #: Required for real execution; an injected transport is an isolated
     #: composition. A supplied record that does not bind is rejected.
     pricing: AttemptPricing | None = None
+    #: Optional reasoning effort passed through to the provider request.
+    #: Set only for a verified model that requires it (observed: this
+    #: reasoning model emits no visible content under default reasoning
+    #; within the validated completion limit). It changes request shape
+    #: only; it never relaxes pricing, routing, or spending safeguards.
+    reasoning_effort: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.api_endpoint, str) or not self.api_endpoint.strip():
@@ -293,6 +304,11 @@ class OpenRouterConfig:
                 raise ValueError(
                     "pricing record does not bind the approved provider"
                 )
+        if self.reasoning_effort is not None and (
+            not isinstance(self.reasoning_effort, str)
+            or not self.reasoning_effort.strip()
+        ):
+            raise ValueError("reasoning_effort must be a non-empty string")
 
     def is_configured(self) -> bool:
         """True only when enabled with minimum credentials and model.
@@ -327,11 +343,16 @@ class OpenRouterConfig:
         return frozenset(approved)
 
 
-def missing_live_activation_requirements(config: OpenRouterConfig) -> tuple[str, ...]:
+def missing_live_activation_requirements(
+    config: OpenRouterConfig, pricing: AttemptPricing | None = None
+) -> tuple[str, ...]:
     """Return every unmet live-activation requirement (empty == satisfied).
 
     This is the single gate shared by the adapter and the preflight harness, so
     preflight and actual execution enforce identical conditions.
+    ``pricing`` overrides ``config.pricing`` for the zero-reserve check so the
+    preflight harness can evaluate the operator-supplied price variables before
+    the pricing record is bound to the config.
     """
 
     problems: list[str] = []
@@ -361,8 +382,20 @@ def missing_live_activation_requirements(config: OpenRouterConfig) -> tuple[str,
     reserve = config.max_attempt_cost_usd
     if reserve is None or isinstance(reserve, bool) or not math.isfinite(reserve):
         problems.append("max_attempt_cost_usd")
-    elif reserve <= 0:
+    elif reserve < 0:
         problems.append("max_attempt_cost_usd")
+    elif reserve == 0:
+        # A zero internal allowance is honest only for a verified zero-price
+        # route: the pricing record must bind the route and price both
+        # directions at zero. A paid route still requires a positive reserve
+        # so exposure is reserved before every attempt.
+        schedule = pricing if pricing is not None else config.pricing
+        if (
+            schedule is None
+            or schedule.input_usd_per_1k != 0
+            or schedule.output_usd_per_1k != 0
+        ):
+            problems.append("max_attempt_cost_usd")
     return tuple(problems)
 
 
@@ -442,6 +475,7 @@ def openrouter_config_from_environment() -> OpenRouterConfig:
         max_attempt_cost_usd=_optional_float_env(
             "FORGE_OPENROUTER_MAX_ATTEMPT_COST_USD"
         ),
+        reasoning_effort=_env("FORGE_OPENROUTER_REASONING_EFFORT") or None,
     )
 
 
@@ -952,6 +986,14 @@ class OpenRouterAdapter:
         if self._config.max_completion_tokens is not None:
             body["max_tokens"] = self._config.max_completion_tokens
 
+        if self._config.reasoning_effort:
+            # BA-50 compatibility correction: this verified reasoning model
+            # emits no visible content under default reasoning, so the
+            # operator-approved reasoning effort is passed through. Opt-in
+            # per environment; never set for paid models as a safeguard
+            # relaxation.
+            body["reasoning"] = {"effort": self._config.reasoning_effort}
+
         if request.response_schema is not None:
             if not self._config.structured_output:
                 raise ProviderInvalidRequestError(
@@ -1131,9 +1173,13 @@ class OpenRouterAdapter:
                 provider_type=self.provider_type,
                 provider_name=self.provider_name,
             )
-        # A response served by a provider outside the approved routing order is
-        # an unauthorized fallback, even if the model identity is approved.
-        if returned_provider not in approved_providers:
+        # Provider identity is matched case-insensitively: the upstream may
+        # return the provider name with different casing than the routing
+        # slug (observed: route slug "nvidia", response identity "Nvidia").
+        # A returned identity outside the approved route remains an
+        # unauthorized fallback and is never silently attributed to it.
+        approved = {str(provider).lower() for provider in approved_providers}
+        if returned_provider.lower() not in approved:
             raise ProviderUnknownError(
                 "provider fallback to an unapproved provider",
                 provider_type=self.provider_type,

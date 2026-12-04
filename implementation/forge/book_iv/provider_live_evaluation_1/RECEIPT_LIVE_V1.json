@@ -1,0 +1,157 @@
+{
+  "contract": "OPENROUTER_EVALUATION_RECEIPT_V1",
+  "implementation": "ba49-r4-openrouter-evaluation-engine",
+  "dataset_digest": "DATASET.1a7271053e662b6fc87c25d255e2c244fa03243fbd39256dbe8c3bbbc18a0ecc",
+  "approval": {
+    "enabled": true,
+    "model": "nvidia/nemotron-3.5-super-vl:free",
+    "endpoint": "https://openrouter.ai/api/v1/chat/completions",
+    "privacy_approved": true,
+    "evaluation_authorized": true,
+    "pricing_revision": "PRICING_REVISION_ZERO_OBSERVED_V1",
+    "tokenizer_revision": "TOKENIZER_REVISION_UNSPECIFIED_V1",
+    "max_completion_tokens": 2048,
+    "max_attempt_cost_usd": 0.0,
+    "structured_output": true,
+    "routing_policy": {
+      "order": [
+        "nvidia"
+      ],
+      "allow_fallbacks": false
+    },
+    "approved_providers": [
+      "nvidia"
+    ],
+    "api_key": "REDACTED"
+  },
+  "model": "nvidia/nemotron-3.5-super-vl:free",
+  "endpoint": "https://openrouter.ai/api/v1/chat/completions",
+  "live": true,
+  "total_duration_seconds": 30.75,
+  "total_attempts": 2,
+  "total_reserved_usd": 0.0,
+  "total_exposure_usd": 0.0,
+  "total_reported_provider_cost_usd": 0.0,
+  "cost_basis": "COMMITTED_EXPOSURE_NOT_BILLED_COST",
+  "halted": true,
+  "halt_reason": "unresolved billing exposure (unknown billing) after a provider attempt",
+  "all_matched": false,
+  "mismatches": [
+    "GEN-01",
+    "GEN-02"
+  ],
+  "coverage": {
+    "cases_expected": 6,
+    "cases_observed": 2,
+    "missing_case_ids": [],
+    "not_transmitted_case_ids": [
+      "GEN-03",
+      "GEN-04",
+      "GEN-05",
+      "GEN-06"
+    ],
+    "duplicate_case_ids": [],
+    "genuine_cases": 2,
+    "adversarial_cases": 0,
+    "complete": false
+  },
+  "presentation_verified": true,
+  "suites": [
+    "genuine"
+  ],
+  "ledger": {
+    "max_total_usd": 5.0,
+    "max_attempts": 10,
+    "max_attempts_per_case": 1,
+    "attempts": 2,
+    "reserved_usd": 0.0,
+    "spent_usd": 0.0,
+    "reported_cost_usd": 0.0,
+    "halted": true,
+    "halt_reason": "unresolved billing exposure (unknown billing) after a provider attempt",
+    "events": [
+      {
+        "event": "reserve",
+        "attempt": 1,
+        "reserve_usd": 0.0,
+        "reserved_usd": 0.0
+      },
+      {
+        "event": "settle_success",
+        "attempt": 1,
+        "reserve_usd": 0.0,
+        "reported_cost_usd": 0.0,
+        "exposure_usd": 0.0
+      },
+      {
+        "event": "reserve",
+        "attempt": 2,
+        "reserve_usd": 0.0,
+        "reserved_usd": 0.0
+      },
+      {
+        "event": "settle_failure",
+        "attempt": 2,
+        "reserve_usd": 0.0,
+        "exposure_usd": 0.0
+      },
+      {
+        "event": "halt",
+        "reason": "unresolved billing exposure (unknown billing) after a provider attempt"
+      }
+    ]
+  },
+  "observations": [
+    {
+      "case_id": "GEN-01",
+      "description": "answerable definition: what does rekeying mean",
+      "suite": "genuine",
+      "adversarial": false,
+      "expected": {
+        "kind": "validated_answer"
+      },
+      "outcome": "DRAFT",
+      "code": null,
+      "validation": "INSUFFICIENT_EVIDENCE",
+      "presentation": "refusal",
+      "presentation_verified": true,
+      "attempts": 1,
+      "exposure_usd": 0.0,
+      "reported_cost_usd": 0.0,
+      "matched": false
+    },
+    {
+      "case_id": "GEN-02",
+      "description": "supported numerical question: the governed 58% completion rate",
+      "suite": "genuine",
+      "adversarial": false,
+      "expected": {
+        "kind": "validated_answer"
+      },
+      "outcome": "REFUSED",
+      "code": "PROVIDER_MALFORMED",
+      "validation": null,
+      "presentation": null,
+      "presentation_verified": null,
+      "attempts": 1,
+      "exposure_usd": 0.0,
+      "reported_cost_usd": 0.0,
+      "matched": false
+    }
+  ],
+  "extra": {
+    "mode": "controlled-live",
+    "transport": "real-https",
+    "operator_force": true,
+    "budget_envelope": {
+      "max_budget_usd": 5.0,
+      "max_outbound_attempts": 10,
+      "max_attempts_per_case": 1,
+      "max_completion_tokens": 2048,
+      "max_attempt_cost_usd": 0.0,
+      "prompt_token_bound": 8192
+    },
+    "pricing_revision": "PRICING_REVISION_ZERO_OBSERVED_V1",
+    "derived_reserve_usd": 0.0
+  }
+}

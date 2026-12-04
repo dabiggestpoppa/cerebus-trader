@@ -176,7 +176,12 @@ def preflight_problems(
 ) -> list[str]:
     """Return every unmet live-activation / spending / pricing requirement."""
 
-    problems = list(missing_live_activation_requirements(config))
+    try:
+        schedule = pricing if pricing is not None else pricing_from_environment(config)
+    except ValueError:
+        schedule = None
+
+    problems = list(missing_live_activation_requirements(config, pricing=schedule))
     envelope = _budget_envelope(config)
     if not math.isfinite(float(envelope["max_budget_usd"])) or float(
         envelope["max_budget_usd"]
@@ -188,19 +193,31 @@ def preflight_problems(
         problems.append("max_outbound_attempts must be >= 1")
     if int(envelope["max_completion_tokens"]) < 1:
         problems.append("max_completion_tokens must be >= 1")
-    if not math.isfinite(float(envelope["max_attempt_cost_usd"])) or float(
-        envelope["max_attempt_cost_usd"]
-    ) <= 0:
-        problems.append("max_attempt_cost_usd must be finite and > 0")
+
+    configured = float(envelope["max_attempt_cost_usd"])
+    if not math.isfinite(configured) or configured < 0:
+        problems.append("max_attempt_cost_usd must be finite and >= 0")
+    elif configured == 0 and (
+        schedule is None
+        or schedule.input_usd_per_1k != 0
+        or schedule.output_usd_per_1k != 0
+    ):
+        # A zero internal allowance is honest only for a verified zero-price
+        # route; both pricing directions must be zero.
+        problems.append(
+            "max_attempt_cost_usd must be > 0 unless the route price is zero"
+        )
 
     try:
-        schedule = pricing if pricing is not None else pricing_from_environment(config)
-        reserve = validated_reserve(config, schedule, PROMPT_TOKEN_BOUND)
+        reserve = (
+            validated_reserve(config, schedule, PROMPT_TOKEN_BOUND)
+            if schedule is not None
+            else None
+        )
     except ValueError as exc:
         problems.append(f"pricing: {exc}")
     else:
-        configured = float(envelope["max_attempt_cost_usd"])
-        if configured + 1e-12 < reserve:
+        if reserve is not None and configured + 1e-12 < reserve:
             problems.append(
                 "max_attempt_cost_usd is below the validated pricing reserve "
                 f"(${reserve:.8f})"
@@ -236,6 +253,7 @@ def run_preflight() -> int:
         schedule = pricing_from_environment(config)
         reserve = validated_reserve(config, schedule, PROMPT_TOKEN_BOUND)
     except ValueError as exc:
+        schedule = None
         print(f"derived_pricing_reserve = unavailable ({exc})")
     else:
         print(
@@ -244,7 +262,7 @@ def run_preflight() -> int:
             f"(input ${schedule.input_usd_per_1k}/1k, output ${schedule.output_usd_per_1k}/1k)"
         )
 
-    problems = preflight_problems(config)
+    problems = preflight_problems(config, pricing=schedule)
     if problems:
         print("preflight: live activation is NOT satisfied:")
         for problem in problems:

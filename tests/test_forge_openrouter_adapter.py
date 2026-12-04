@@ -7,6 +7,8 @@ no network.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import httpx
 import json
 import socket
@@ -16,9 +18,11 @@ import pytest
 from app.forge.adapters.openrouter import (
     DEFAULT_API_ENDPOINT,
     OPENROUTER_PROVIDER_CONTRACT_V1,
+    AttemptPricing,
     OpenRouterAdapter,
     OpenRouterConfig,
     build_openrouter_adapter,
+    missing_live_activation_requirements,
     openrouter_config_from_environment,
 )
 from app.forge.providers.errors import (
@@ -810,6 +814,130 @@ def test_transport_is_called_once_per_generate() -> None:
 # ---------------------------------------------------------------------------
 # Environment-based configuration (no secrets committed)
 # ---------------------------------------------------------------------------
+
+
+# ---------------------------------------------------------------------------
+# 28. BA-50 zero-price route and reasoning-effort passthrough
+# ---------------------------------------------------------------------------
+
+
+def test_reserve_usd_allows_zero_for_verified_free_pricing() -> None:
+    schedule = AttemptPricing(
+        revision="PRICING_FREE_OBSERVED",
+        input_usd_per_1k=0,
+        output_usd_per_1k=0,
+        model="free-model-1",
+        provider="nvidia",
+    )
+    assert schedule.reserve_usd(8192, 2048) == 0.0
+
+
+def test_reserve_usd_still_rejects_negative() -> None:
+    schedule = AttemptPricing(
+        revision="PRICING_FREE_OBSERVED",
+        input_usd_per_1k=0,
+        output_usd_per_1k=0,
+        model="free-model-1",
+        provider="nvidia",
+    )
+    with pytest.raises(ValueError):
+        schedule.reserve_usd(-1, 1)
+
+
+def test_zero_internal_allowance_is_honest_only_for_zero_price_route() -> None:
+    free_config = OpenRouterConfig(
+        enabled=True,
+        api_key="sk-or-test",
+        model="free-model-1",
+        max_completion_tokens=256,
+        pricing_revision="PRICING_FREE_OBSERVED",
+        tokenizer_revision="TOKENIZER_TEST",
+        privacy_approved=True,
+        evaluation_authorized=True,
+        routing_policy={"order": ["nvidia"], "allow_fallbacks": False},
+        max_attempt_cost_usd=0,
+        approved_returned_models=frozenset({"free-model-1"}),
+        pricing=AttemptPricing(
+            revision="PRICING_FREE_OBSERVED",
+            input_usd_per_1k=0,
+            output_usd_per_1k=0,
+            model="free-model-1",
+            provider="nvidia",
+        ),
+        reasoning_effort=None,
+    )
+    assert missing_live_activation_requirements(free_config) == ()
+
+    priced_config = replace(
+        free_config,
+        pricing_revision="PRICING_PAID_OBSERVED",
+        pricing=AttemptPricing(
+            revision="PRICING_PAID_OBSERVED",
+            input_usd_per_1k=0.001,
+            output_usd_per_1k=0.02,
+            model="free-model-1",
+            provider="nvidia",
+        ),
+    )
+    assert "max_attempt_cost_usd" in missing_live_activation_requirements(priced_config)
+
+    unpriced_free_config = replace(free_config, pricing=None)
+    assert "max_attempt_cost_usd" in missing_live_activation_requirements(
+        unpriced_free_config
+    )
+
+
+def test_reasoning_effort_is_passed_through_only_when_configured() -> None:
+    captured: dict[str, object] = {}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        captured["body"] = json.loads(req.content.decode("utf-8"))
+        return _response(
+            200,
+            json_body={"id": "g", "model": "free-model-1", "choices": [
+                {"index": 0, "message": {"role": "assistant", "content": "{}"}, "finish_reason": "stop"}
+            ]},
+            request=req,
+        )
+
+    config = OpenRouterConfig(
+        enabled=True,
+        api_key="sk-or-test",
+        model="free-model-1",
+        max_completion_tokens=256,
+        pricing_revision="PRICING_FREE_OBSERVED",
+        tokenizer_revision="TOKENIZER_TEST",
+        privacy_approved=True,
+        evaluation_authorized=True,
+        routing_policy={"order": ["openrouter"], "allow_fallbacks": False},
+        max_attempt_cost_usd=0,
+        approved_returned_models=frozenset({"free-model-1"}),
+        pricing=AttemptPricing(
+            revision="PRICING_FREE_OBSERVED",
+            input_usd_per_1k=0,
+            output_usd_per_1k=0,
+            model="free-model-1",
+            provider="openrouter",
+        ),
+        reasoning_effort="low",
+    )
+    adapter = OpenRouterAdapter(config, transport=handler)
+    adapter.generate(LLMRequest(prompt="hi"), timeout_seconds=5.0)
+    assert captured["body"].get("reasoning") == {"effort": "low"}
+
+    default_captured: dict[str, object] = {}
+
+    def default_handler(req: httpx.Request) -> httpx.Response:
+        default_captured["body"] = json.loads(req.content.decode("utf-8"))
+        return _response(200, json_body={"id": "g", "model": "free-model-1", "choices": [
+            {"index": 0, "message": {"role": "assistant", "content": "{}"}, "finish_reason": "stop"}
+        ]}, request=req)
+
+    default_config = replace(config, reasoning_effort=None)
+    default_adapter = OpenRouterAdapter(default_config, transport=default_handler)
+    default_adapter.generate(LLMRequest(prompt="hi"), timeout_seconds=5.0)
+    assert "reasoning" not in default_captured["body"]
+    assert default_captured["body"]["model"] == "free-model-1"
 
 
 def test_config_from_environment_defaults_disabled(monkeypatch) -> None:
