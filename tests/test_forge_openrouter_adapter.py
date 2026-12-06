@@ -19,8 +19,11 @@ from app.forge.adapters.openrouter import (
     DEFAULT_API_ENDPOINT,
     OPENROUTER_PROVIDER_CONTRACT_V1,
     AttemptPricing,
+    AttemptTelemetry,
     OpenRouterAdapter,
     OpenRouterConfig,
+    SpendingLedger,
+    UnknownBillingExposure,
     build_openrouter_adapter,
     missing_live_activation_requirements,
     openrouter_config_from_environment,
@@ -518,7 +521,11 @@ def test_non_json_content_type_is_refused() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_structured_output_with_missing_content_is_refused() -> None:
+def test_structured_output_with_missing_content_refuses_with_billing_established() -> None:
+    """BA-50 R2 accounting independence: null content with valid billing
+    establishes billing at zero and refuses the completion without an
+    unknown-billing halt."""
+
     adapter = _adapter(
         lambda req: _response(
             200,
@@ -529,11 +536,18 @@ def test_structured_output_with_missing_content_is_refused() -> None:
         ),
         structured_output=True,
     )
-    with pytest.raises(ProviderMalformedResponseError):
-        adapter.generate(
-            LLMRequest(prompt="draft", response_schema={"type": "object", "required": ["a"]}),
-            timeout_seconds=5.0,
-        )
+    # No exception: billing is established, completion is refused.
+    response = adapter.generate(
+        LLMRequest(prompt="draft", response_schema={"type": "object", "required": ["a"]}),
+        timeout_seconds=5.0,
+    )
+    assert response.text == ""
+    assert response.structured is None
+    assert response.finish_reason == "stop"
+    assert response.usage.cost_usd == 0.0
+    assert adapter.last_attempt_telemetry is not None
+    assert adapter.last_attempt_telemetry.billing_established is True
+    assert adapter.last_attempt_telemetry.reported_cost_usd == 0.0
 
 
 # ---------------------------------------------------------------------------
@@ -541,7 +555,11 @@ def test_structured_output_with_missing_content_is_refused() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_truncated_completion_preserves_finish_reason_length() -> None:
+def test_truncated_completion_refuses_with_billing_established() -> None:
+    """BA-50 R2 accounting independence: truncated finish reason with valid
+    billing establishes billing at zero and refuses the completion without an
+    unknown-billing halt."""
+
     adapter = _adapter(
         lambda req: _response(
             200,
@@ -552,12 +570,19 @@ def test_truncated_completion_preserves_finish_reason_length() -> None:
         ),
         structured_output=True,
     )
-    with pytest.raises(ProviderMalformedResponseError):
-        # Truncated structured JSON cannot be parsed -> malformed, not success.
-        adapter.generate(
-            LLMRequest(prompt="draft", response_schema={"type": "object", "required": ["a"]}),
-            timeout_seconds=5.0,
-        )
+    # No exception: billing is established, truncated completion is refused.
+    response = adapter.generate(
+        LLMRequest(prompt="draft", response_schema={"type": "object", "required": ["a"]}),
+        timeout_seconds=5.0,
+    )
+    assert response.text == ""
+    assert response.structured is None
+    assert response.finish_reason == "length"
+    assert response.usage.cost_usd == 0.0
+    assert adapter.last_attempt_telemetry is not None
+    assert adapter.last_attempt_telemetry.billing_established is True
+    assert adapter.last_attempt_telemetry.reported_cost_usd == 0.0
+    assert adapter.last_attempt_telemetry.finish_reason == "length"
 
 
 # ---------------------------------------------------------------------------
@@ -984,3 +1009,288 @@ def test_normalization_covers_frozen_failure_classes() -> None:
     assert "authentication_failed" in FAILURE_CLASSES
     assert "malformed_response" in FAILURE_CLASSES
     assert "unknown" in FAILURE_CLASSES
+
+
+# ---------------------------------------------------------------------------
+# BA-50 R2 accounting independence
+#
+# Billing validity and answer validity are independent. A malformed or
+# refused completion must not invalidate otherwise independently established
+# billing evidence.
+# ---------------------------------------------------------------------------
+
+
+def _accounting_response(
+    *,
+    content: str | None = "{}",
+    finish_reason: str = "stop",
+    usage: dict[str, object] | None = None,
+    model: str = "free-model-1",
+    provider: str = "nvidia",
+) -> dict[str, object]:
+    body: dict[str, object] = {
+        "id": "gen-acct",
+        "model": model,
+        "provider": provider,
+        "choices": [
+            {
+                "index": 0,
+                "message": {"role": "assistant", "content": content},
+                "finish_reason": finish_reason,
+            }
+        ],
+    }
+    if usage is not None:
+        body["usage"] = usage
+    return body
+
+
+def test_valid_content_and_valid_billing_establishes_billing() -> None:
+    """Valid content + valid billing: success, billing settled."""
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        return _response(
+            200,
+            json_body=_accounting_response(
+                content='{"sections": []}',
+                usage={
+                    "prompt_tokens": 10,
+                    "completion_tokens": 20,
+                    "total_tokens": 30,
+                    "cost": 0.0,
+                },
+            ),
+            request=req,
+        )
+
+    config = OpenRouterConfig(
+        enabled=True,
+        api_key="sk-or-test",
+        model="free-model-1",
+        max_completion_tokens=256,
+        structured_output=True,
+        pricing_revision="PRICING_FREE_OBSERVED",
+        tokenizer_revision="TOKENIZER_TEST",
+        privacy_approved=True,
+        evaluation_authorized=True,
+        routing_policy={"order": ["nvidia"], "allow_fallbacks": False},
+        max_attempt_cost_usd=0,
+        approved_returned_models=frozenset({"free-model-1"}),
+        pricing=AttemptPricing(
+            revision="PRICING_FREE_OBSERVED",
+            input_usd_per_1k=0,
+            output_usd_per_1k=0,
+            model="free-model-1",
+            provider="nvidia",
+        ),
+    )
+    adapter = OpenRouterAdapter(config, transport=handler)
+    response = adapter.generate(
+        LLMRequest(prompt="hi", response_schema={"type": "object"}),
+        timeout_seconds=5.0,
+    )
+    assert response.text == '{"sections": []}'
+    assert response.structured == {"sections": []}
+    assert response.finish_reason == "stop"
+    assert response.usage.cost_usd == 0.0
+    assert adapter.last_attempt_telemetry is not None
+    assert adapter.last_attempt_telemetry.billing_established is True
+
+
+def test_null_content_and_valid_billing_refuses_completion() -> None:
+    """Null content + valid billing: billing settled, completion refused."""
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        return _response(
+            200,
+            json_body=_accounting_response(
+                content=None,
+                usage={
+                    "prompt_tokens": 10,
+                    "completion_tokens": 20,
+                    "total_tokens": 30,
+                    "cost": 0.0,
+                },
+            ),
+            request=req,
+        )
+
+    config = OpenRouterConfig(
+        enabled=True,
+        api_key="sk-or-test",
+        model="free-model-1",
+        max_completion_tokens=256,
+        structured_output=True,
+        pricing_revision="PRICING_FREE_OBSERVED",
+        tokenizer_revision="TOKENIZER_TEST",
+        privacy_approved=True,
+        evaluation_authorized=True,
+        routing_policy={"order": ["nvidia"], "allow_fallbacks": False},
+        max_attempt_cost_usd=0,
+        approved_returned_models=frozenset({"free-model-1"}),
+        pricing=AttemptPricing(
+            revision="PRICING_FREE_OBSERVED",
+            input_usd_per_1k=0,
+            output_usd_per_1k=0,
+            model="free-model-1",
+            provider="nvidia",
+        ),
+    )
+    adapter = OpenRouterAdapter(config, transport=handler)
+    response = adapter.generate(LLMRequest(prompt="hi"), timeout_seconds=5.0)
+    assert response.text == ""
+    assert response.structured is None
+    assert response.finish_reason == "stop"
+    assert response.usage.cost_usd == 0.0
+    assert adapter.last_attempt_telemetry is not None
+    assert adapter.last_attempt_telemetry.billing_established is True
+    assert adapter.last_attempt_telemetry.reported_cost_usd == 0.0
+
+
+def test_invalid_json_content_and_valid_billing_refuses_draft() -> None:
+    """Invalid JSON content + valid billing: billing settled, draft refused."""
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        return _response(
+            200,
+            json_body=_accounting_response(
+                content="{not json",
+                usage={
+                    "prompt_tokens": 10,
+                    "completion_tokens": 20,
+                    "total_tokens": 30,
+                    "cost": 0.0,
+                },
+            ),
+            request=req,
+        )
+
+    config = OpenRouterConfig(
+        enabled=True,
+        api_key="sk-or-test",
+        model="free-model-1",
+        max_completion_tokens=256,
+        structured_output=True,
+        pricing_revision="PRICING_FREE_OBSERVED",
+        tokenizer_revision="TOKENIZER_TEST",
+        privacy_approved=True,
+        evaluation_authorized=True,
+        routing_policy={"order": ["nvidia"], "allow_fallbacks": False},
+        max_attempt_cost_usd=0,
+        approved_returned_models=frozenset({"free-model-1"}),
+        pricing=AttemptPricing(
+            revision="PRICING_FREE_OBSERVED",
+            input_usd_per_1k=0,
+            output_usd_per_1k=0,
+            model="free-model-1",
+            provider="nvidia",
+        ),
+    )
+    adapter = OpenRouterAdapter(config, transport=handler)
+    response = adapter.generate(
+        LLMRequest(prompt="draft", response_schema={"type": "object"}),
+        timeout_seconds=5.0,
+    )
+    assert response.text == "{not json"
+    assert response.structured is None
+    assert response.finish_reason == "stop"
+    assert response.usage.cost_usd == 0.0
+    assert adapter.last_attempt_telemetry is not None
+    assert adapter.last_attempt_telemetry.billing_established is True
+
+
+def test_missing_content_and_missing_billing_is_unknown_billing() -> None:
+    """Missing content + missing billing: unknown billing, ledger halts."""
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        return _response(
+            200,
+            content=json.dumps(_accounting_response(content=None, usage=None)),
+            headers={"content-type": "application/json"},
+            request=req,
+        )
+
+    config = OpenRouterConfig(
+        enabled=True,
+        api_key="sk-or-test",
+        model="free-model-1",
+        max_completion_tokens=256,
+        structured_output=True,
+        pricing_revision="PRICING_FREE_OBSERVED",
+        tokenizer_revision="TOKENIZER_TEST",
+        privacy_approved=True,
+        evaluation_authorized=True,
+        routing_policy={"order": ["nvidia"], "allow_fallbacks": False},
+        max_attempt_cost_usd=0,
+        approved_returned_models=frozenset({"free-model-1"}),
+        pricing=AttemptPricing(
+            revision="PRICING_FREE_OBSERVED",
+            input_usd_per_1k=0,
+            output_usd_per_1k=0,
+            model="free-model-1",
+            provider="nvidia",
+        ),
+    )
+    adapter = OpenRouterAdapter(config, transport=handler)
+    with pytest.raises(UnknownBillingExposure):
+        adapter.generate(LLMRequest(prompt="draft", response_schema={"type": "object"}),
+                       timeout_seconds=5.0)
+    # Billing could not be established, so no LLMResponse is constructed.
+    assert adapter.last_attempt_telemetry is not None
+    assert adapter.last_attempt_telemetry.rejection_stage == "parse"
+
+
+def test_unexpected_nonzero_cost_on_free_route_halts_ledger() -> None:
+    """Nonzero reported cost on a verified free route: the ledger halts on
+    reserve overrun. A nonzero charge is never rounded to zero."""
+
+    ledger = SpendingLedger(max_total_usd=5.0, max_attempts=5)
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        return _response(
+            200,
+            json_body=_accounting_response(
+                content='{"sections": []}',
+                usage={
+                    "prompt_tokens": 10,
+                    "completion_tokens": 20,
+                    "total_tokens": 30,
+                    "cost": 0.0001,  # nonzero charge on a free route
+                },
+            ),
+            request=req,
+        )
+
+    config = OpenRouterConfig(
+        enabled=True,
+        api_key="sk-or-test",
+        model="free-model-1",
+        max_completion_tokens=256,
+        structured_output=True,
+        pricing_revision="PRICING_FREE_OBSERVED",
+        tokenizer_revision="TOKENIZER_TEST",
+        privacy_approved=True,
+        evaluation_authorized=True,
+        routing_policy={"order": ["nvidia"], "allow_fallbacks": False},
+        max_attempt_cost_usd=0,
+        approved_returned_models=frozenset({"free-model-1"}),
+        pricing=AttemptPricing(
+            revision="PRICING_FREE_OBSERVED",
+            input_usd_per_1k=0,
+            output_usd_per_1k=0,
+            model="free-model-1",
+            provider="nvidia",
+        ),
+    )
+    adapter = OpenRouterAdapter(config, transport=handler, ledger=ledger)
+    # The response parses successfully (nonzero cost is valid accounting),
+    # but settle_success halts the ledger because actual cost exceeds the
+    # zero reserve. No exception propagates from generate; the halt is on
+    # the ledger.
+    response = adapter.generate(LLMRequest(prompt="hi"), timeout_seconds=5.0)
+    assert response.usage.cost_usd == 0.0001
+    assert ledger.halted is True
+    assert "reported cost exceeded the conservative reserve" in ledger.halt_reason
+    assert adapter.last_attempt_telemetry is not None
+    assert adapter.last_attempt_telemetry.billing_established is True
+    assert adapter.last_attempt_telemetry.reported_cost_usd == 0.0001

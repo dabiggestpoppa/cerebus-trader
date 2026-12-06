@@ -219,6 +219,66 @@ class AttemptPricing:
         return tuple(problems)
 
 
+#: Narrow, redacted attempt observation record for live-inference diagnostics.
+#: Captures enough to diagnose a provider failure without retaining prompts,
+#: credentials, reasoning traces or provider error bodies. Missing fields are
+#: explicitly recorded as ``None`` or ``0`` rather than inferred.
+@dataclass
+class AttemptTelemetry:
+    """Redacted observation of one provider attempt.
+
+    Fields are populated from the transport response and usage envelope only.
+    No raw prompt, credential, provider body or reasoning trace is retained.
+    """
+
+    case_id: str | None = None
+    attempt_id: str | None = None
+    http_status: int | None = None
+    provider_generation_id: str | None = None
+    requested_model: str | None = None
+    returned_model: str | None = None
+    returned_provider: str | None = None
+    request_exposure_bytes: int | None = None
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+    reasoning_tokens: int | None = None
+    visible_completion_size: int | None = None
+    finish_reason: str | None = None
+    billing_established: bool = False
+    reported_cost_usd: float | None = None
+    latency_seconds: float | None = None
+    rejection_stage: str | None = None
+    failure_reason: str | None = None
+
+    def payload(self) -> dict[str, Any]:
+        return {
+            "case_id": self.case_id,
+            "attempt_id": self.attempt_id,
+            "http_status": self.http_status,
+            "provider_generation_id": self.provider_generation_id,
+            "requested_model": self.requested_model,
+            "returned_model": self.returned_model,
+            "returned_provider": self.returned_provider,
+            "request_exposure_bytes": self.request_exposure_bytes,
+            "prompt_tokens": self.prompt_tokens,
+            "completion_tokens": self.completion_tokens,
+            "reasoning_tokens": self.reasoning_tokens,
+            "visible_completion_size": self.visible_completion_size,
+            "finish_reason": self.finish_reason,
+            "billing_established": self.billing_established,
+            "reported_cost_usd": (
+                None if self.reported_cost_usd is None
+                else round(self.reported_cost_usd, 8)
+            ),
+            "latency_seconds": (
+                None if self.latency_seconds is None
+                else round(self.latency_seconds, 6)
+            ),
+            "rejection_stage": self.rejection_stage,
+            "failure_reason": self.failure_reason,
+        }
+
+
 def _is_unknown_model(model: str) -> bool:
     value = (model or "").strip()
     return not value or value.lower() == _UNKNOWN_MODEL
@@ -655,6 +715,10 @@ class OpenRouterAdapter:
         self._latency_seconds: float = 0.0
         self._last_effective_timeout: float = 0.0
         self.transport_calls: int = 0
+        # Redacted attempt telemetry for the most recent generate() call.
+        # Populated after every attempt (success or failure) so callers can
+        # diagnose failures without raw provider bodies.
+        self.last_attempt_telemetry: AttemptTelemetry | None = None
 
         if transport is None:
             # Real traffic: an HTTPS-only endpoint client is created per attempt
@@ -804,6 +868,14 @@ class OpenRouterAdapter:
                 )
             self._ledger.reserve(reserve_usd)  # type: ignore[arg-type]
 
+        # Redacted attempt telemetry: populated from request/response
+        # metadata only — never prompts, credentials or provider bodies.
+        telemetry = AttemptTelemetry(
+            requested_model=self._config.model,
+            request_exposure_bytes=exposure_bound,
+            latency_seconds=self._latency_seconds,
+        )
+
         try:
             # Redacted summary only: never retain the raw request or its
             # Authorization header.
@@ -876,10 +948,47 @@ class OpenRouterAdapter:
                         "unresolved billing exposure (unknown billing) after "
                         "a provider attempt"
                     )
+            # Record failure telemetry before re-raising.
+            stage = ""
+            if isinstance(exc, ProviderConfigurationError):
+                stage = "preflight"
+            elif isinstance(exc, ProviderTimeoutError):
+                stage = "transport"
+            elif isinstance(exc, ProviderUnavailableError):
+                stage = "transport"
+            elif isinstance(exc, ProviderUnknownError):
+                stage = "transport"
+            elif isinstance(exc, ProviderRateLimitedError):
+                stage = "transport"
+            elif isinstance(exc, ProviderAuthenticationFailedError):
+                stage = "transport"
+            elif isinstance(exc, ProviderUpstreamRejectedError):
+                stage = "transport"
+            elif isinstance(exc, ProviderMalformedResponseError):
+                stage = "parse"
+            elif isinstance(exc, ProviderCancelledError):
+                stage = "cancelled"
+            telemetry.rejection_stage = stage or "unknown"
+            telemetry.failure_reason = _safe_message(
+                getattr(exc, "failure_class", "unknown") or "unknown"
+            )
+            telemetry.latency_seconds = self._latency_seconds
+            self.last_attempt_telemetry = telemetry
             raise
 
         if self._ledger is not None and reserve_usd is not None:
             self._ledger.settle_success(reserve_usd, result.usage.cost_usd)
+
+        # Record successful-attempt telemetry from the parsed response.
+        telemetry.http_status = response.status_code
+        telemetry.latency_seconds = self._latency_seconds
+        telemetry.billing_established = self._billing_established
+        telemetry.reported_cost_usd = result.usage.cost_usd
+        telemetry.prompt_tokens = result.usage.prompt_tokens
+        telemetry.completion_tokens = result.usage.completion_tokens
+        telemetry.finish_reason = result.finish_reason
+        telemetry.visible_completion_size = len(result.text or "")
+        self.last_attempt_telemetry = telemetry
         return result
 
     # ------------------------------------------------------------------
@@ -1127,24 +1236,10 @@ class OpenRouterAdapter:
             if content is not None and not isinstance(content, str):
                 self._malformed()
 
-        # A truncated or missing finish reason is never upgraded to "stop".
+        # A missing finish reason is never upgraded to "stop".
         finish_reason = choice.get("finish_reason")
         if not isinstance(finish_reason, str) or not finish_reason:
             self._malformed()
-        if finish_reason in _TRUNCATING_FINISH_REASONS:
-            self._malformed()
-
-        structured: Mapping[str, Any] | None = None
-        if request.response_schema is not None:
-            if not content:
-                self._malformed()
-            try:
-                parsed = json.loads(content)
-            except (ValueError, TypeError):
-                self._malformed()
-            if not isinstance(parsed, Mapping):
-                self._malformed()
-            structured = parsed
 
         # Provider-resolved model identity must be explicitly approved.
         model = body.get("model")
@@ -1186,11 +1281,42 @@ class OpenRouterAdapter:
                 provider_name=self.provider_name,
             )
 
+        # C. Billing metadata validity is established *before* completion
+        # content validity (D) and structured draft validity (E). A malformed
+        # completion must not invalidate otherwise independently established
+        # billing evidence. If billing cannot be established, _parse_usage
+        # raises UnknownBillingExposure and the ledger halts as before.
         usage = self._parse_usage(body.get("usage"))
         self._billing_established = True
 
+        # D. Completion content validity: a truncated finish reason, null
+        # content, or invalid structured JSON refuses the completion but does
+        # NOT reclassify the attempt as unknown billing. The gateway maps
+        # structured=None to a governed refusal; billing stays settled.
+        content_refused = False
+        if finish_reason in _TRUNCATING_FINISH_REASONS:
+            content_refused = True
+
+        # E. Structured draft validity: invalid or missing JSON content
+        # refuses the draft without invalidating established billing.
+        structured: Mapping[str, Any] | None = None
+        if request.response_schema is not None:
+            if content_refused:
+                structured = None
+            elif not content:
+                structured = None
+            else:
+                try:
+                    parsed = json.loads(content)
+                except (ValueError, TypeError):
+                    parsed = None
+                if isinstance(parsed, Mapping):
+                    structured = parsed
+                else:
+                    structured = None
+
         return LLMResponse(
-            text=content or "",
+            text="" if content_refused else (content or ""),
             model=model,
             usage=usage,
             structured=structured,
@@ -1267,6 +1393,7 @@ __all__ = [
     "MAX_RESPONSE_BYTES",
     "PROMPT_TOKEN_BOUND",
     "AttemptPricing",
+    "AttemptTelemetry",
     "serialized_prompt_bound",
     "SpendingLedger",
     "UnknownBillingExposure",

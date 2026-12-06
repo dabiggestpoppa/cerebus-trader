@@ -494,18 +494,30 @@ def test_genuine_reported_zero_cost_accepted() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_truncated_finish_reason_rejected_even_when_json_parses() -> None:
+def test_truncated_finish_reason_refuses_with_billing_established() -> None:
+    """BA-50 R2 accounting independence: truncated finish reason with valid
+    billing establishes billing at zero and refuses the completion without an
+    unknown-billing halt."""
+
     def handler(req: httpx.Request) -> httpx.Response:
         return _resp(req, body=_body(content='{"a": 1}', finish="length"))
 
     adapter = OpenRouterAdapter(
         _config(), transport=httpx.MockTransport(handler)
     )
-    with pytest.raises(ProviderMalformedResponseError):
-        adapter.generate(
-            LLMRequest(prompt="hi", response_schema={"type": "object"}),
-            timeout_seconds=5.0,
-        )
+    # No exception: billing is established, truncated completion is refused.
+    response = adapter.generate(
+        LLMRequest(prompt="hi", response_schema={"type": "object"}),
+        timeout_seconds=5.0,
+    )
+    assert response.text == ""
+    assert response.structured is None
+    assert response.finish_reason == "length"
+    assert response.usage.cost_usd == 0.0001
+    assert adapter.last_attempt_telemetry is not None
+    assert adapter.last_attempt_telemetry.billing_established is True
+    assert adapter.last_attempt_telemetry.reported_cost_usd == 0.0001
+    assert adapter.last_attempt_telemetry.finish_reason == "length"
 
 
 def test_missing_finish_reason_rejected_not_defaulted_to_stop() -> None:
