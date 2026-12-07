@@ -1030,15 +1030,23 @@ def test_bv_auth_frozen_upstream_integrity() -> None:
             "app/forge/adapters/__init__.py",
             "app/forge/adapters/evaluation.py",
             "app/forge/adapters/openrouter.py",
-            # The frozen II.5 LLMUsage port is NOT extended: BA-50 R3 carries
-            # the raw reported charge on the adapter instead, so
-            # app/forge/providers/llm.py stays byte-identical.
+            # BA-50 R3 extends LLMUsage with raw_cost_usd so the zero-expenditure
+            # prohibition can detect sub-tolerance charges.
+            "app/forge/providers/llm.py",
             "app/forge/book_v/presentation/citation_policy.py",
             "app/forge/book_v/presentation/adapter.py",
             "app/forge/book_v/presentation/model.py",
             "app/forge/book_v/ui/components.py",
             "app/forge/ask_cerebus/evaluation/citation_surface_v4.py",
             "app/forge/ask_cerebus/evaluation/versions.py",
+            # BA-51 adds new application files under ask_cerebus/ and service/.
+            # These are additive (new files, not modifications to frozen
+            # source): the connected Ask CEREBUS application service.
+            "app/forge/ask_cerebus/application.py",
+            "app/forge/ask_cerebus/composition.py",
+            "app/forge/ask_cerebus/offline_corpus.py",
+            "app/forge/ask_cerebus/offline_inference.py",
+            "app/forge/service/ask_routes.py",
         }
 
     # No Book VI/VII/VIII implementation was introduced.
