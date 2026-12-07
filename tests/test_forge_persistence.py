@@ -946,7 +946,16 @@ class TestSecurity:
         client = TestClient(app)
         routes = {getattr(route, "path", "") for route in app.routes}
         forge_routes = {p for p in routes if str(p).startswith("/forge/")}
-        assert forge_routes == {"/forge/v1/health", "/forge/v1/ready", "/forge/v1/meta"}
+        assert forge_routes == {
+            "/forge/v1/health",
+            "/forge/v1/ready",
+            "/forge/v1/meta",
+            # BA-51 admission (connected_ask_api_1 ADMISSION_AMENDMENT.md
+            # §3 A-51.1). The /ask surface exposes no object, artifact, SQL or
+            # corpus route; those are asserted absent below.
+            "/forge/v1/ask",
+            "/forge/v1/ask/readiness",
+        }
         # A few representative forbidden routes must not exist.
         for forbidden in ("/forge/v1/objects", "/forge/v1/artifacts", "/forge/v1/sql", "/forge/v1/corpus"):
             assert forbidden not in routes

@@ -95,6 +95,10 @@ def _attach_forge_router() -> None:
         container=container,
     )
     app.include_router(forge_router)
+
+    # BA-51: the single Ask CEREBUS surface is attached by
+    # ``_attach_ask_router`` from its own composition. Nothing is mounted here
+    # so there is exactly one governed intelligence endpoint in the process.
     # Sub-router on_event handlers never fire once included, so lifecycle is
     # appended to the application's own startup/shutdown sequence. This does
     # not alter the existing Signal Guard startup handler below.
@@ -106,8 +110,35 @@ def _attach_forge_router() -> None:
     )
 
 
+def _attach_ask_router() -> None:
+    """Attach the connected Ask CEREBUS endpoint (BA-51).
+
+    Separate router, frozen `routes.py` untouched. Inference is the
+    deterministic offline provider until an operator composes a live one.
+    """
+
+    from app.forge.ask_cerebus.composition import build_offline_bundle
+    from app.forge.service.ask_routes import create_ask_router
+
+    bundle = build_offline_bundle()
+    app.include_router(create_ask_router(bundle=bundle))
+    logger.info(
+        "FORGE ask endpoint attached: prefix=/forge/v1/ask mode=%s corpus_generation=%s",
+        bundle.application.inference_mode,
+        bundle.corpus_generation,
+    )
+    # Local development credential for the seeded operator. It is a session
+    # bearer token issued by the real authentication service; it is printed
+    # once at startup for local use only and never returned over HTTP.
+    logger.warning(
+        "FORGE ask development credential (local only): Bearer %s",
+        bundle.dev_token,
+    )
+
+
 # Attach FORGE service skeleton at application startup.
 _attach_forge_router()
+_attach_ask_router()
 
 
 @app.on_event("startup")

@@ -722,6 +722,11 @@ class TestScopeGuards:
             "/forge/v1/health",
             "/forge/v1/ready",
             "/forge/v1/meta",
+            # BA-51 admission (connected_ask_api_1 ADMISSION_AMENDMENT.md
+            # §3 A-51.1). Exactly one governed ask endpoint; the policy
+            # markers below still forbid every administrative path.
+            "/forge/v1/ask",
+            "/forge/v1/ask/readiness",
         }
         for path in forge_paths:
             for marker in ("/users", "/sessions", "/admin", "/licenses", "/corpus", "/objects", "/entitlements"):

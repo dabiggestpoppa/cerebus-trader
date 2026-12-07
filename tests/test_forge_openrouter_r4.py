@@ -182,6 +182,76 @@ def test_a_actual_cli_composition_reaches_mocked_transport(
 
 
 # ---------------------------------------------------------------------------
+# A-extra. Attempt telemetry is serialized into the persisted receipt
+# ---------------------------------------------------------------------------
+
+
+def test_attempt_telemetry_serialized_into_receipt() -> None:
+    """The CLI-to-receipt path populates and persists all 17 telemetry fields.
+
+    Exercises the real runner (run_evaluation) through the MockTransport, not
+    merely dataclass field existence. Distinguishes unavailable measurements
+    (None) from observed zero (0).
+    """
+
+    config = offline_synthetic_config()
+    case = genuine_cases()[0]
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        return _case_response(case, req)
+
+    ledger = SpendingLedger(max_total_usd=5.0, max_attempts=1)
+    receipt = run_evaluation(
+        [case],
+        config=config,
+        transport=httpx.MockTransport(handler),
+        ledger=ledger,
+    )
+    assert receipt.all_matched, receipt.payload()
+    assert len(receipt.observations) == 1
+    obs = receipt.observations[0]
+    tel = obs.attempt_telemetry
+
+    # Case identity + attempt identity.
+    assert obs.case_id == case.case_id
+    assert tel["attempt_id"] is not None
+    # HTTP status from the mocked response.
+    assert tel["http_status"] == 200
+    # Provider generation identity from the response envelope.
+    assert tel["provider_generation_id"] == "gen-ba49"
+    # Requested (approved) and returned model.
+    assert tel["requested_model"] == config.model
+    assert tel["returned_model"] == OFFLINE_MODEL
+    # Returned downstream provider established by the route.
+    assert tel["returned_provider"] == "openrouter"
+    # Actual request exposure measured from serialized bytes.
+    assert isinstance(tel["request_exposure_bytes"], int)
+    assert tel["request_exposure_bytes"] > 0
+    # Token accounting from usage; reasoning unavailable -> None (distinct
+    # from an observed zero).
+    assert tel["prompt_tokens"] is not None and tel["prompt_tokens"] >= 0
+    assert tel["completion_tokens"] is not None and tel["completion_tokens"] >= 0
+    assert tel["reasoning_tokens"] is None
+    # Visible completion length and finish reason.
+    assert isinstance(tel["visible_completion_size"], int)
+    assert tel["finish_reason"] == "stop"
+    # Billing status and exact reported charge (distinguish zero from None).
+    assert tel["billing_established"] is True
+    assert obs.reported_cost_usd == 0.0001
+    # Latency measured by the real clock.
+    assert tel["latency_seconds"] is not None and tel["latency_seconds"] >= 0.0
+    # No rejection on a successful path.
+    assert tel["rejection_stage"] is None
+    assert tel["failure_reason"] is None
+
+    # The receipt payload carries the nested telemetry object.
+    payload_obs = receipt.payload()["observations"][0]
+    assert "attempt_telemetry" in payload_obs
+    assert payload_obs["attempt_telemetry"]["http_status"] == 200
+    assert payload_obs["attempt_telemetry"]["billing_established"] is True
+
+
+# ---------------------------------------------------------------------------
 # B. Distinct, independent genuine inference questions
 # ---------------------------------------------------------------------------
 

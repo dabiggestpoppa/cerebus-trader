@@ -990,6 +990,24 @@ def test_bv_auth_frozen_upstream_integrity() -> None:
                 # change to any frozen Book IV record, excluded like the two
                 # amendment directories above.
                 ":(exclude)implementation/forge/book_iv/provider_live_preflight_1",
+                # BA-50 R2 added a fourth additive evidence directory under
+                # book_iv (provider_live_evaluation_1); it preserves the original
+                # BA-50 execution record and must not be treated as a change to a
+                # frozen Book IV record.
+                ":(exclude)implementation/forge/book_iv/provider_live_evaluation_1",
+                # BA-50 R3 added a fifth additive evidence directory under
+                # book_iv (provider_live_evaluation_2); it holds the R2/R3
+                # accounting, telemetry and privacy evidence and is additive.
+                ":(exclude)implementation/forge/book_iv/provider_live_evaluation_2",
+                # BA-50 R3 adds a sixth additive evidence directory under
+                # book_iv (provider_live_evaluation_3) holding the configuration-B
+                # qualification preparation. It is new evidence, not a change to
+                # any frozen Book IV record.
+                ":(exclude)implementation/forge/book_iv/provider_live_evaluation_3",
+                # BA-51 adds a seventh additive evidence directory under
+                # book_iv (connected_ask_api_1) holding the admission amendment
+                # and the connected-endpoint contract. Additive evidence only.
+                ":(exclude)implementation/forge/book_iv/connected_ask_api_1",
                 "app/forge/ask_cerebus/context",
                 "app/forge/ask_cerebus/llm_gateway",
                 "app/forge/service/routes.py",
@@ -1010,11 +1028,11 @@ def test_bv_auth_frozen_upstream_integrity() -> None:
             BA45_BASELINE, ("app/forge",)
         ) <= BA45_AUTHORIZED_IV5 | {
             "app/forge/adapters/__init__.py",
-            "app/forge/adapters/openrouter.py",
-            # BA-49 R2 additive Book IV evaluation engine (offline/live runner,
-            # real clock, spending ledger composition); provider code outside
-            # the frozen llm_gateway, committed to this HEAD.
             "app/forge/adapters/evaluation.py",
+            "app/forge/adapters/openrouter.py",
+            # The frozen II.5 LLMUsage port is NOT extended: BA-50 R3 carries
+            # the raw reported charge on the adapter instead, so
+            # app/forge/providers/llm.py stays byte-identical.
             "app/forge/book_v/presentation/citation_policy.py",
             "app/forge/book_v/presentation/adapter.py",
             "app/forge/book_v/presentation/model.py",

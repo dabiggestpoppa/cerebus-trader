@@ -599,25 +599,45 @@ class SpendingLedger:
             }
         )
 
-    def settle_success(self, reserve_usd: float, actual_cost_usd: float) -> None:
+    def settle_success(
+        self,
+        reserve_usd: float,
+        actual_cost_usd: float,
+        *,
+        zero_cost_route: bool = False,
+        raw_cost_usd: float | None = None,
+    ) -> None:
+        # The zero-expenditure prohibition is evaluated against the RAW
+        # reported cost before 8-decimal rounding can collapse a sub-tolerance
+        # positive charge to observed zero. A verified zero-cost route may not
+        # report ANY positive charge, however small.
+        charge = raw_cost_usd if raw_cost_usd is not None else actual_cost_usd
         self.reserved_usd -= reserve_usd
         exposure = max(reserve_usd, actual_cost_usd)
         self.spent_usd += exposure
         self.reported_cost_usd += actual_cost_usd
         overrun = actual_cost_usd - reserve_usd > 1e-9
+        if zero_cost_route and charge > 0:
+            # Zero-expenditure prohibition: a positive charge on a free route
+            # is prohibited even when it is below the rounding/tolerance floor.
+            overrun = True
         self.events.append(
             {
                 "event": "settle_success",
                 "attempt": self.attempts,
                 "reserve_usd": round(reserve_usd, 8),
                 "reported_cost_usd": round(actual_cost_usd, 8),
+                "raw_reported_cost_usd": round(charge, 12),
                 "exposure_usd": round(exposure, 8),
             }
         )
         # Reserve overrun means the pricing-derived reserve was not
         # conservative: no further outbound attempt may be made.
         if overrun:
-            self.halt("reported cost exceeded the conservative reserve")
+            if zero_cost_route and charge > 0:
+                self.halt("prohibited positive charge on a zero-cost route")
+            else:
+                self.halt("reported cost exceeded the conservative reserve")
         elif self.spent_usd - self.max_total_usd > 1e-9:
             self.halt("spending exceeded the finite budget")
 
@@ -790,6 +810,11 @@ class OpenRouterAdapter:
         """
         self.calls += 1
         self._billing_established = False
+        # Raw provider-reported cost before 8-decimal rounding. Kept on the
+        # adapter so the frozen LLMUsage contract is not extended: the
+        # zero-expenditure prohibition must still see a sub-tolerance positive
+        # charge that rounding would otherwise collapse to observed zero.
+        self._raw_reported_cost_usd: float | None = None
         self._fail_closed_if_not_configured()
         missing = missing_live_activation_requirements(self._config)
         if missing:
@@ -875,6 +900,10 @@ class OpenRouterAdapter:
             request_exposure_bytes=exposure_bound,
             latency_seconds=self._latency_seconds,
         )
+        # Attach before parsing so _parse_response can enrich the attempt
+        # observation with the returned provider identity, generation id and
+        # reported reasoning tokens even when the completion is later refused.
+        self.last_attempt_telemetry = telemetry
 
         try:
             # Redacted summary only: never retain the raw request or its
@@ -977,13 +1006,43 @@ class OpenRouterAdapter:
             raise
 
         if self._ledger is not None and reserve_usd is not None:
-            self._ledger.settle_success(reserve_usd, result.usage.cost_usd)
+            self._ledger.settle_success(
+                reserve_usd,
+                result.usage.cost_usd,
+                zero_cost_route=(reserve_usd == 0),
+                raw_cost_usd=self._raw_reported_cost_usd,
+            )
+            if self._ledger.halted:
+                # Preserve established billing but do not publish a successful
+                # answer following a prohibited charge or a reserve overrun.
+                # The refused draft is routed to a governed refusal by the
+                # gateway; no answer text leaves this adapter.
+                telemetry.http_status = response.status_code
+                telemetry.latency_seconds = self._latency_seconds
+                telemetry.billing_established = self._billing_established
+                telemetry.reported_cost_usd = self._raw_reported_cost_usd
+                telemetry.prompt_tokens = result.usage.prompt_tokens
+                telemetry.completion_tokens = result.usage.completion_tokens
+                telemetry.finish_reason = result.finish_reason
+                telemetry.visible_completion_size = len(result.text or "")
+                telemetry.rejection_stage = "settle"
+                telemetry.failure_reason = self._ledger.halt_reason
+                self.last_attempt_telemetry = telemetry
+                return LLMResponse(
+                    text="",
+                    model=result.model,
+                    usage=result.usage,
+                    structured=None,
+                    finish_reason=result.finish_reason,
+                )
 
         # Record successful-attempt telemetry from the parsed response.
+        # Use the raw reported cost (pre-rounding) so a sub-tolerance positive
+        # charge on a zero-cost route is distinguishable from observed zero.
         telemetry.http_status = response.status_code
         telemetry.latency_seconds = self._latency_seconds
         telemetry.billing_established = self._billing_established
-        telemetry.reported_cost_usd = result.usage.cost_usd
+        telemetry.reported_cost_usd = self._raw_reported_cost_usd
         telemetry.prompt_tokens = result.usage.prompt_tokens
         telemetry.completion_tokens = result.usage.completion_tokens
         telemetry.finish_reason = result.finish_reason
@@ -1205,6 +1264,11 @@ class OpenRouterAdapter:
                 provider_name=self.provider_name,
             )
 
+        telemetry = self.last_attempt_telemetry
+
+        # A. Envelope validity: content type, JSON, object shape, error
+        # envelopes, choices and message. These checks say nothing about the
+        # completion itself.
         content_type = response.headers.get("content-type", "") or ""
         if "application/json" not in content_type.lower():
             self._malformed()
@@ -1236,12 +1300,16 @@ class OpenRouterAdapter:
             if content is not None and not isinstance(content, str):
                 self._malformed()
 
-        # A missing finish reason is never upgraded to "stop".
-        finish_reason = choice.get("finish_reason")
-        if not isinstance(finish_reason, str) or not finish_reason:
-            self._malformed()
+        # Provider-resolved generation identity (envelope evidence).
+        if telemetry is not None:
+            generation_id = body.get("id")
+            telemetry.provider_generation_id = (
+                generation_id if isinstance(generation_id, str) else None
+            )
 
-        # Provider-resolved model identity must be explicitly approved.
+        # B. Route identity: the provider-resolved model and downstream
+        # provider must be the approved route. This is established before any
+        # completion or billing judgement about this specific response.
         model = body.get("model")
         if not isinstance(model, str) or not model.strip():
             self._malformed()
@@ -1251,11 +1319,9 @@ class OpenRouterAdapter:
                 provider_type=self.provider_type,
                 provider_name=self.provider_name,
             )
+        if telemetry is not None:
+            telemetry.returned_model = model
 
-        # The actual downstream provider identity must be established and must
-        # be the approved route. A missing identity is never silently
-        # attributed to the requested route: it is unresolved routing and
-        # accounting evidence.
         approved_providers = self._config.approved_provider_set()
         if not approved_providers:
             raise ProviderConfigurationError(
@@ -1280,19 +1346,36 @@ class OpenRouterAdapter:
                 provider_type=self.provider_type,
                 provider_name=self.provider_name,
             )
+        if telemetry is not None:
+            telemetry.returned_provider = returned_provider
 
-        # C. Billing metadata validity is established *before* completion
-        # content validity (D) and structured draft validity (E). A malformed
-        # completion must not invalidate otherwise independently established
-        # billing evidence. If billing cannot be established, _parse_usage
-        # raises UnknownBillingExposure and the ledger halts as before.
+        # C. Billing validity is established *before* completion validity (D)
+        # and draft validity (E). A malformed completion must not invalidate
+        # otherwise independently established billing evidence. If billing
+        # cannot be established, _parse_usage raises UnknownBillingExposure and
+        # the ledger halts as before.
         usage = self._parse_usage(body.get("usage"))
         self._billing_established = True
+
+        # Reasoning tokens are reported separately from completion tokens; a
+        # missing or invalid reasoning count is recorded as unavailable, never
+        # inferred.
+        if telemetry is not None:
+            raw_usage = body.get("usage")
+            if isinstance(raw_usage, Mapping):
+                reasoning = _token_count(raw_usage.get("reasoning_tokens"))
+                if reasoning is not None:
+                    telemetry.reasoning_tokens = reasoning
 
         # D. Completion content validity: a truncated finish reason, null
         # content, or invalid structured JSON refuses the completion but does
         # NOT reclassify the attempt as unknown billing. The gateway maps
         # structured=None to a governed refusal; billing stays settled.
+        # A missing finish reason is never upgraded to "stop".
+        finish_reason = choice.get("finish_reason")
+        if not isinstance(finish_reason, str) or not finish_reason:
+            self._malformed()
+
         content_refused = False
         if finish_reason in _TRUNCATING_FINISH_REASONS:
             content_refused = True
@@ -1356,6 +1439,9 @@ class OpenRouterAdapter:
         if not math.isfinite(cost_value) or cost_value < 0:
             self._unknown_billing()
 
+        # The frozen LLMUsage cost field is the rounded display value; the raw
+        # charge is retained on the adapter for the prohibition comparison.
+        self._raw_reported_cost_usd = cost_value
         return LLMUsage(
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,

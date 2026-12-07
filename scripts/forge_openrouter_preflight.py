@@ -116,6 +116,31 @@ def _write_receipt(receipt: EvaluationReceipt, path: str | None) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Case selection (BA-50 R3 qualification)
+# ---------------------------------------------------------------------------
+
+
+def select_cases(cases, case_id: str):
+    """Select exactly one genuine case by id, failing closed on an unknown id.
+
+    The selector is an operator convenience for a bounded single-case
+    qualification run. It never invents a case, never widens the dataset and
+    never alters the frozen expected outcome: it returns a one-element tuple
+    drawn from the same frozen case objects the full run uses.
+    """
+
+    case_list = list(cases)
+    available = tuple(case.case_id for case in case_list)
+    if not case_id:
+        return tuple(case_list)
+    if case_id not in available:
+        raise ValueError(
+            f"unknown case id {case_id!r}; available: {', '.join(available)}"
+        )
+    return tuple(case for case in case_list if case.case_id == case_id)
+
+
+# ---------------------------------------------------------------------------
 # Pricing
 # ---------------------------------------------------------------------------
 
@@ -298,6 +323,7 @@ def controlled_live(
     cases=None,
     clock=RealClock(),
     pricing: PricingSchedule | None = None,
+    case_selector: str = "",
 ) -> tuple[EvaluationReceipt | None, str | None]:
     """Execute genuine inference through the governed gateway when authorized.
 
@@ -355,6 +381,7 @@ def controlled_live(
             "budget_envelope": envelope,
             "pricing_revision": schedule.revision,
             "derived_reserve_usd": reserve,
+            "case_selector": case_selector or None,
         },
     )
     return receipt, None
@@ -381,7 +408,9 @@ def _load_transport_module(path: str, cases):
     return builder(cases)
 
 
-def run_controlled_live(receipt_path: str = "", transport_module: str = "") -> int:
+def run_controlled_live(
+    receipt_path: str = "", transport_module: str = "", case_id: str = ""
+) -> int:
     print("== BA-49 R4 controlled-live evaluation ==")
     force = os.getenv(_FORCE_ENV, "").strip() in ("1", "true", "yes")
     print(f"{_FORCE_ENV} = {os.getenv(_FORCE_ENV) or '(unset)'}")
@@ -412,7 +441,12 @@ def run_controlled_live(receipt_path: str = "", transport_module: str = "") -> i
         f"(budget ${ledger.max_total_usd}, max attempts {ledger.max_attempts})"
     )
 
-    cases = genuine_cases()
+    try:
+        cases = select_cases(genuine_cases(), case_id)
+    except ValueError as exc:
+        return _fail(f"controlled-live blocked: case selector: {exc}")
+    if case_id:
+        print(f"case_selector         = {case_id} (single genuine case)")
     try:
         transport = (
             _load_transport_module(transport_module, cases)
@@ -431,6 +465,7 @@ def run_controlled_live(receipt_path: str = "", transport_module: str = "") -> i
         ledger=ledger,
         cases=cases,
         pricing=schedule,
+        case_selector=case_id,
     )
     if receipt is None:
         return _fail(f"controlled-live refused: {denial}")
@@ -456,13 +491,18 @@ def run_controlled_live(receipt_path: str = "", transport_module: str = "") -> i
 # ---------------------------------------------------------------------------
 
 
-def run_offline(receipt_path: str = "") -> int:
+def run_offline(receipt_path: str = "", case_id: str = "") -> int:
     """Run genuine inference and adversarial controls through the real runner."""
 
     print("== BA-49 R3 offline evaluation (httpx.MockTransport) ==")
     config = offline_synthetic_config()
 
-    genuine = genuine_cases()
+    try:
+        genuine = select_cases(genuine_cases(), case_id)
+    except ValueError as exc:
+        return _fail(f"offline blocked: case selector: {exc}")
+    if case_id:
+        print(f"case_selector          = {case_id} (adversarial controls skipped)")
     genuine_ledger = SpendingLedger(
         max_total_usd=PROPOSED_MAX_BUDGET_USD,
         max_attempts=len(genuine) + 5,
@@ -482,33 +522,41 @@ def run_offline(receipt_path: str = "") -> int:
         },
     )
 
-    adversarial = adversarial_cases()
-    adversarial_ledger = SpendingLedger(
-        max_total_usd=PROPOSED_MAX_BUDGET_USD,
-        max_attempts=1,
-        max_attempts_per_case=1,
-    )
-    adversarial_receipt = run_evaluation(
-        adversarial,
-        config=config,
-        transport=build_scripted_mock_transport(adversarial),
-        ledger=adversarial_ledger,
-        clock=RealClock(),
-        live=False,
-        ledger_per_case=True,
-        extra={
-            "mode": "offline",
-            "suite": "adversarial",
-            "transport": "httpx.MockTransport",
-        },
-    )
+    # A single-case qualification run isolates the selected genuine case; the
+    # adversarial response-injection controls remain their own offline suite
+    # and are never silently mixed into a one-case receipt.
+    receipts = [genuine_receipt]
+    if not case_id:
+        adversarial = adversarial_cases()
+        adversarial_ledger = SpendingLedger(
+            max_total_usd=PROPOSED_MAX_BUDGET_USD,
+            max_attempts=1,
+            max_attempts_per_case=1,
+        )
+        receipts.append(
+            run_evaluation(
+                adversarial,
+                config=config,
+                transport=build_scripted_mock_transport(adversarial),
+                ledger=adversarial_ledger,
+                clock=RealClock(),
+                live=False,
+                ledger_per_case=True,
+                extra={
+                    "mode": "offline",
+                    "suite": "adversarial",
+                    "transport": "httpx.MockTransport",
+                },
+            )
+        )
 
     receipt = merge_receipts(
-        [genuine_receipt, adversarial_receipt],
+        receipts,
         extra={
             "mode": "offline",
             "transport": "httpx.MockTransport",
             "genuine_ledger": genuine_ledger.payload(),
+            "case_selector": case_id or None,
         },
     )
     _print_receipt(receipt)
@@ -542,6 +590,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--case",
+        default="",
+        help=(
+            "Optional single genuine case id (for example GEN-01) for a bounded "
+            "qualification run. Unknown ids fail closed. With --mode offline "
+            "the adversarial controls are skipped."
+        ),
+    )
+    parser.add_argument(
         "--transport-module",
         default="",
         help=(
@@ -553,11 +610,11 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.mode == "offline":
-        return run_offline(args.receipt)
+        return run_offline(args.receipt, args.case)
     if args.mode == "preflight":
         return run_preflight()
     if args.mode == "controlled-live":
-        return run_controlled_live(args.receipt, args.transport_module)
+        return run_controlled_live(args.receipt, args.transport_module, args.case)
     return _fail(f"unknown mode: {args.mode}")
 
 

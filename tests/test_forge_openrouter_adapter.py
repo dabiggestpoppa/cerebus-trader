@@ -1290,7 +1290,182 @@ def test_unexpected_nonzero_cost_on_free_route_halts_ledger() -> None:
     response = adapter.generate(LLMRequest(prompt="hi"), timeout_seconds=5.0)
     assert response.usage.cost_usd == 0.0001
     assert ledger.halted is True
-    assert "reported cost exceeded the conservative reserve" in ledger.halt_reason
+    assert "prohibited positive charge on a zero-cost route" in ledger.halt_reason
     assert adapter.last_attempt_telemetry is not None
     assert adapter.last_attempt_telemetry.billing_established is True
     assert adapter.last_attempt_telemetry.reported_cost_usd == 0.0001
+
+def test_small_positive_charge_below_tolerance_triggers_prohibition() -> None:
+    """Even a tiny positive charge below rounding/tolerance on a zero-cost route
+    triggers the zero-expenditure prohibition and no answer is published.
+
+    settle_success tolerates overrun only up to 1e-9 for non-zero routes; a
+    zero-cost route must prohibit ANY positive charge regardless of size.
+    """
+    ledger = SpendingLedger(max_total_usd=5.0, max_attempts=5)
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        return _response(
+            200,
+            json_body=_accounting_response(
+                content='{"sections": []}',
+                usage={
+                    "prompt_tokens": 10,
+                    "completion_tokens": 20,
+                    "total_tokens": 30,
+                    "cost": 0.0000000004,  # 4e-10 USD, below the 1e-9 tolerance
+                },
+            ),
+            request=req,
+        )
+
+    config = OpenRouterConfig(
+        enabled=True,
+        api_key="sk-or-test",
+        model="free-model-1",
+        max_completion_tokens=256,
+        structured_output=True,
+        pricing_revision="PRICING_FREE_OBSERVED",
+        tokenizer_revision="TOKENIZER_TEST",
+        privacy_approved=True,
+        evaluation_authorized=True,
+        routing_policy={"order": ["nvidia"], "allow_fallbacks": False},
+        max_attempt_cost_usd=0,
+        approved_returned_models=frozenset({"free-model-1"}),
+        pricing=AttemptPricing(
+            revision="PRICING_FREE_OBSERVED",
+            input_usd_per_1k=0,
+            output_usd_per_1k=0,
+            model="free-model-1",
+            provider="nvidia",
+        ),
+    )
+    adapter = OpenRouterAdapter(config, transport=handler, ledger=ledger)
+
+    response = adapter.generate(
+        LLMRequest(prompt="hi", response_schema={"type": "object"}),
+        timeout_seconds=5.0,
+    )
+
+    # Billing is established and the charge is recorded honestly,
+    # but no successful answer is published: structured is refused.
+    # The frozen LLMUsage contract keeps cost_usd rounded to 8 decimals
+    # (-> 0.0). The raw reported charge is retained by the adapter and by
+    # telemetry, so a sub-tolerance positive charge stays distinguishable
+    # from an observed zero without extending the frozen port.
+    assert response.structured is None
+    assert response.text == ""
+    assert response.usage.cost_usd == 0.0
+    assert ledger.halted is True
+    assert "prohibited positive charge on a zero-cost route" in ledger.halt_reason
+    assert adapter.last_attempt_telemetry is not None
+    assert adapter.last_attempt_telemetry.billing_established is True
+    assert adapter.last_attempt_telemetry.reported_cost_usd == 0.0000000004
+
+
+def test_small_positive_charge_above_tolerance_triggers_prohibition() -> None:
+    """A positive charge above tolerance on a zero-cost route also halts
+    and publishes no answer."""
+    ledger = SpendingLedger(max_total_usd=5.0, max_attempts=5)
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        return _response(
+            200,
+            json_body=_accounting_response(
+                content='{"sections": []}',
+                usage={
+                    "prompt_tokens": 10,
+                    "completion_tokens": 20,
+                    "total_tokens": 30,
+                    "cost": 0.0001,
+                },
+            ),
+            request=req,
+        )
+
+    config = OpenRouterConfig(
+        enabled=True,
+        api_key="sk-or-test",
+        model="free-model-1",
+        max_completion_tokens=256,
+        structured_output=True,
+        pricing_revision="PRICING_FREE_OBSERVED",
+        tokenizer_revision="TOKENIZER_TEST",
+        privacy_approved=True,
+        evaluation_authorized=True,
+        routing_policy={"order": ["nvidia"], "allow_fallbacks": False},
+        max_attempt_cost_usd=0,
+        approved_returned_models=frozenset({"free-model-1"}),
+        pricing=AttemptPricing(
+            revision="PRICING_FREE_OBSERVED",
+            input_usd_per_1k=0,
+            output_usd_per_1k=0,
+            model="free-model-1",
+            provider="nvidia",
+        ),
+    )
+    adapter = OpenRouterAdapter(config, transport=handler, ledger=ledger)
+
+    response = adapter.generate(
+        LLMRequest(prompt="hi", response_schema={"type": "object"}),
+        timeout_seconds=5.0,
+    )
+    assert response.structured is None
+    assert response.text == ""
+    assert ledger.halted is True
+
+
+def test_observed_zero_does_not_trigger_prohibition() -> None:
+    """A genuine reported zero on a zero-cost route is accepted and published.
+
+    Distinguishes an observed zero from an unavailable/missing measurement.
+    """
+    ledger = SpendingLedger(max_total_usd=5.0, max_attempts=5)
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        return _response(
+            200,
+            json_body=_accounting_response(
+                content='{"sections": []}',
+                usage={
+                    "prompt_tokens": 10,
+                    "completion_tokens": 20,
+                    "total_tokens": 30,
+                    "cost": 0.0,
+                },
+            ),
+            request=req,
+        )
+
+    config = OpenRouterConfig(
+        enabled=True,
+        api_key="sk-or-test",
+        model="free-model-1",
+        max_completion_tokens=256,
+        structured_output=True,
+        pricing_revision="PRICING_FREE_OBSERVED",
+        tokenizer_revision="TOKENIZER_TEST",
+        privacy_approved=True,
+        evaluation_authorized=True,
+        routing_policy={"order": ["nvidia"], "allow_fallbacks": False},
+        max_attempt_cost_usd=0,
+        approved_returned_models=frozenset({"free-model-1"}),
+        pricing=AttemptPricing(
+            revision="PRICING_FREE_OBSERVED",
+            input_usd_per_1k=0,
+            output_usd_per_1k=0,
+            model="free-model-1",
+            provider="nvidia",
+        ),
+    )
+    adapter = OpenRouterAdapter(config, transport=handler, ledger=ledger)
+
+    response = adapter.generate(
+        LLMRequest(prompt="hi", response_schema={"type": "object"}),
+        timeout_seconds=5.0,
+    )
+    assert response.structured == {"sections": []}
+    assert response.text == '{"sections": []}'
+    assert response.usage.cost_usd == 0.0
+    assert ledger.halted is False
+

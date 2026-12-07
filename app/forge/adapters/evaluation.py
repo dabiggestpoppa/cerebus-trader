@@ -1013,6 +1013,28 @@ class CaseObservation:
     exposure_usd: float
     reported_cost_usd: float | None
     matched: bool
+    #: Redacted attempt telemetry populated from the adapter's last attempt
+    #: observation (request/response metadata only -- never prompts, credentials
+    #: or provider bodies). Missing measurements are None; observed zeros are 0.
+    attempt_id: str | None = None
+    http_status: int | None = None
+    provider_generation_id: str | None = None
+    requested_model: str | None = None
+    returned_model: str | None = None
+    returned_provider: str | None = None
+    request_exposure_bytes: int | None = None
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+    reasoning_tokens: int | None = None
+    visible_completion_size: int | None = None
+    finish_reason: str | None = None
+    billing_established: bool = False
+    rejection_stage: str | None = None
+    failure_reason: str | None = None
+    latency_seconds: float | None = None
+    #: Bundled redaction of the attempt telemetry fields above, persisted as a
+    #: nested object in the receipt payload for CLI-to-receipt traceability.
+    attempt_telemetry: dict[str, Any] | None = None
 
     def payload(self) -> dict[str, Any]:
         return {
@@ -1035,6 +1057,33 @@ class CaseObservation:
                 else round(self.reported_cost_usd, 8)
             ),
             "matched": self.matched,
+            #: Redacted attempt telemetry for CLI-to-receipt traceability.
+            "attempt_telemetry": {
+                "attempt_id": self.attempt_id,
+                "http_status": self.http_status,
+                "provider_generation_id": self.provider_generation_id,
+                "requested_model": self.requested_model,
+                "returned_model": self.returned_model,
+                "returned_provider": self.returned_provider,
+                "request_exposure_bytes": self.request_exposure_bytes,
+                "prompt_tokens": self.prompt_tokens,
+                "completion_tokens": self.completion_tokens,
+                "reasoning_tokens": self.reasoning_tokens,
+                "visible_completion_size": self.visible_completion_size,
+                "finish_reason": self.finish_reason,
+                "billing_established": self.billing_established,
+                "reported_cost_usd": (
+                    None
+                    if self.reported_cost_usd is None
+                    else round(self.reported_cost_usd, 8)
+                ),
+                "latency_seconds": (
+                    None if self.latency_seconds is None
+                    else round(self.latency_seconds, 6)
+                ),
+                "rejection_stage": self.rejection_stage,
+                "failure_reason": self.failure_reason,
+            },
         }
 
 
@@ -1252,6 +1301,69 @@ def _fresh_ledger(template: SpendingLedger) -> SpendingLedger:
     )
 
 
+def _last_attempt_telemetry(service: GatewayService) -> Any:
+    """Best-effort redaction of the openrouter adapter's last attempt telemetry.
+
+    Returns None when no openrouter provider is wired or no attempt occurred.
+    Never retains prompts, credentials, reasoning traces or provider bodies.
+    """
+
+    try:
+        provider = service._providers.get("openrouter")  # type: ignore[attr-defined]
+    except AttributeError:
+        return None
+    if provider is None:
+        return None
+    return getattr(provider, "last_attempt_telemetry", None)
+
+
+def _telemetry_kwargs(telemetry: Any) -> dict[str, Any]:
+    """Convert an AttemptTelemetry into CaseObservation keyword arguments.
+
+    Missing measurements are None; observed zeros are 0.
+    """
+
+    fields = {
+        "attempt_id": None,
+        "http_status": None,
+        "provider_generation_id": None,
+        "requested_model": None,
+        "returned_model": None,
+        "returned_provider": None,
+        "request_exposure_bytes": None,
+        "prompt_tokens": None,
+        "completion_tokens": None,
+        "reasoning_tokens": None,
+        "visible_completion_size": None,
+        "finish_reason": None,
+        "billing_established": False,
+        "rejection_stage": None,
+        "failure_reason": None,
+        "latency_seconds": None,
+    }
+    if telemetry is not None:
+        fields = {
+            "attempt_id": telemetry.attempt_id,
+            "http_status": telemetry.http_status,
+            "provider_generation_id": telemetry.provider_generation_id,
+            "requested_model": telemetry.requested_model,
+            "returned_model": telemetry.returned_model,
+            "returned_provider": telemetry.returned_provider,
+            "request_exposure_bytes": telemetry.request_exposure_bytes,
+            "prompt_tokens": telemetry.prompt_tokens,
+            "completion_tokens": telemetry.completion_tokens,
+            "reasoning_tokens": telemetry.reasoning_tokens,
+            "visible_completion_size": telemetry.visible_completion_size,
+            "finish_reason": telemetry.finish_reason,
+            "billing_established": telemetry.billing_established,
+            "rejection_stage": telemetry.rejection_stage,
+            "failure_reason": telemetry.failure_reason,
+            "latency_seconds": telemetry.latency_seconds,
+        }
+    fields["attempt_telemetry"] = dict(fields)
+    return fields
+
+
 def run_evaluation(
     cases: Iterable[EvalCase],
     *,
@@ -1299,9 +1411,19 @@ def run_evaluation(
         service = shared_service or _compose(config, transport, case_ledger, clock)
         before_attempts = case_ledger.attempts if case_ledger is not None else 0
         before_spent = case_ledger.spent_usd if case_ledger is not None else 0.0
+        telemetry: Any = None
         try:
             out = service.generate(case.package, budget=budget)
+            telemetry = _last_attempt_telemetry(service)
+            if telemetry is not None and telemetry.attempt_id is None:
+                # The gateway's attempt trace carries the authoritative attempt
+                # identity (GWA.<digest>); the transport adapter is intentionally
+                # package-agnostic, so adopt it here for receipt traceability.
+                attempts = getattr(out, "attempts", None)
+                if attempts:
+                    telemetry.attempt_id = attempts[-1].attempt_id
         except Exception as exc:  # defensive: a refusal is the governed path
+            telemetry = _last_attempt_telemetry(service)
             if (
                 case_ledger is not None
                 and case_ledger.halted
@@ -1337,6 +1459,7 @@ def run_evaluation(
                     ),
                     reported_cost_usd=None,
                     matched=False,
+                    **_telemetry_kwargs(telemetry),
                 )
             )
             continue
@@ -1420,6 +1543,7 @@ def run_evaluation(
                 #: refuses the answer; it is never inferred from exposure.
                 reported_cost_usd=provider_cost,
                 matched=_matches(case.expected, out, validation),
+                **_telemetry_kwargs(telemetry),
             )
         )
 

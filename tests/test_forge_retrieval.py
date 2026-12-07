@@ -1627,7 +1627,17 @@ class TestInternalMaterial:
 
 
 class TestBoundaryIntegrity:
-    FORGE_ROUTES = {"/forge/v1/health", "/forge/v1/ready", "/forge/v1/meta"}
+    # BA-51 admission (connected_ask_api_1 ADMISSION_AMENDMENT.md §3 A-51.1):
+    # the ratified health/ready/meta surface plus exactly one governed ask
+    # endpoint and its readiness probe. Boundary integrity still means no
+    # other route exists.
+    FORGE_ROUTES = {
+        "/forge/v1/health",
+        "/forge/v1/ready",
+        "/forge/v1/meta",
+        "/forge/v1/ask",
+        "/forge/v1/ask/readiness",
+    }
 
     def test_no_route_is_added(self) -> None:
         from fastapi.testclient import TestClient

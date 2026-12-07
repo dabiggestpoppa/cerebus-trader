@@ -1550,14 +1550,19 @@ def test_o2_no_public_qa_route_is_added():
 
     routes = {route.path for route in main_app.routes}
     forge_routes = {p for p in routes if str(p).startswith("/forge/v1")}
+    # BA-51 admission (book_iv/connected_ask_api_1/ADMISSION_AMENDMENT.md
+    # §3 A-51.1) admits exactly one endpoint pair. It is listed here so that
+    # any *other* new route still fails this equality; `/forge/v1/ask` is no
+    # longer in the forbidden tuple for that reason only.
     assert forge_routes == {
         "/forge/v1/health",
         "/forge/v1/ready",
         "/forge/v1/meta",
+        "/forge/v1/ask",
+        "/forge/v1/ask/readiness",
     }
     for forbidden in (
         "/forge/v1/answer",
-        "/forge/v1/ask",
         "/forge/v1/qa",
         "/forge/v1/query",
         "/answer",
@@ -1566,10 +1571,25 @@ def test_o2_no_public_qa_route_is_added():
         "/query",
     ):
         assert forbidden not in routes
+    # BA-51 admission: the source-level prohibition is preserved for every
+    # service module except the one module the amendment names, and even
+    # there only the two admitted route literals may appear. `routes.py`
+    # (the frozen FORGE router) is scanned exactly as before.
+    admitted_module = "ask_routes.py"
+    admitted_literals = ('"/ask"', '"/ask/readiness"')
     for source_file in (REPO_ROOT / "app" / "forge" / "service").glob(
         "*.py"
     ):
         text = source_file.read_text(encoding="utf-8")
+        if source_file.name == admitted_module:
+            # Exactly the admitted surface, nothing else.
+            present = {literal for literal in admitted_literals if literal in text}
+            assert present, "the admitted module must expose the endpoint"
+            for other in ('"/answer"', '"/qa"', '"/query"'):
+                assert other not in text, (
+                    f"{source_file.name} exposes {other}"
+                )
+            continue
         for forbidden in ('"/answer"', '"/ask"', '"/qa"', '"/query"'):
             assert forbidden not in text, (
                 f"{source_file.name} exposes {forbidden}"

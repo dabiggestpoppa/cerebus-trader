@@ -696,6 +696,12 @@ class TestAuthenticationContract:
             "/forge/v1/health",
             "/forge/v1/ready",
             "/forge/v1/meta",
+            # BA-51 admission (book_iv/connected_ask_api_1
+            # ADMISSION_AMENDMENT.md §3 A-51.1): exactly one authenticated
+            # intelligence endpoint and its readiness probe. Any other path
+            # still fails this equality.
+            "/forge/v1/ask",
+            "/forge/v1/ask/readiness",
         }
         forbidden = ("/users", "/sessions", "/admin", "/licenses", "/entitlements", "/plans")
         for path in paths:
