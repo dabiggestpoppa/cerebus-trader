@@ -1046,7 +1046,14 @@ def test_bv_auth_frozen_upstream_integrity() -> None:
             "app/forge/ask_cerebus/composition.py",
             "app/forge/ask_cerebus/offline_corpus.py",
             "app/forge/ask_cerebus/offline_inference.py",
+            "app/forge/frontend/__init__.py",
+            "app/forge/frontend/static/css/cerebus.css",
+            "app/forge/frontend/static/js/cerebus.js",
+            "app/forge/frontend/server.py",
+            "app/forge/frontend/templates/index.html",
             "app/forge/service/ask_routes.py",
+            "app/forge/service/market_feed.py",
+            "app/forge/service/market_routes.py",
         }
 
     # No Book VI/VII/VIII implementation was introduced.

@@ -1637,6 +1637,11 @@ class TestBoundaryIntegrity:
         "/forge/v1/meta",
         "/forge/v1/ask",
         "/forge/v1/ask/readiness",
+        "/forge/v1/markets",
+        "/forge/v1/markets/{instrument_id}",
+        "/forge/v1/markets/{instrument_id}/bars",
+        "/forge/v1/markets/readiness",
+        "/forge/v1/ask/session/verify",
     }
 
     def test_no_route_is_added(self) -> None:

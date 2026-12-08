@@ -117,6 +117,40 @@ def create_ask_router(*, bundle: AskBundle) -> APIRouter:
             payload["contract"] = ASK_CONTRACT
             return _envelope(request_id, 200, payload)
 
+    @router.get("/ask/session/verify", response_model=None)
+    def ask_session_verify(
+        request: Request,
+        authorization: str | None = Header(default=None, alias="Authorization"),
+        x_request_id: str | None = Header(default=None, alias="X-Request-Id"),
+    ) -> JSONResponse:
+        """Verify a restored bearer session is still valid.
+
+        Revalidates the credential on every restore/poll: revoked, expired
+        and unknown credentials are refused. An arbitrary nonempty token does
+        not unlock anything.
+        """
+        request_id = _effective_request_id(x_request_id)
+        with correlation_scope(request_id):
+            try:
+                principal = bundle.authenticate(authorization)
+            except AuthenticationFailure:
+                return _envelope(
+                    request_id,
+                    401,
+                    {"outcome": "SESSION_INVALID", "code": "SESSION_INVALID"},
+                )
+            context = bundle.context_for(principal)
+            return _envelope(
+                request_id,
+                200,
+                {
+                    "outcome": "SESSION_VALID",
+                    "authenticated": principal.authenticated,
+                    "session_id": principal.session_id,
+                    "capabilities": sorted(context.capabilities),
+                },
+            )
+
     return router
 
 

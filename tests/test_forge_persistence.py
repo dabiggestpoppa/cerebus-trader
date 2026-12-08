@@ -955,6 +955,11 @@ class TestSecurity:
             # corpus route; those are asserted absent below.
             "/forge/v1/ask",
             "/forge/v1/ask/readiness",
+            "/forge/v1/markets",
+            "/forge/v1/markets/{instrument_id}",
+            "/forge/v1/markets/{instrument_id}/bars",
+            "/forge/v1/markets/readiness",
+            "/forge/v1/ask/session/verify",
         }
         # A few representative forbidden routes must not exist.
         for forbidden in ("/forge/v1/objects", "/forge/v1/artifacts", "/forge/v1/sql", "/forge/v1/corpus"):

@@ -1,7 +1,15 @@
 /* ========================================================================
-   CEREBUS — Intelligence Terminal (BA-52)
-   Browser frontend connected to the governed POST /forge/v1/ask endpoint.
-   Same-origin FastAPI-served static script. No build step, no framework.
+   CEREBUS — Intelligence Terminal (BA-52 / BA-53)
+   Browser frontend connected to the governed Ask CEREBUS and market
+   intelligence endpoints. Same-origin FastAPI-served static script. No
+   build step, no framework.
+
+   Security (BA-53 reconciliation):
+   * Credentials live in page memory only (never sessionStorage / localStorage
+     / URLs). A reload clears the token and the operator signs in again.
+   * Session validity is revalidated against the authenticated
+     /forge/v1/ask/session/verify endpoint on restore and on each poll.
+   * Logout aborts pending requests so they cannot repopulate state.
    ======================================================================== */
 
 "use strict";
@@ -10,18 +18,30 @@
 const CONFIG = {
   base: window.location.origin,
   askPath: "/forge/v1/ask",
+  verifyPath: "/forge/v1/ask/session/verify",
   readinessPath: "/forge/v1/ask/readiness",
-  tokenStorageKey: "cerebus_session_token",
-  devNote: "Development-only: bearer token from the local FastAPI process startup log.",
+  marketsPath: "/forge/v1/markets",
+  marketPath: (instrument) => `/forge/v1/markets/${instrument}`,
+  barsPath: (instrument) => `/forge/v1/markets/${instrument}/bars`,
+  devNote:
+    "Development-only: bearer token from the local FastAPI process startup log.",
+  admission: {
+    timeframes: ["M5", "H1"],
+    maxBars: 500,
+  },
 };
 
 /* ----- state ----- */
 const state = {
-  token: null,
+  token: null,                // memory-only; never persisted to disk
   depth: "OPERATOR",
-  history: [],        // array of {id, query, response, ts}
+  history: [],                // array of {id, query, response, ts}
   currentId: null,
   isAsking: false,
+  sessionActive: false,       // false after logout; gates state repopulation
+  markets: {},                // instrument_id -> MarketView
+  marketLoading: new Set(),
+  abortController: null,      // bounds the current ask request
 };
 
 /* ----- DOM refs ----- */
@@ -40,6 +60,7 @@ const els = {
   screenModels: document.getElementById("screen-models"),
   screenResearch: document.getElementById("screen-research"),
   screenSystem: document.getElementById("screen-system"),
+  screenMarkets: document.getElementById("screen-markets"),
   questionInput: document.getElementById("question-input"),
   askBtn: document.getElementById("ask-btn"),
   askSpinner: document.getElementById("ask-spinner"),
@@ -48,72 +69,79 @@ const els = {
   answerBody: document.getElementById("answer-body"),
   historyList: document.getElementById("history-list"),
   readinessBody: document.getElementById("readiness-body"),
+  marketBody: document.getElementById("market-body"),
   toast: document.getElementById("toast"),
   toastMessage: document.getElementById("toast-message"),
 };
 
 /* ----- initialization ----- */
+function bindMobileMenu() {
+  const toggle = document.getElementById("menu-toggle");
+  const app = document.getElementById("app-shell");
+  const sidebar = document.querySelector("aside.sidebar");
+  if (!toggle || !app || !sidebar) return;
+  toggle.addEventListener("click", () => {
+    const open = !app.classList.contains("sidebar-open");
+    app.classList.toggle("sidebar-open", open);
+    sidebar.classList.toggle("open", open);
+    toggle.setAttribute("aria-expanded", String(open));
+  });
+}
+
 function init() {
-  restoreToken();
+  // Memory-only credentials: nothing is restored from storage. The operator
+  // must sign in each time the page is (re)loaded.
+  state.token = null;
+  state.sessionActive = true;
   bindNavigation();
   bindAsk();
   bindLogout();
-  if (state.token) {
-    enterApp();
-  } else {
-    showScreen("login-screen");
-  }
+  bindMobileMenu();
+  showScreen("login-screen");
+  pollSession();
   pollReadiness();
-  setInterval(pollReadiness, 30000);
+  setInterval(() => { pollSession(); pollReadiness(); }, 30000);
+
+  // Close the mobile sidebar when navigating away from it.
+  const originalShow = showScreen;
+  showScreen = function (id) {
+    originalShow(id);
+    const app = document.getElementById("app-shell");
+    if (app) app.classList.remove("sidebar-open");
+    const sidebar = document.querySelector("aside.sidebar");
+    if (sidebar) sidebar.classList.remove("open");
+  };
 }
 
-/* ----- authentication (session-local, development only) ----- */
-function restoreToken() {
-  try {
-    const raw = sessionStorage.getItem(CONFIG.tokenStorageKey);
-    if (raw) state.token = raw;
-  } catch (_) {
-    // sessionStorage unavailable; operate without persisted token.
-  }
-}
-
-function persistToken(token) {
-  try {
-    sessionStorage.setItem(CONFIG.tokenStorageKey, token);
-  } catch (_) {
-    // ignore
-  }
-}
+/* ----- authentication (session-local, memory-only, development only) ----- */
 
 function clearToken() {
   state.token = null;
-  try {
-    sessionStorage.removeItem(CONFIG.tokenStorageKey);
-  } catch (_) {
-    // ignore
-  }
 }
 
 async function handleLogin() {
+  if (!state.sessionActive) return;
   const raw = els.tokenInput.value.trim();
   if (!raw) {
     showStatus("Paste the bearer token printed by the local FastAPI startup log.", "error");
     return;
   }
-  // Accept both "Bearer <token>" and a raw token.
   const token = raw.startsWith("Bearer ") ? raw.slice(7).trim() : raw;
   setLoginBusy(true);
   try {
-    // Probe the endpoint with a harmless readiness call to validate the session.
-    const res = await fetch(`${CONFIG.base}${CONFIG.readinessPath}`, {
-      headers: { Authorization: `Bearer ${token}` },
-      cache: "no-store",
+    // Revalidate through the authenticated session-verify endpoint, not the
+    // unauthenticated readiness probe. An arbitrary nonempty token is refused.
+    const res = await fetch(`${CONFIG.base}${CONFIG.verifyPath}`, {
+      headers: { Authorization: `Bearer ${token}`, "Cache-Control": "no-store" },
     });
+    if (!state.sessionActive) return;
     if (res.ok) {
-      state.token = token;
-      persistToken(token);
-      enterApp();
-      return;
+      const body = await res.json().catch(() => ({}));
+      if (body.outcome === "SESSION_VALID") {
+        state.token = token;
+        enterApp();
+        return;
+      }
     }
     if (res.status === 401) {
       showStatus("Credential rejected by the server. Copy the full Bearer token from the local startup log.", "error");
@@ -134,12 +162,15 @@ function setLoginBusy(busy) {
 }
 
 function enterApp() {
+  if (!state.sessionActive) return;
   els.loginScreen.style.display = "none";
   els.appShell.style.display = "grid";
   els.userLabel.textContent = "local operator";
   showScreen("screen-ask");
   refreshHistory();
+  pollSession();
   pollReadiness();
+  pollMarkets();
 }
 
 function bindLogout() {
@@ -147,15 +178,48 @@ function bindLogout() {
 }
 
 function handleLogout() {
-  clearToken();
+  // Mark the session inactive first so any in-flight request cannot
+  // repopulate state once it resolves.
+  state.sessionActive = false;
+  state.token = null;
+  if (state.abortController) {
+    try { state.abortController.abort(); } catch (_) {}
+    state.abortController = null;
+  }
   els.appShell.style.display = "none";
   els.loginScreen.style.display = "flex";
   els.tokenInput.value = "";
   els.loginStatus.textContent = "";
   state.history = [];
   state.currentId = null;
+  state.markets = {};
   refreshHistory();
   renderAnswer(null);
+  renderMarketDashboard();
+}
+
+/* ----- session revalidation (authenticated) ----- */
+
+async function pollSession() {
+  if (!state.sessionActive || !state.token) return;
+  try {
+    const res = await fetch(`${CONFIG.base}${CONFIG.verifyPath}`, {
+      headers: { Authorization: `Bearer ${state.token}`, "Cache-Control": "no-store" },
+    });
+    if (res.status === 401 || res.status === 403) {
+      // Session expired or revoked: clear memory-only credential and return
+      // to the login screen. No state is persisted.
+      handleLogout();
+      return;
+    }
+    if (!res.ok) {
+      handleLogout();
+      return;
+    }
+  } catch (_) {
+    // Network failure: keep the current token but do not silently upgrade
+    // state; the next poll will revalidate.
+  }
 }
 
 /* ----- navigation ----- */
@@ -167,7 +231,7 @@ function bindNavigation() {
       els.navItems.forEach((i) => i.classList.remove("active"));
       item.classList.add("active");
       showScreen(target);
-      if (target === "screen-system") renderSystem();
+      if (target === "screen-system") { renderSystem(); pollReadiness(); }
       if (target === "screen-markets") renderMarketDashboard();
       if (target === "screen-ask") refreshHistory();
     });
@@ -194,10 +258,16 @@ function bindAsk() {
 async function askQuestion() {
   const query = els.questionInput.value.trim();
   if (!query || state.isAsking) return;
-  if (!state.token) {
+  if (!state.token || !state.sessionActive) {
     showStatus("No session credential. Sign in first.", "error");
     return;
   }
+
+  // Abort any previous ask so it cannot repopulate state.
+  if (state.abortController) {
+    try { state.abortController.abort(); } catch (_) {}
+  }
+  state.abortController = new AbortController();
 
   setAsking(true);
   els.questionInput.disabled = true;
@@ -215,13 +285,16 @@ async function askQuestion() {
         "Cache-Control": "no-store",
       },
       body: JSON.stringify({ query, detail: null }),
+      signal: state.abortController.signal,
     });
 
     const body = await res.json().catch(() => ({}));
     const entry = { id, query, status: res.status, body, ts: new Date().toISOString() };
-    state.history.unshift(entry);
-    if (state.history.length > 50) state.history.pop();
-    refreshHistory();
+    if (state.sessionActive) {
+      state.history.unshift(entry);
+      if (state.history.length > 50) state.history.pop();
+      refreshHistory();
+    }
 
     if (!res.ok) {
       renderHttpError(res.status, body);
@@ -229,6 +302,8 @@ async function askQuestion() {
     }
     renderAnswer(body);
   } catch (err) {
+    if (err.name === "AbortError") return;
+    if (!state.sessionActive) return;
     renderAnswer({
       contract: "FORGE_ASK_CEREBUS_HTTP_V1",
       request_id: id,
@@ -238,6 +313,7 @@ async function askQuestion() {
       data: { outcome: "CONNECTION_FAILED", detail: err.message || String(err), plan_id: "", package_id: "", route_id: "" },
     });
   } finally {
+    state.abortController = null;
     setAsking(false);
     els.questionInput.disabled = false;
     els.questionInput.focus();
@@ -297,10 +373,9 @@ function renderAnswer(envelope) {
   }
 
   const data = envelope.data || {};
-  const isRefusal = envelope.outcome === "REFUSAL" || data.outcome === "GOVERNED_REFUSAL" || envelope.outcome === "PROVIDER_REFUSAL" || envelope.outcome === "AUTHENTICATION_REQUIRED" || envelope.outcome === "CAPABILITY_REQUIRED" || envelope.outcome === "MALFORMED_REQUEST" || envelope.outcome === "INTERNAL_ERROR" || envelope.outcome === "RETRIEVAL_REFUSAL";
+  const isRefusal = envelope.outcome === "REFUSAL" || data.outcome === "GOVERNED_REFUSAL" || envelope.outcome === "PROVIDER_REFUSAL" || envelope.outcome === "AUTHENTICATION_REQUIRED" || envelope.outcome === "CAPABILITY_REQUIRED" || envelope.outcome === "MALFORMED_REQUEST" || envelope.outcome === "INTERNAL_ERROR" || envelope.outcome === "RETRIEVAL_REFUSAL" || envelope.outcome === "SESSION_INVALID";
   const depth = data.depth || "OPERATOR";
 
-  // Header strip: outcome + depth + request id
   const strip = document.createElement("div");
   strip.className = "answer-strip";
   strip.style.cssText = "display:flex;align-items:center;gap:0.75rem;margin-bottom:0.75rem;padding-bottom:0.5rem;border-bottom:1px solid var(--border);flex-wrap:wrap;";
@@ -326,13 +401,11 @@ function renderAnswer(envelope) {
     return;
   }
 
-  // Validated answer
   const answerId = document.createElement("div");
   answerId.style.cssText = "font-size:0.7rem;color:var(--text-dim);margin-bottom:0.75rem;";
   answerId.textContent = `answer_id: ${data.answer_id || "—"}`;
   container.appendChild(answerId);
 
-  // Sections
   if (data.sections && data.sections.length) {
     const sectionsEl = document.createElement("div");
     sectionsEl.className = "sections";
@@ -340,7 +413,6 @@ function renderAnswer(envelope) {
     container.appendChild(sectionsEl);
   }
 
-  // Claims
   if (data.claims && data.claims.length) {
     const claimsEl = document.createElement("div");
     claimsEl.className = "claims";
@@ -348,7 +420,6 @@ function renderAnswer(envelope) {
     container.appendChild(claimsEl);
   }
 
-  // Citations (expandable)
   if (data.citations && data.citations.length) {
     const citationsEl = document.createElement("div");
     citationsEl.className = "citations";
@@ -356,7 +427,6 @@ function renderAnswer(envelope) {
     container.appendChild(citationsEl);
   }
 
-  // Numbers (numerical evidence)
   if (data.numbers && data.numbers.length) {
     const numbersEl = document.createElement("div");
     numbersEl.className = "numbers";
@@ -364,7 +434,6 @@ function renderAnswer(envelope) {
     container.appendChild(numbersEl);
   }
 
-  // Limitations
   if (data.limitations && data.limitations.length) {
     const limitationsEl = document.createElement("div");
     limitationsEl.className = "limitations";
@@ -488,8 +557,9 @@ function refreshHistory() {
   });
 }
 
-/* ----- readiness dashboard ----- */
+/* ----- readiness dashboard (observed backend dependency state) ----- */
 async function pollReadiness() {
+  if (!state.sessionActive) return;
   try {
     const headers = state.token ? { Authorization: `Bearer ${state.token}`, "Cache-Control": "no-store" } : { "Cache-Control": "no-store" };
     const res = await fetch(`${CONFIG.base}${CONFIG.readinessPath}`, { headers });
@@ -498,8 +568,10 @@ async function pollReadiness() {
       return;
     }
     const body = await res.json();
+    if (!state.sessionActive) return;
     renderReadiness(body);
   } catch (err) {
+    if (!state.sessionActive) return;
     els.readinessBody.innerHTML = `<div class="empty-state">Unable to reach readiness endpoint.</div>`;
   }
 }
@@ -514,6 +586,7 @@ function renderReadiness(body) {
     { key: "validator", label: "IV.5 validator", sub: deps.validator ? deps.validator.contract : "—" },
     { key: "presentation", label: "Book V presentation", sub: deps.presentation ? deps.presentation.service : "—" },
     { key: "authentication", label: "Authentication", sub: "" },
+    { key: "market_data", label: "Market data", sub: deps.market_data ? deps.market_data.status : "not connected" },
   ];
   let html = "";
   for (const row of rows) {
@@ -543,34 +616,163 @@ function renderSystem() {
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:1rem;">
       <div class="readiness-card"><h3>Application</h3><div class="readiness-status"><span class="status-dot ready"></span><span>available</span></div><div class="readiness-detail">CEREBUS Signal Guard + FORGE Ask endpoint</div></div>
       <div class="readiness-card"><h3>Canonical intelligence</h3><div class="readiness-status"><span class="status-dot ready"></span><span>deterministic-offline</span></div><div class="readiness-detail">Offline provider, synthetic corpus only</div></div>
-      <div class="readiness-card"><h3>Retrieval</h3><div class="readiness-status"><span class="status-dot ready"></span><span>AskCerebusRetrievalService</span></div><div class="readiness-detail">Published generation, authorized retrieval</div></div>
-      <div class="readiness-card"><h3>Offline provider</h3><div class="readiness-status"><span class="status-dot ready"></span><span>deterministic-offline-v1</span></div><div class="readiness-detail">No network, no credential, no randomness</div></div>
+      <div class="readiness-card"><h3>Market data feed</h3><div class="readiness-status"><span class="status-dot unavailable"></span><span>NOT_CONFIGURED</span></div><div class="readiness-detail">XAUUSD / SPX / ETHUSD unavailable until an operator provisions a licensed feed</div></div>
       <div class="readiness-card"><h3>Live provider</h3><div class="readiness-status"><span class="status-dot unavailable"></span><span>disabled by default</span></div><div class="readiness-detail">Requires explicit operator authorization</div></div>
-      <div class="readiness-card"><h3>Market data</h3><div class="readiness-status"><span class="status-dot unavailable"></span><span>not connected</span></div><div class="readiness-detail">XAUUSD / SPX / ETHUSD show unavailable until connected</div></div>
       <div class="readiness-card"><h3>Production deployment</h3><div class="readiness-status"><span class="status-dot unavailable"></span><span>not authorized</span></div><div class="readiness-detail">Local development only; no public deployment</div></div>
     </div>
   `;
 }
 
-/* ----- market dashboard foundations ----- */
+/* ----- market dashboard (connected to the governed market service) ----- */
+async function pollMarkets() {
+  if (!state.sessionActive) return;
+  try {
+    const res = await fetch(`${CONFIG.base}${CONFIG.marketsPath}`, {
+      headers: { Authorization: `Bearer ${state.token}`, "Cache-Control": "no-store" },
+    });
+    if (!state.sessionActive) return;
+    if (!res.ok) {
+      renderMarketError(`markets list returned ${res.status}`);
+      return;
+    }
+    const body = await res.json();
+    if (!state.sessionActive) return;
+    const instruments = (body.instruments || []).map((i) => i.instrument_id);
+    // Load the priority instruments in parallel.
+    await Promise.all(instruments.map((id) => loadMarketView(id)));
+    renderMarketDashboard();
+  } catch (err) {
+    if (!state.sessionActive) return;
+    renderMarketError(`unable to reach markets endpoint: ${err.message || err}`);
+  }
+}
+
+async function loadMarketView(instrumentId) {
+  if (!state.sessionActive) return;
+  state.marketLoading.add(instrumentId);
+  try {
+    const res = await fetch(`${CONFIG.base}${CONFIG.marketPath(instrumentId)}`, {
+      headers: { Authorization: `Bearer ${state.token}`, "Cache-Control": "no-store" },
+    });
+    if (!state.sessionActive) return;
+    if (res.ok) {
+      state.markets[instrumentId] = await res.json();
+    } else {
+      state.markets[instrumentId] = { instrument_id: instrumentId, state: "UNAVAILABLE", data: { outcome: "REQUEST_FAILED", detail: `HTTP ${res.status}` } };
+    }
+  } catch (err) {
+    if (!state.sessionActive) return;
+    state.markets[instrumentId] = { instrument_id: instrumentId, state: "UNAVAILABLE", data: { outcome: "REQUEST_FAILED", detail: err.message || String(err) } };
+  } finally {
+    state.marketLoading.delete(instrumentId);
+  }
+}
+
+function renderMarketError(message) {
+  const container = els.marketBody;
+  if (!container) return;
+  container.innerHTML = `<div class="market-card"><div class="market-header"><div class="market-symbol">Markets</div><div class="market-status unavailable">error</div></div><div class="market-value">—</div><div class="market-note">${escapeHtml(message)}</div></div>`;
+}
+
 function renderMarketDashboard() {
-  const container = document.getElementById("market-body");
+  const container = els.marketBody;
   if (!container) return;
   const symbols = ["XAUUSD", "SPX", "ETHUSD"];
   let html = "";
   for (const sym of symbols) {
-    html += `
-      <div class="market-card">
-        <div class="market-header">
-          <div class="market-symbol">${sym}</div>
-          <div class="market-status unavailable">unavailable</div>
-        </div>
-        <div class="market-value">—</div>
-        <div class="market-note">No live market provider connected. State shown until actual data is connected.</div>
-      </div>
-    `;
+    const entry = state.markets[sym];
+    if (!entry || entry.state === "UNAVAILABLE") {
+      html += renderMarketCard(sym, null);
+      continue;
+    }
+    const body = entry.data || entry;
+    if (body.outcome && body.outcome !== "OK") {
+      html += renderMarketCard(sym, null, `provider failure: ${escapeHtml(body.detail || "")}`);
+      continue;
+    }
+    html += renderMarketCard(sym, body);
   }
   container.innerHTML = html;
+  // Render charts for instruments that have bar data.
+  symbols.forEach((sym) => {
+    const canvas = document.getElementById(`chart-${sym}`);
+    if (canvas) drawChart(canvas, sym);
+  });
+}
+
+function renderMarketCard(sym, view, errorNote) {
+  const unavailable = !view || errorNote;
+  const stateLabel = view ? (view.state || "UNAVAILABLE") : "UNAVAILABLE";
+  const stateClass = stateLabel === "READY" ? "ready" : stateLabel === "DELAYED" ? "delayed" : "unavailable";
+  const price = view && view.last_price ? view.last_price : "—";
+  const provider = view && view.provider ? view.provider : "—";
+  const freshness = view && view.freshness ? view.freshness : "NO_OBSERVATION";
+  const session = view && view.session_state ? view.session_state : "—";
+  const model = view && view.active_model ? view.active_model : "not encoded";
+  const bias = view && view.directional_bias ? view.directional_bias : { side: null, source: "not_encoded" };
+  const evidence = view ? (view.evidence_available ? "yes" : "no") : "no";
+  const synthetic = view && view.data_is_synthetic ? "SYNTHETIC FIXTURE" : (view && view.data_is_recorded_fixture ? "RECORDED FIXTURE" : "");
+  const fixtureTag = synthetic ? `<div class="fixture-tag">${escapeHtml(synthetic)}</div>` : "";
+  const note = errorNote
+    ? `<div class="market-note error">${escapeHtml(errorNote)}</div>`
+    : `<div class="market-note">provider: ${escapeHtml(provider)} · freshness: ${escapeHtml(freshness)} · session: ${escapeHtml(session)} · model: ${escapeHtml(model)} · bias: ${escapeHtml(String(bias.side || "none"))} (${escapeHtml(bias.source)}) · evidence: ${escapeHtml(evidence)}</div>${fixtureTag}<canvas id="chart-${sym}" class="market-chart" width="260" height="90"></canvas>`;
+  return `
+    <div class="market-card">
+      <div class="market-header">
+        <div class="market-symbol">${escapeHtml(sym)}</div>
+        <div class="market-status ${stateClass}">${escapeHtml(stateLabel)}</div>
+      </div>
+      <div class="market-value">${escapeHtml(price)}</div>
+      ${note}
+    </div>
+  `;
+}
+
+function drawChart(canvas, symbol) {
+  if (!state.token) return;
+  const view = state.markets[symbol];
+  if (!view || view.state !== "READY") return;
+  // Bars are fetched on demand per instrument; render what is available.
+  fetchBars(symbol, "M5").then((bars) => {
+    if (!state.sessionActive || !canvas.isConnected) return;
+    if (!bars || bars.length === 0) return;
+    const ctx = canvas.getContext("2d");
+    const dpr = window.devicePixelRatio || 1;
+    const rect = canvas.getBoundingClientRect();
+    canvas.width = rect.width * dpr;
+    canvas.height = rect.height * dpr;
+    ctx.scale(dpr, dpr);
+    ctx.clearRect(0, 0, rect.width, rect.height);
+    const w = rect.width;
+    const h = rect.height;
+    const closes = bars.map((b) => parseFloat(b.close));
+    const min = Math.min(...closes);
+    const max = Math.max(...closes);
+    const range = max - min || 1;
+    const step = w / (closes.length - 1 || 1);
+    ctx.beginPath();
+    ctx.strokeStyle = "var(--gold)";
+    ctx.lineWidth = 1.5;
+    closes.forEach((c, i) => {
+      const x = i * step;
+      const y = h - ((c - min) / range) * h;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+  }).catch(() => {});
+}
+
+async function fetchBars(symbol, timeframe) {
+  try {
+    const res = await fetch(`${CONFIG.base}${CONFIG.barsPath(symbol)}?timeframe=${encodeURIComponent(timeframe)}`, {
+      headers: { Authorization: `Bearer ${state.token}`, "Cache-Control": "no-store" },
+    });
+    if (!res.ok) return null;
+    const body = await res.json();
+    return body.bars || null;
+  } catch (_) {
+    return null;
+  }
 }
 
 /* ----- toast ----- */

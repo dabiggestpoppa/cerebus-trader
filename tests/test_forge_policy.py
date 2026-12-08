@@ -727,6 +727,11 @@ class TestScopeGuards:
             # markers below still forbid every administrative path.
             "/forge/v1/ask",
             "/forge/v1/ask/readiness",
+            "/forge/v1/markets",
+            "/forge/v1/markets/{instrument_id}",
+            "/forge/v1/markets/{instrument_id}/bars",
+            "/forge/v1/markets/readiness",
+            "/forge/v1/ask/session/verify",
         }
         for path in forge_paths:
             for marker in ("/users", "/sessions", "/admin", "/licenses", "/corpus", "/objects", "/entitlements"):

@@ -926,6 +926,19 @@ def test_only_authorized_frozen_files_changed():
         # BA-49 R2 additive Book IV evaluation engine (offline/live runner,
         # real clock, spending ledger composition).
         "app/forge/adapters/evaluation.py",
+        # BA-53 authorized additions (connected market intelligence):
+        #   app/forge/service/market_routes.py  -- governed /forge/v1/markets HTTP boundary
+        #   app/forge/service/ask_routes.py     -- session-verify endpoint (security reconciliation)
+        #   app/forge/ask_cerebus/composition.py -- dev operator provisioning gated on dev environment
+        #   app/forge/frontend/static/js/cerebus.js -- frontend security reconciliation + market integration
+        #   app/forge/frontend/static/css/cerebus.css -- mobile navigation (hamburger drawer) for responsive markets screen
+        #   app/forge/frontend/templates/index.html -- mobile hamburger toggle button
+        "app/forge/service/market_routes.py",
+        "app/forge/service/ask_routes.py",
+        "app/forge/ask_cerebus/composition.py",
+        "app/forge/frontend/static/js/cerebus.js",
+        "app/forge/frontend/static/css/cerebus.css",
+        "app/forge/frontend/templates/index.html",
     }
     changed = set(_git_diff_head("app/forge").splitlines()) if _git_diff_head("app/forge") else set()
     unexpected = changed - BA43_AUTHORIZED

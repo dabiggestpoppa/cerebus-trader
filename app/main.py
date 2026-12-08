@@ -133,18 +133,38 @@ def _attach_ask_router() -> None:
         bundle.application.inference_mode,
         bundle.corpus_generation,
     )
-    # Local development credential for the seeded operator. It is a session
-    # bearer token issued by the real authentication service; it is printed
-    # once at startup for local use only and never returned over HTTP.
-    logger.warning(
-        "FORGE ask development credential (local only): Bearer %s",
-        bundle.dev_token,
+    # BA-53 security reconciliation (B): the development credential is logged
+    # only in a development environment; never in production or non-dev.
+    if bundle.dev_token:
+        logger.warning(
+            "FORGE ask development credential (local only): Bearer %s",
+            bundle.dev_token,
+        )
+
+
+# BA-53: attach the governed market intelligence surface (separate router,
+# frozen routes.py untouched). Auth + capability gated; readiness is anonymous.
+def _attach_market_router() -> None:
+    """Attach the connected market intelligence endpoint (BA-53)."""
+
+    from app.forge.service.market_routes import create_market_router
+    from app.forge.service.market_feed import build_market_feed
+    from app.forge.market_data_ingest.registry import build_ingest_registry
+
+    registry = build_ingest_registry()
+    feed = build_market_feed(registry)
+    container = _build_forge_container()
+    app.include_router(create_market_router(feed=feed, authentication=container.authentication))
+    logger.info(
+        "FORGE market endpoint attached: prefix=/forge/v1/markets status=%s",
+        feed.readiness()["status"],
     )
 
 
 # Attach FORGE service skeleton at application startup.
 _attach_forge_router()
 _attach_ask_router()
+_attach_market_router()
 
 
 @app.on_event("startup")

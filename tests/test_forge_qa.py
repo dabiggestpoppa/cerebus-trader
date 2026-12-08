@@ -1560,6 +1560,11 @@ def test_o2_no_public_qa_route_is_added():
         "/forge/v1/meta",
         "/forge/v1/ask",
         "/forge/v1/ask/readiness",
+        "/forge/v1/markets",
+        "/forge/v1/markets/{instrument_id}",
+        "/forge/v1/markets/{instrument_id}/bars",
+        "/forge/v1/markets/readiness",
+        "/forge/v1/ask/session/verify",
     }
     for forbidden in (
         "/forge/v1/answer",

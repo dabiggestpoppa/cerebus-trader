@@ -702,6 +702,11 @@ class TestAuthenticationContract:
             # still fails this equality.
             "/forge/v1/ask",
             "/forge/v1/ask/readiness",
+            "/forge/v1/markets",
+            "/forge/v1/markets/{instrument_id}",
+            "/forge/v1/markets/{instrument_id}/bars",
+            "/forge/v1/markets/readiness",
+            "/forge/v1/ask/session/verify",
         }
         forbidden = ("/users", "/sessions", "/admin", "/licenses", "/entitlements", "/plans")
         for path in paths:

@@ -49,6 +49,7 @@ from app.forge.policy import (
     CAPABILITY_MODEL_READ_OPERATOR,
     AuthorizationContext,
 )
+from app import config
 from app.forge.providers.fakes import SimulatedClock
 from app.forge.service.authentication import AuthenticationFailure, ForgeAuthenticationService
 
@@ -206,13 +207,21 @@ def build_offline_bundle() -> AskBundle:
     """
 
     index, gateway = build_demo_index()
-    user = ForgeUser.create(
-        roles=frozenset({IdentityRole.RESEARCH_ADMIN}),
-        display_label="Local development operator",
-    )
-    gateway.create_user(user)
     authentication = ForgeAuthenticationService(gateway)
-    issued = authentication.open_session(user, ttl=timedelta(days=30))
+
+    # BA-53 security reconciliation (B): synthetic operator provisioning and
+    # its credential are a development-only composition. In any non-development
+    # environment no operator is provisioned, no bearer token is issued and
+    # nothing is logged, so an arbitrary nonempty token cannot unlock the app.
+    dev_token = ""
+    if config.ENVIRONMENT == "dev":
+        user = ForgeUser.create(
+            roles=frozenset({IdentityRole.RESEARCH_ADMIN}),
+            display_label="Local development operator",
+        )
+        gateway.create_user(user)
+        issued = authentication.open_session(user, ttl=timedelta(days=30))
+        dev_token = issued.bearer_token
 
     dependencies = AskDependencies(
         retrieval=AskCerebusRetrievalService(index),
@@ -230,13 +239,15 @@ def build_offline_bundle() -> AskBundle:
         readiness=lambda: readiness_payload(
             dependencies=dependencies,
             corpus_generation=index.generation_number,
-            authentication="ready",
-            extra={"dev_credential": "FORGE_ASK_DEV_TOKEN"},
+            authentication="ready" if config.ENVIRONMENT == "dev" else "not_configured",
+            extra={"dev_credential": "FORGE_ASK_DEV_TOKEN"}
+            if config.ENVIRONMENT == "dev"
+            else None,
         ),
         corpus_generation=index.generation_number,
         # The issued token is the local development credential. It is never
         # returned in an HTTP response and never written to a receipt.
-        dev_token=issued.bearer_token,
+        dev_token=dev_token,
         store=gateway,
     )
 
