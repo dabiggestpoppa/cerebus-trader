@@ -77,6 +77,12 @@ class MarketViewResponse(BaseModel):
     data_is_recorded_fixture: bool
     data_is_synthetic: bool
     as_of: str
+    # BA-54: qualification axes are separate from data availability.
+    data_source: str | None = None
+    session_basis: str = "NO_CANONICAL_SESSION_DEFINITION"
+    qualification: dict[str, Any] | None = None
+    model_snapshot: dict[str, Any] | None = None
+    materialization: dict[str, Any] | None = None
 
 
 class BarSummaryResponse(BaseModel):
@@ -300,6 +306,11 @@ def create_market_router(
                     data_is_recorded_fixture=view.data_is_recorded_fixture,
                     data_is_synthetic=view.data_is_synthetic,
                     as_of=view.as_of,
+                    data_source=view.data_source,
+                    session_basis=view.session_basis,
+                    qualification=view.qualification,
+                    model_snapshot=view.model_snapshot,
+                    materialization=view.materialization,
                 ).model_dump(),
             },
         )

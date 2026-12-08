@@ -102,70 +102,21 @@
     <!-- ============ MODELS ============ -->
     <div id="screen-models" class="screen">
       <h2 style="font-size:1rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--gold);margin-bottom:1rem;">Models</h2>
-      <div class="readiness-grid">
-        <div class="readiness-card">
-          <h3>Inference mode</h3>
-          <div class="readiness-status">
-            <span class="status-dot ready"></span><span>deterministic-offline</span>
-          </div>
-          <div class="readiness-detail">OfflineDeterministicProvider — synthetic corpus, no network</div>
-        </div>
-        <div class="readiness-card">
-          <h3>Provider</h3>
-          <div class="readiness-status">
-            <span class="status-dot ready"></span><span>offline-deterministic</span>
-          </div>
-          <div class="readiness-detail">Model: deterministic-offline-v1 · Route: ask-cerebus-offline</div>
-        </div>
-        <div class="readiness-card">
-          <h3>Live provider</h3>
-          <div class="readiness-status">
-            <span class="status-dot unavailable"></span><span>disabled</span>
-          </div>
-          <div class="readiness-detail">Requires explicit operator authorization</div>
-        </div>
-        <div class="readiness-card">
-          <h3>Validation contract</h3>
-          <div class="readiness-status">
-            <span class="status-dot ready"></span><span>IV.5</span>
-          </div>
-          <div class="readiness-detail">Answer validation before presentation</div>
-        </div>
+      <!-- BA-54: rendered from GET /forge/v1/models (registered inventory) and
+           the materialized snapshot on each market view.  No static cards. -->
+      <div class="readiness-grid" id="models-body">
+        <div class="empty-state">Sign in to load the registered model inventory.</div>
       </div>
     </div>
 
     <!-- ============ RESEARCH ============ -->
     <div id="screen-research" class="screen">
       <h2 style="font-size:1rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--gold);margin-bottom:1rem;">Research</h2>
-      <div class="readiness-grid">
-        <div class="readiness-card">
-          <h3>Presentation depth</h3>
-          <div class="readiness-status">
-            <span class="status-dot ready"></span><span>BEGINNER / OPERATOR / RESEARCHER</span>
-          </div>
-          <div class="readiness-detail">Audience-selected presentation volume</div>
-        </div>
-        <div class="readiness-card">
-          <h3>Citations</h3>
-          <div class="readiness-status">
-            <span class="status-dot ready"></span><span>expandable</span>
-          </div>
-          <div class="readiness-detail">Authorized per-response citation surface only</div>
-        </div>
-        <div class="readiness-card">
-          <h3>Numerical evidence</h3>
-          <div class="readiness-status">
-            <span class="status-dot ready"></span><span>package-linked</span>
-          </div>
-          <div class="readiness-detail">Numbers rendered only from authorized evidence</div>
-        </div>
-        <div class="readiness-card">
-          <h3>Refusals</h3>
-          <div class="readiness-status">
-            <span class="status-dot ready"></span><span>governed</span>
-          </div>
-          <div class="readiness-detail">Insufficient evidence is a governed outcome, not an error</div>
-        </div>
+      <!-- BA-54: rendered from GET /forge/v1/research and
+           /forge/v1/research/statistics.  A statistic is shown only with its
+           population, sample size, conditioning event and measure. -->
+      <div id="research-body">
+        <div class="empty-state">Sign in to load the authorized research inventory.</div>
       </div>
     </div>
 

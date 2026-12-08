@@ -44,16 +44,57 @@ from app.forge.market_data.quality import DataOutcome, QualityFlag, normalize_fl
 from app.forge.market_data.sessions import session_bounds_utc
 
 from app.forge.market_data.errors import UnsupportedTimeframeError
-from app.forge.market_data.normalize import FeedResult, provider_schema, normalize_feed
+from app.forge.market_data.normalize import (
+    FeedResult,
+    TimestampStyle,
+    normalize_feed,
+    provider_schema,
+)
+
+from app.forge.service.model_materialization import (
+    MATERIALIZABLE_MODELS,
+    MaterializationUnavailable,
+    ModelSnapshot,
+    materializer_for,
+)
+from app.forge.service.replay_feed import ReplayProvider, build_replay_provider
+from app.forge.service.snapshot_store import GovernedSnapshotStore
 
 __all__ = [
     "MarketState",
     "MarketView",
     "BarSummary",
     "FeedConfig",
+    "FeedMode",
+    "ObservationSource",
     "MarketDataFeed",
     "build_market_feed",
+    "build_operator_live_feed",
 ]
+
+
+class FeedMode(str, Enum):
+    """How the feed is allowed to obtain bars (BA-54 §3B)."""
+
+    #: Deterministic in-memory replay.  No network, no credential.  Every bar
+    #: is SYNTHETIC_FIXTURE provenance, so it can never qualify a live feed.
+    OFFLINE_REPLAY = "OFFLINE_REPLAY"
+    #: Operator-authorized provider mode.  Requires an explicit composition
+    #: plus a present credential; configuration alone never authorizes a call.
+    OPERATOR_LIVE = "OPERATOR_LIVE"
+
+
+class ObservationSource(str, Enum):
+    """Where a bar set actually came from (BA-54 §3D).
+
+    Only ``LIVE_PROVIDER`` can satisfy live-feed qualification.  This is a
+    separate axis from freshness and quality: a fresh, complete, stale-free
+    fixture is still a fixture.
+    """
+
+    SYNTHETIC_FIXTURE = "SYNTHETIC_FIXTURE"
+    RECORDED_REPLAY = "RECORDED_REPLAY"
+    LIVE_PROVIDER = "LIVE_PROVIDER"
 
 
 class MarketState(str, Enum):
@@ -123,6 +164,12 @@ class MarketView:
     data_is_recorded_fixture: bool
     data_is_synthetic: bool
     as_of: str
+    # BA-54: separate axes.  Data availability is not qualification.
+    data_source: str | None = None
+    session_basis: str = "NO_CANONICAL_SESSION_DEFINITION"
+    qualification: dict[str, Any] | None = None
+    model_snapshot: dict[str, Any] | None = None
+    materialization: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -144,16 +191,46 @@ class MarketDataFeed:
     registry and normalizer, so provider spellings never reach consumers.
     """
 
-    def __init__(self, registry: InstrumentRegistry, *, clock: Any = None) -> None:
+    def __init__(
+        self,
+        registry: InstrumentRegistry,
+        *,
+        clock: Any = None,
+        mode: FeedMode = FeedMode.OFFLINE_REPLAY,
+        snapshots: GovernedSnapshotStore | None = None,
+    ) -> None:
         self._registry = registry
+        self._mode = mode
         self._providers: dict[str, Any] = {}
         self._feed_configs: dict[str, FeedConfig] = {}
         self._health: dict[str, dict[str, Any]] = {}
         self._bars: dict[tuple[str, str], tuple[Bar, ...]] = {}
         self._fixture_labels: dict[tuple[str, str], str] = {}
+        self._sources: dict[tuple[str, str], ObservationSource] = {}
         self._last_ingest: dict[str, str] = {}
+        self._snapshots: dict[str, ModelSnapshot] = {}
+        self._materialization: dict[str, dict[str, Any]] = {}
+        self._snapshot_store = snapshots or GovernedSnapshotStore()
         self._clock = clock
         self._configured_at: str | None = None
+
+    @property
+    def mode(self) -> FeedMode:
+        return self._mode
+
+    def _now(self) -> datetime:
+        """The serving clock.  The service layer may read wall time; the
+        deterministic III.1/III.2 kernels never do."""
+
+        if self._clock is not None:
+            return self._clock()
+        return datetime.now(timezone.utc)
+
+    @property
+    def snapshots(self) -> GovernedSnapshotStore:
+        """The one governed snapshot store (shared with Ask CEREBUS)."""
+
+        return self._snapshot_store
 
     # -- configuration -----------------------------------------------------
 
@@ -162,6 +239,8 @@ class MarketDataFeed:
         provider_id: str,
         adapter: Any,
         instrument_ids: Sequence[str],
+        *,
+        source: ObservationSource = ObservationSource.SYNTHETIC_FIXTURE,
     ) -> None:
         """Register one provider adapter for the instruments it may serve.
 
@@ -188,8 +267,11 @@ class MarketDataFeed:
             self._health[instrument_id] = {
                 "state": MarketState.CONFIGURED_NOT_QUALIFIED,
                 "detail": "feed_registered_no_verified_window",
+                "source": source.value,
+                "qualified": False,
             }
-        self._configured_at = self._iso(self._clock())
+            self._sources[(instrument_id, "M5")] = source
+        self._configured_at = self._iso(self._now())
 
     def configured_instruments(self) -> tuple[str, ...]:
         return tuple(sorted(self._feed_configs))
@@ -217,6 +299,7 @@ class MarketDataFeed:
         provenance: ProvenanceKind = ProvenanceKind.SYNTHETIC_FIXTURE,
         source_ref: str | None = None,
         fixture_label: str | None = None,
+        source: ObservationSource | None = None,
     ) -> FeedResult:
         """Fetch and canonicalize one bounded window for an instrument.
 
@@ -257,7 +340,7 @@ class MarketDataFeed:
             raise
 
         registry = self._registry
-        cutoff = self._clock()
+        cutoff = self._now()
         try:
             result = normalize_feed(
                 [candled_to_mapping(c, config.provider_id, timeframe) for c in page.candles],
@@ -278,6 +361,10 @@ class MarketDataFeed:
         self._bars[key] = result.bars
         if fixture_label is not None:
             self._fixture_labels[key] = fixture_label
+        observation_source = source or self._sources.get(
+            (instrument_id, timeframe), ObservationSource.SYNTHETIC_FIXTURE
+        )
+        self._sources[key] = observation_source
         self._last_ingest[instrument_id] = self._iso(cutoff)
 
         present = normalize_flags(result.quality_flags) - {QualityFlag.COMPLETE}
@@ -287,15 +374,110 @@ class MarketDataFeed:
             outcome_value = DataOutcome.DEGRADED.value
         else:
             outcome_value = DataOutcome.OK.value
+
+        qualified, reason = self._qualify(result.bars, observation_source, outcome_value)
+        if not result.bars:
+            state = MarketState.UNAVAILABLE
+        elif qualified:
+            state = MarketState.READY
+        else:
+            state = MarketState.CONFIGURED_NOT_QUALIFIED
         self._health[instrument_id] = {
-            "state": MarketState.READY if result.bars else MarketState.UNAVAILABLE,
-            "detail": "bounded_window_ingested"
-            if result.bars
-            else "provider_returned_no_bars",
+            "state": state,
+            "detail": reason,
             "outcome": outcome_value,
             "flags": sorted(flag.value for flag in result.quality_flags),
+            "source": observation_source.value,
+            "qualified": qualified,
         }
+        self._maybe_materialize(instrument_id, cutoff)
         return result
+
+    # -- qualification -----------------------------------------------------
+
+    def _qualify(
+        self,
+        bars: Sequence[Bar],
+        source: ObservationSource,
+        outcome_value: str,
+    ) -> tuple[bool, str]:
+        """Whether an observation set can be called a qualified live feed.
+
+        Four independent gates, each of which alone blocks qualification:
+        the observation must be live, every bar must be final, the outcome
+        must not be degraded, and the data must not be stale.
+        """
+
+        if not bars:
+            return False, "provider_returned_no_bars"
+        if source is None:
+            # No recorded observation source means no live claim can be made.
+            source = ObservationSource.SYNTHETIC_FIXTURE
+        if source is not ObservationSource.LIVE_PROVIDER:
+            return False, f"{source.value.lower()}_observations_cannot_qualify"
+        if any(bar.finality is not Finality.FINAL for bar in bars):
+            return False, "non_final_observation_present"
+        if outcome_value == DataOutcome.DEGRADED.value:
+            return False, "degraded_quality_blocks_qualification"
+        # Anti-contradiction: a live claim over synthetic provenance is refused.
+        if all(
+            bar.provenance is ProvenanceKind.SYNTHETIC_FIXTURE for bar in bars
+        ):
+            return False, "synthetic_provenance_cannot_be_live"
+        if self._classify_freshness(bars[-1]) == "STALE":
+            return False, "observation_is_stale"
+        if self._classify_freshness(bars[-1]) == "FORMING":
+            return False, "forming_observation_not_qualified"
+        return True, "live_observation_verified"
+
+    def _maybe_materialize(self, instrument_id: str, cutoff: datetime) -> None:
+        """Run the sanctioned model pipeline over the freshly ingested bars.
+
+        A model is materialized only for an instrument that has a registered
+        canonical model.  Failure is recorded as a bounded limitation; it is
+        never replaced by an ad-hoc calculation.
+        """
+
+        materializer = materializer_for(instrument_id)
+        if materializer is None:
+            self._materialization[instrument_id] = {
+                "status": "NOT_MATERIALIZABLE",
+                "reason": "no_canonical_model_registered_for_instrument",
+            }
+            return
+        bars = self._latest_bars(instrument_id)
+        if not bars:
+            self._materialization[instrument_id] = {
+                "status": "NO_BARS",
+                "reason": "no_bar_set_available",
+            }
+            return
+        try:
+            snapshot = materializer.materialize(
+                instrument_id=instrument_id, bars=bars, as_of=cutoff
+            )
+        except MaterializationUnavailable as exc:
+            self._materialization[instrument_id] = {
+                "status": "UNAVAILABLE",
+                "reason": exc.limitation.value,
+                "detail": exc.detail,
+            }
+            return
+        except Exception as exc:  # runtime refusal is observed, never hidden
+            self._materialization[instrument_id] = {
+                "status": "REFUSED",
+                "reason": f"runtime_refused:{type(exc).__name__}",
+            }
+            return
+        self._snapshots[instrument_id] = snapshot
+        self._snapshot_store.publish(snapshot)
+        self._materialization[instrument_id] = {
+            "status": "MATERIALIZED",
+            "model_id": snapshot.model_id,
+            "model_version": snapshot.model_version,
+            "snapshot_id": snapshot.snapshot_id,
+            "output_hash": snapshot.output_hash,
+        }
 
     def load_fixture_window(
         self,
@@ -370,6 +552,11 @@ class MarketDataFeed:
             ),
             source_ref=fixture_label if not is_synthetic else None,
             fixture_label=fixture_label,
+            source=(
+                ObservationSource.SYNTHETIC_FIXTURE
+                if is_synthetic
+                else ObservationSource.RECORDED_REPLAY
+            ),
         )
         return result
 
@@ -445,20 +632,24 @@ class MarketDataFeed:
         tf = last_bar.timeframe if last_bar else "M5"
         label = self._fixture_labels.get((instrument_id, tf), "")
 
-        # Session alignment: report whether the declared NY clock is open.
-        session_state = self._session_state(instrument) if instrument is not None else None
+        # Session alignment comes from a canonical session definition or is
+        # reported as unresolved.  It is never derived from a rolling hour.
+        session_state, session_basis = self._session_state(instrument)
 
         # Freshness classification from the last bar close vs the clock.
         freshness = self._classify_freshness(last_bar)
 
-        active_model = self._active_model(instrument_id) if instrument is not None else None
-        directional_bias = self._directional_bias(instrument_id, bars)
-        levels = self._structural_levels(instrument_id, bars)
+        snapshot = self._snapshots.get(instrument_id)
+        active_model = self._active_model(instrument_id)
+        directional_bias = self._directional_bias(instrument_id, snapshot, bars)
+        levels = self._structural_levels(instrument_id, snapshot)
+        setup_eligibility = self._setup_eligibility(instrument_id, snapshot)
 
         feed_config = self._feed_configs.get(instrument_id)
         feed_type = (
             "M5/H1" if (feed_config and feed_config.timeframes) else None
         )
+        source = self._sources.get((instrument_id, tf))
 
         return MarketView(
             instrument_id=instrument_id,
@@ -477,17 +668,55 @@ class MarketDataFeed:
             session_state=session_state,
             daily_structure=self._structure(instrument_id, "D1"),
             weekly_structure=self._structure(instrument_id, "W1"),
-            monthly_structure=self._structure(instrument_id, "W1"),
+            # BA-54 §3E: the monthly structure reads M1, not W1.
+            monthly_structure=self._structure(instrument_id, "M1"),
             active_model=active_model,
             directional_bias=directional_bias,
             structural_levels=levels,
-            setup_eligibility=None,
-            evidence_available=bool(health.get("outcome") == DataOutcome.OK.value)
-            or bool(bars),
-            data_is_recorded_fixture=(label != "" and not self._is_synthetic_label(label)),
-            data_is_synthetic=self._is_synthetic_label(label),
-            as_of=self._iso(self._clock()),
+            setup_eligibility=setup_eligibility,
+            evidence_available=snapshot is not None,
+            data_is_recorded_fixture=(source is ObservationSource.RECORDED_REPLAY),
+            data_is_synthetic=(
+                source is ObservationSource.SYNTHETIC_FIXTURE
+                or self._is_synthetic_label(label)
+            ),
+            as_of=self._iso(self._now()),
+            data_source=source.value if source is not None else None,
+            session_basis=session_basis,
+            qualification=self._qualification_payload(instrument_id, snapshot, freshness),
+            model_snapshot=snapshot.to_dict() if snapshot is not None else None,
+            materialization=self._materialization.get(instrument_id),
         )
+
+    def _qualification_payload(
+        self,
+        instrument_id: str,
+        snapshot: ModelSnapshot | None,
+        freshness: str,
+    ) -> dict[str, Any]:
+        """The separate axes §3D requires, never collapsed into one flag."""
+
+        health = self._health.get(instrument_id, {})
+        source = health.get("source")
+        feed_config = self._feed_configs.get(instrument_id)
+        return {
+            "data_available": bool(self._latest_bars(instrument_id)),
+            "fixture_available": source in {
+                ObservationSource.SYNTHETIC_FIXTURE.value,
+                ObservationSource.RECORDED_REPLAY.value,
+            },
+            "provider_configured": feed_config is not None,
+            "provider_qualified": bool(health.get("qualified")),
+            "live_observation_verified": source == ObservationSource.LIVE_PROVIDER.value
+            and bool(health.get("qualified")),
+            "freshness": freshness,
+            "quality": health.get("outcome", DataOutcome.NO_CALCULATION.value),
+            "coverage": sorted(feed_config.timeframes) if feed_config else [],
+            "runtime_ready": snapshot is not None,
+            "qualified_for_current_intelligence": bool(
+                health.get("qualified") and freshness == "FRESH"
+            ),
+        }
 
     def instruments(self) -> tuple[dict[str, Any], ...]:
         """Summary state for every known instrument."""
@@ -599,32 +828,24 @@ class MarketDataFeed:
                     best = bars
         return best
 
-    def clock(self) -> Any | None:
-        """The injected clock's current time, or ``None`` when no clock
-        was provided.
+    def clock(self) -> datetime:
+        """Current serving time for this feed."""
 
-        Kept out of the package source text so the deterministic
-        III.1 package never consults a wall clock itself.
+        return self._now()
+
+    def _session_state(self, instrument: Instrument | None) -> tuple[str | None, str]:
+        """Session membership from a canonical definition, or unresolved.
+
+        BA-54 §3E: membership is never derived from an arbitrary rolling hour.
+        A session is reported as OPEN/CLOSED only when a frozen III.1 session
+        definition resolves for the instrument's model.  No definition is
+        registered for the currently materializable family, so the honest
+        answer is UNRESOLVED with the instrument's declared clocks named.
         """
-        if self._clock is None:
-            return None
-        return self._clock()
-
-    def _session_state(self, instrument: Instrument) -> str | None:
-        """Report the declared clock session membership without inventing bounds."""
-        now = self.clock()
-        if now is None:
-            return None
-        for clock_id in instrument.supported_clocks:
-            try:
-                start_u, end_u = session_bounds_utc(
-                    now.date(), now.time(), now.time() + timedelta(hours=1), clock_id
-                )
-            except Exception:
-                continue
-            if end_u and start_u <= now <= end_u:
-                return "OPEN"
-        return "CLOSED"
+        if instrument is None:
+            return None, "NO_INSTRUMENT"
+        clocks = ",".join(sorted(instrument.supported_clocks)) or "NONE"
+        return None, f"NO_CANONICAL_SESSION_DEFINITION:{clocks}"
 
     def _classify_freshness(self, last_bar: Bar | None) -> str:
         now = self.clock()
@@ -641,34 +862,57 @@ class MarketDataFeed:
         return "FORMING"
 
     def _active_model(self, instrument_id: str) -> str | None:
-        """Name the materialized model for the instrument, if any.
+        """The materialized model identity, or ``None`` when none exists.
 
-        No model statistics are computed here; the runtime owns them.
-        No model is materialized in this offline build, so this reports
-        ``None`` (not encoded) rather than inventing a model identity.
+        The identity always carries its exact version; there is no "latest".
         """
-        return None
+        snapshot = self._snapshots.get(instrument_id)
+        if snapshot is None:
+            return None
+        return f"{snapshot.model_id}@{snapshot.model_version}"
 
     def _directional_bias(
-        self, instrument_id: str, bars: Sequence[Bar]
+        self,
+        instrument_id: str,
+        snapshot: ModelSnapshot | None,
+        bars: Sequence[Bar],
     ) -> dict[str, Any] | None:
-        """Bias only from a materialized model output, never from browser math.
+        """Direction only from a materialized model output, never from JS."""
 
-        Returns None when no model output has been composed for the
-        instrument (honest "not encoded" rather than an unofficial guess).
-        """
-        if instrument_id not in ("XAUUSD", "BTCUSD", "EURUSD"):
+        if snapshot is not None:
+            return dict(snapshot.directional_state)
+        if instrument_id not in self._registry.instrument_ids:
             return None
         if not bars:
-            return {"side": None, "basis": "NO_BARS", "source": "model_not_encoded"}
-        # No model output exists in this offline build; report not encoded.
-        return {"side": None, "basis": "MODEL_NOT_ENCODED", "source": "not_encoded"}
+            return {
+                "side": None,
+                "basis": "NO_BARS",
+                "source": "NO_MODEL_OUTPUT",
+            }
+        return {
+            "side": None,
+            "basis": "MODEL_NOT_MATERIALIZED",
+            "source": "NO_MODEL_OUTPUT",
+            "materialization": self._materialization.get(instrument_id),
+        }
 
     def _structural_levels(
-        self, instrument_id: str, bars: Sequence[Bar]
+        self, instrument_id: str, snapshot: ModelSnapshot | None
     ) -> tuple[dict[str, Any], ...]:
-        """Structural levels only when a model has materialized them."""
-        return ()
+        """Structural levels only when the runtime produced them."""
+
+        if snapshot is None:
+            return ()
+        return tuple(dict(level) for level in snapshot.structural_levels)
+
+    def _setup_eligibility(
+        self, instrument_id: str, snapshot: ModelSnapshot | None
+    ) -> str | None:
+        """Setup eligibility status from the runtime snapshot, or ``None``."""
+
+        if snapshot is None:
+            return None
+        return str(snapshot.setup_eligibility.get("status", "UNKNOWN"))
 
     def _structure(self, instrument_id: str, timeframe: str) -> dict[str, Any] | None:
         bars = self._bars.get((instrument_id, timeframe), ())
@@ -709,11 +953,18 @@ def candled_to_mapping(
     not "timeframe").
     """
     schema = provider_schema(provider_id)
-    iso = candle.source_timestamp.isoformat().replace("+00:00", "Z")
-    return {
+
+    def encode(moment: datetime) -> str:
+        """Encode one instant in the provider's own timestamp style."""
+
+        if schema.timestamp_style is TimestampStyle.EPOCH_SECONDS:
+            return str(int(moment.timestamp()))
+        return moment.isoformat().replace("+00:00", "Z")
+
+    mapping: dict[str, Any] = {
         schema.symbol: candle.source_symbol,
         schema.timeframe: timeframe,
-        schema.open_time: iso,
+        schema.open_time: encode(candle.open_time),
         schema.open_price: format(candle.open, "f"),
         schema.high: format(candle.high, "f"),
         schema.low: format(candle.low, "f"),
@@ -721,14 +972,112 @@ def candled_to_mapping(
         schema.volume: (
             format(candle.volume, "f") if candle.volume is not None else None
         ),
-        schema.source_timestamp: iso,
+        schema.source_timestamp: encode(candle.source_timestamp),
     }
+    if schema.close_time is not None:
+        mapping[schema.close_time] = encode(candle.close_time)
+    if schema.clock is not None and candle.clock_id is not None:
+        mapping[schema.clock] = candle.clock_id
+    return mapping
 
 
-def build_market_feed(registry: InstrumentRegistry | None = None) -> MarketDataFeed:
-    """Build the default offline feed over the ingestion registry."""
-    if registry is None:
-        from app.forge.market_data_ingest.registry import build_ingest_registry
+def _ingest_registry() -> InstrumentRegistry:
+    from app.forge.market_data_ingest.registry import build_ingest_registry
 
-        registry = build_ingest_registry()
-    return MarketDataFeed(registry)
+    return build_ingest_registry()
+
+
+#: Instruments the offline replay composition may serve.  XAUUSD is present
+#: because it has a materializable canonical model; nothing else is added
+#: without an operator-authorized source contract.
+OFFLINE_REPLAY_INSTRUMENTS: tuple[str, ...] = ("XAUUSD",)
+
+
+def build_market_feed(
+    registry: InstrumentRegistry | None = None,
+    *,
+    clock: Any = None,
+    mode: FeedMode = FeedMode.OFFLINE_REPLAY,
+    instruments: Sequence[str] | None = None,
+    snapshots: GovernedSnapshotStore | None = None,
+    replay_provider: ReplayProvider | None = None,
+) -> MarketDataFeed:
+    """Compose the feed explicitly (BA-54 §3B).
+
+    ``OFFLINE_REPLAY`` registers the in-memory replay adapter only: no socket is
+    opened, no credential is read, and every bar is fixture provenance, so the
+    feed can never report a qualified live observation.
+
+    ``OPERATOR_LIVE`` deliberately refuses here.  A live composition needs an
+    authorized provider adapter and a present credential, and neither is created
+    from configuration: use :func:`build_operator_live_feed`.
+    """
+
+    resolved_registry = registry if registry is not None else _ingest_registry()
+    feed = MarketDataFeed(
+        resolved_registry,
+        clock=clock,
+        mode=mode,
+        snapshots=snapshots,
+    )
+
+    if mode is FeedMode.OPERATOR_LIVE:
+        raise ConventionViolationError(
+            "operator live mode requires an explicit authorized provider "
+            "composition; configuration alone never authorizes a network call"
+        )
+
+    provider = replay_provider or build_replay_provider(
+        instruments or OFFLINE_REPLAY_INSTRUMENTS
+    )
+    servable = tuple(
+        instrument_id
+        for instrument_id in (instruments or OFFLINE_REPLAY_INSTRUMENTS)
+        if instrument_id in provider.instruments
+    )
+    if servable:
+        feed.configure_feed(
+            provider.provider_id,
+            provider,
+            servable,
+            source=ObservationSource.SYNTHETIC_FIXTURE,
+        )
+    return feed
+
+
+def build_operator_live_feed(
+    *,
+    provider: Any,
+    credentials_present: bool,
+    instruments: Sequence[str],
+    registry: InstrumentRegistry | None = None,
+    clock: Any = None,
+    snapshots: GovernedSnapshotStore | None = None,
+) -> MarketDataFeed:
+    """Operator-authorized live composition.
+
+    Two independent facts must both hold before a network-capable adapter is
+    registered: the operator explicitly supplied the adapter, and the credential
+    it needs is present.  Either one missing refuses, and nothing is registered.
+    """
+
+    if not credentials_present:
+        raise ConventionViolationError(
+            "operator live mode requires a present credential; refusing to "
+            "register a provider without one"
+        )
+    if provider is None:
+        raise ConventionViolationError("operator live mode requires an adapter")
+    feed = MarketDataFeed(
+        registry if registry is not None else _ingest_registry(),
+        clock=clock,
+        mode=FeedMode.OPERATOR_LIVE,
+        snapshots=snapshots,
+    )
+    feed.configure_feed(
+        getattr(provider, "provider_id", "operator_provider"),
+        provider,
+        instruments,
+        source=ObservationSource.LIVE_PROVIDER,
+    )
+    return feed

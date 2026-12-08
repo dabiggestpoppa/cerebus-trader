@@ -1,0 +1,483 @@
+{
+  "checkpoints": [
+    {
+      "anchor_state": {
+        "bar_count": 96,
+        "breakout_return_state": "INSIDE_RANGE",
+        "close_location": "0.0714285714",
+        "consumed_fraction": "0.8571428571",
+        "definition": "RANGE_MEASUREMENT@V1",
+        "direction": "DOWN",
+        "high": "2650.01",
+        "low": "2649.87",
+        "midpoint": "2649.94",
+        "native_unit": "POINT",
+        "size": "0.14",
+        "window_digest": "edd992388a121ad496a75cf7ec0d916887cdbba7c00ee13753ac97bc4b528196"
+      },
+      "clock_id": "America/New_York",
+      "data_cutoff": "2026-12-07T13:00:00Z",
+      "directional_state": {
+        "basis": "MODEL_DECLARES_NONE",
+        "measured_direction_source": "RANGE_MEASUREMENT@V1",
+        "measured_range_direction": "DOWN",
+        "model_declares_direction": false,
+        "side": null,
+        "source": "III.3_MODEL_OUTPUT"
+      },
+      "evidence_refs": [],
+      "input_bar_count": 96,
+      "input_digest": "edd992388a121ad496a75cf7ec0d916887cdbba7c00ee13753ac97bc4b528196",
+      "layer": "CROSS_LAYER",
+      "limitations": [
+        "COORDINATE_PROJECTION_NOT_APPLIED",
+        "SETUP_ELIGIBILITY_NOT_EVALUATED",
+        "MODEL_DECLARES_NO_DIRECTION"
+      ],
+      "model_id": "XAU.GAME.L1_L2_L3.V1",
+      "model_runtime_version": "MODEL_RUNTIME_V1",
+      "model_state": "UNRESOLVED",
+      "model_version": "V1",
+      "no_go": [],
+      "output_hash": "cadcde4283371b6c7d10c55bdd550fcd494499ddfa2c4826736e6280cfda5903",
+      "quality": "OK",
+      "rekey_state": "NOT_DECLARED_BY_MODEL",
+      "session_id": "ASIAN_RANGE",
+      "setup_eligibility": {
+        "eligible": null,
+        "note": "III.5 setup eligibility is not evaluated by this build; production_authorization is MANUAL_OPERATOR and confers no trade eligibility",
+        "status": "SETUP_ELIGIBILITY_NOT_EVALUATED"
+      },
+      "snapshot_digest": "sha256:911d535aa88227a0af11c5562261fa389f8aa2c53501365a5e8e8c1a7b8ee9ef",
+      "snapshot_id": "XAU.GAME.L1_L2_L3.V1@V1:cadcde4283371b6c",
+      "source_provenance": "fake_alpha",
+      "source_provenance_kind": "SYNTHETIC_FIXTURE",
+      "status": "MATERIALIZED",
+      "structural_levels": [],
+      "sub_states": [
+        {
+          "fact_ids": [
+            "XAU.L3_DESTINATION"
+          ],
+          "label": "L3",
+          "layer": "L3",
+          "state": "UNRESOLVED"
+        },
+        {
+          "fact_ids": [],
+          "label": "L2",
+          "layer": "L2",
+          "state": "UNRESOLVED"
+        },
+        {
+          "fact_ids": [
+            "XAU.SEED"
+          ],
+          "label": "L1",
+          "layer": "L1",
+          "state": "ASIAN_SEED"
+        },
+        {
+          "fact_ids": [
+            "XAU.CONFIRMATION_CONTEXT"
+          ],
+          "label": "CONFIRMATION",
+          "layer": "L1",
+          "state": "ABSENT"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "anchor_state": {
+        "bar_count": 96,
+        "breakout_return_state": "INSIDE_RANGE",
+        "close_location": "0.0714285714",
+        "consumed_fraction": "0.8571428571",
+        "definition": "RANGE_MEASUREMENT@V1",
+        "direction": "DOWN",
+        "high": "2650.01",
+        "low": "2649.87",
+        "midpoint": "2649.94",
+        "native_unit": "POINT",
+        "size": "0.14",
+        "window_digest": "edd992388a121ad496a75cf7ec0d916887cdbba7c00ee13753ac97bc4b528196"
+      },
+      "clock_id": "America/New_York",
+      "data_cutoff": "2026-12-07T14:00:00Z",
+      "directional_state": {
+        "basis": "MODEL_DECLARES_NONE",
+        "measured_direction_source": "RANGE_MEASUREMENT@V1",
+        "measured_range_direction": "DOWN",
+        "model_declares_direction": false,
+        "side": null,
+        "source": "III.3_MODEL_OUTPUT"
+      },
+      "evidence_refs": [],
+      "input_bar_count": 96,
+      "input_digest": "edd992388a121ad496a75cf7ec0d916887cdbba7c00ee13753ac97bc4b528196",
+      "layer": "CROSS_LAYER",
+      "limitations": [
+        "COORDINATE_PROJECTION_NOT_APPLIED",
+        "SETUP_ELIGIBILITY_NOT_EVALUATED",
+        "MODEL_DECLARES_NO_DIRECTION"
+      ],
+      "model_id": "XAU.GAME.L1_L2_L3.V1",
+      "model_runtime_version": "MODEL_RUNTIME_V1",
+      "model_state": "UNRESOLVED",
+      "model_version": "V1",
+      "no_go": [],
+      "output_hash": "da07cd244deb5441454a7c23938eda205bfd7b06aa903239a128a151e2907ac3",
+      "quality": "OK",
+      "rekey_state": "NOT_DECLARED_BY_MODEL",
+      "session_id": "ASIAN_RANGE",
+      "setup_eligibility": {
+        "eligible": null,
+        "note": "III.5 setup eligibility is not evaluated by this build; production_authorization is MANUAL_OPERATOR and confers no trade eligibility",
+        "status": "SETUP_ELIGIBILITY_NOT_EVALUATED"
+      },
+      "snapshot_digest": "sha256:64f4cf2b1d3e372a3611036419b8fd44e1e81ad1695a8d01add3563c74fcce3c",
+      "snapshot_id": "XAU.GAME.L1_L2_L3.V1@V1:da07cd244deb5441",
+      "source_provenance": "fake_alpha",
+      "source_provenance_kind": "SYNTHETIC_FIXTURE",
+      "status": "MATERIALIZED",
+      "structural_levels": [],
+      "sub_states": [
+        {
+          "fact_ids": [
+            "XAU.L3_DESTINATION"
+          ],
+          "label": "L3",
+          "layer": "L3",
+          "state": "UNRESOLVED"
+        },
+        {
+          "fact_ids": [],
+          "label": "L2",
+          "layer": "L2",
+          "state": "UNRESOLVED"
+        },
+        {
+          "fact_ids": [
+            "XAU.SEED"
+          ],
+          "label": "L1",
+          "layer": "L1",
+          "state": "ASIAN_SEED"
+        },
+        {
+          "fact_ids": [
+            "XAU.CONFIRMATION_CONTEXT"
+          ],
+          "label": "CONFIRMATION",
+          "layer": "L1",
+          "state": "ABSENT"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "anchor_state": {
+        "bar_count": 96,
+        "breakout_return_state": "INSIDE_RANGE",
+        "close_location": "0.0714285714",
+        "consumed_fraction": "0.8571428571",
+        "definition": "RANGE_MEASUREMENT@V1",
+        "direction": "DOWN",
+        "high": "2650.01",
+        "low": "2649.87",
+        "midpoint": "2649.94",
+        "native_unit": "POINT",
+        "size": "0.14",
+        "window_digest": "edd992388a121ad496a75cf7ec0d916887cdbba7c00ee13753ac97bc4b528196"
+      },
+      "clock_id": "America/New_York",
+      "data_cutoff": "2026-12-07T15:00:00Z",
+      "directional_state": {
+        "basis": "MODEL_DECLARES_NONE",
+        "measured_direction_source": "RANGE_MEASUREMENT@V1",
+        "measured_range_direction": "DOWN",
+        "model_declares_direction": false,
+        "side": null,
+        "source": "III.3_MODEL_OUTPUT"
+      },
+      "evidence_refs": [],
+      "input_bar_count": 96,
+      "input_digest": "edd992388a121ad496a75cf7ec0d916887cdbba7c00ee13753ac97bc4b528196",
+      "layer": "CROSS_LAYER",
+      "limitations": [
+        "COORDINATE_PROJECTION_NOT_APPLIED",
+        "SETUP_ELIGIBILITY_NOT_EVALUATED",
+        "MODEL_DECLARES_NO_DIRECTION"
+      ],
+      "model_id": "XAU.GAME.L1_L2_L3.V1",
+      "model_runtime_version": "MODEL_RUNTIME_V1",
+      "model_state": "UNRESOLVED",
+      "model_version": "V1",
+      "no_go": [],
+      "output_hash": "639b3814a7a93e5b0826920755f5df6457add8cdebc60d495b7490672e00264e",
+      "quality": "OK",
+      "rekey_state": "NOT_DECLARED_BY_MODEL",
+      "session_id": "ASIAN_RANGE",
+      "setup_eligibility": {
+        "eligible": null,
+        "note": "III.5 setup eligibility is not evaluated by this build; production_authorization is MANUAL_OPERATOR and confers no trade eligibility",
+        "status": "SETUP_ELIGIBILITY_NOT_EVALUATED"
+      },
+      "snapshot_digest": "sha256:5b5272cc1f1b803b98d3c16605ffb8e7ee198f09e9302414a5fdfb6c4a559cd4",
+      "snapshot_id": "XAU.GAME.L1_L2_L3.V1@V1:639b3814a7a93e5b",
+      "source_provenance": "fake_alpha",
+      "source_provenance_kind": "SYNTHETIC_FIXTURE",
+      "status": "MATERIALIZED",
+      "structural_levels": [],
+      "sub_states": [
+        {
+          "fact_ids": [
+            "XAU.L3_DESTINATION"
+          ],
+          "label": "L3",
+          "layer": "L3",
+          "state": "UNRESOLVED"
+        },
+        {
+          "fact_ids": [],
+          "label": "L2",
+          "layer": "L2",
+          "state": "UNRESOLVED"
+        },
+        {
+          "fact_ids": [
+            "XAU.SEED"
+          ],
+          "label": "L1",
+          "layer": "L1",
+          "state": "ASIAN_SEED"
+        },
+        {
+          "fact_ids": [
+            "XAU.CONFIRMATION_CONTEXT"
+          ],
+          "label": "CONFIRMATION",
+          "layer": "L1",
+          "state": "ABSENT"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "anchor_state": {
+        "bar_count": 96,
+        "breakout_return_state": "INSIDE_RANGE",
+        "close_location": "0.0714285714",
+        "consumed_fraction": "0.8571428571",
+        "definition": "RANGE_MEASUREMENT@V1",
+        "direction": "DOWN",
+        "high": "2650.01",
+        "low": "2649.87",
+        "midpoint": "2649.94",
+        "native_unit": "POINT",
+        "size": "0.14",
+        "window_digest": "edd992388a121ad496a75cf7ec0d916887cdbba7c00ee13753ac97bc4b528196"
+      },
+      "clock_id": "America/New_York",
+      "data_cutoff": "2026-12-07T16:00:00Z",
+      "directional_state": {
+        "basis": "MODEL_DECLARES_NONE",
+        "measured_direction_source": "RANGE_MEASUREMENT@V1",
+        "measured_range_direction": "DOWN",
+        "model_declares_direction": false,
+        "side": null,
+        "source": "III.3_MODEL_OUTPUT"
+      },
+      "evidence_refs": [],
+      "input_bar_count": 96,
+      "input_digest": "edd992388a121ad496a75cf7ec0d916887cdbba7c00ee13753ac97bc4b528196",
+      "layer": "CROSS_LAYER",
+      "limitations": [
+        "COORDINATE_PROJECTION_NOT_APPLIED",
+        "SETUP_ELIGIBILITY_NOT_EVALUATED",
+        "MODEL_DECLARES_NO_DIRECTION"
+      ],
+      "model_id": "XAU.GAME.L1_L2_L3.V1",
+      "model_runtime_version": "MODEL_RUNTIME_V1",
+      "model_state": "UNRESOLVED",
+      "model_version": "V1",
+      "no_go": [],
+      "output_hash": "cd070fc02be413bfb845ba6eb1947cc12a006ed6d4828330a7b9b8427187ca57",
+      "quality": "OK",
+      "rekey_state": "NOT_DECLARED_BY_MODEL",
+      "session_id": "ASIAN_RANGE",
+      "setup_eligibility": {
+        "eligible": null,
+        "note": "III.5 setup eligibility is not evaluated by this build; production_authorization is MANUAL_OPERATOR and confers no trade eligibility",
+        "status": "SETUP_ELIGIBILITY_NOT_EVALUATED"
+      },
+      "snapshot_digest": "sha256:87504eb3d82f9097b87bee30996f9e1e7de98296a14e17330e6c6d6fa73e3c42",
+      "snapshot_id": "XAU.GAME.L1_L2_L3.V1@V1:cd070fc02be413bf",
+      "source_provenance": "fake_alpha",
+      "source_provenance_kind": "SYNTHETIC_FIXTURE",
+      "status": "MATERIALIZED",
+      "structural_levels": [],
+      "sub_states": [
+        {
+          "fact_ids": [
+            "XAU.L3_DESTINATION"
+          ],
+          "label": "L3",
+          "layer": "L3",
+          "state": "UNRESOLVED"
+        },
+        {
+          "fact_ids": [],
+          "label": "L2",
+          "layer": "L2",
+          "state": "UNRESOLVED"
+        },
+        {
+          "fact_ids": [
+            "XAU.SEED"
+          ],
+          "label": "L1",
+          "layer": "L1",
+          "state": "ASIAN_SEED"
+        },
+        {
+          "fact_ids": [
+            "XAU.CONFIRMATION_CONTEXT"
+          ],
+          "label": "CONFIRMATION",
+          "layer": "L1",
+          "state": "ABSENT"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "anchor_state": {
+        "bar_count": 96,
+        "breakout_return_state": "INSIDE_RANGE",
+        "close_location": "0.0714285714",
+        "consumed_fraction": "0.8571428571",
+        "definition": "RANGE_MEASUREMENT@V1",
+        "direction": "DOWN",
+        "high": "2650.01",
+        "low": "2649.87",
+        "midpoint": "2649.94",
+        "native_unit": "POINT",
+        "size": "0.14",
+        "window_digest": "edd992388a121ad496a75cf7ec0d916887cdbba7c00ee13753ac97bc4b528196"
+      },
+      "clock_id": "America/New_York",
+      "data_cutoff": "2026-12-07T17:00:00Z",
+      "directional_state": {
+        "basis": "MODEL_DECLARES_NONE",
+        "measured_direction_source": "RANGE_MEASUREMENT@V1",
+        "measured_range_direction": "DOWN",
+        "model_declares_direction": false,
+        "side": null,
+        "source": "III.3_MODEL_OUTPUT"
+      },
+      "evidence_refs": [],
+      "input_bar_count": 96,
+      "input_digest": "edd992388a121ad496a75cf7ec0d916887cdbba7c00ee13753ac97bc4b528196",
+      "layer": "CROSS_LAYER",
+      "limitations": [
+        "COORDINATE_PROJECTION_NOT_APPLIED",
+        "SETUP_ELIGIBILITY_NOT_EVALUATED",
+        "MODEL_DECLARES_NO_DIRECTION"
+      ],
+      "model_id": "XAU.GAME.L1_L2_L3.V1",
+      "model_runtime_version": "MODEL_RUNTIME_V1",
+      "model_state": "UNRESOLVED",
+      "model_version": "V1",
+      "no_go": [],
+      "output_hash": "f417e05cb74bdedcc7ed1c2c473e99f9f4df2a4ea7d2f41516ff4e68049aa1a8",
+      "quality": "OK",
+      "rekey_state": "NOT_DECLARED_BY_MODEL",
+      "session_id": "ASIAN_RANGE",
+      "setup_eligibility": {
+        "eligible": null,
+        "note": "III.5 setup eligibility is not evaluated by this build; production_authorization is MANUAL_OPERATOR and confers no trade eligibility",
+        "status": "SETUP_ELIGIBILITY_NOT_EVALUATED"
+      },
+      "snapshot_digest": "sha256:fab2a2b7fe146dd8ee7799d778c548a2a082fb49dcc81829321903f0747c99aa",
+      "snapshot_id": "XAU.GAME.L1_L2_L3.V1@V1:f417e05cb74bdedc",
+      "source_provenance": "fake_alpha",
+      "source_provenance_kind": "SYNTHETIC_FIXTURE",
+      "status": "MATERIALIZED",
+      "structural_levels": [],
+      "sub_states": [
+        {
+          "fact_ids": [
+            "XAU.L3_DESTINATION"
+          ],
+          "label": "L3",
+          "layer": "L3",
+          "state": "UNRESOLVED"
+        },
+        {
+          "fact_ids": [],
+          "label": "L2",
+          "layer": "L2",
+          "state": "UNRESOLVED"
+        },
+        {
+          "fact_ids": [
+            "XAU.SEED"
+          ],
+          "label": "L1",
+          "layer": "L1",
+          "state": "ASIAN_SEED"
+        },
+        {
+          "fact_ids": [
+            "XAU.CONFIRMATION_CONTEXT"
+          ],
+          "label": "CONFIRMATION",
+          "layer": "L1",
+          "state": "ABSENT"
+        }
+      ],
+      "warnings": []
+    }
+  ],
+  "data_source": {
+    "generator": "app.forge.service.replay_feed.synthetic_series",
+    "kind": "SYNTHETIC_FIXTURE",
+    "note": "deterministic in-memory replay series; not market data, not evidence, and it can never satisfy live-feed qualification",
+    "provider_id": "fake_alpha",
+    "seed": 7
+  },
+  "excluded": [
+    "win rate",
+    "expectancy / RR",
+    "profit factor",
+    "signals",
+    "entry / trigger / invalidation / target objects"
+  ],
+  "generated_by": "scripts/ba54_replay_receipt.py",
+  "instrument_id": "XAUUSD",
+  "market_data_schema": "MARKET_DATA_SCHEMA_V1",
+  "measurement_engine": "MEASUREMENT_ENGINE_V1",
+  "model_id": "XAU.GAME.L1_L2_L3.V1",
+  "model_runtime": "app.forge.model_runtime (MODEL_RUNTIME_V1)",
+  "model_version": "V1",
+  "proofs": {
+    "input_bar_counts": [
+      96,
+      96,
+      96,
+      96,
+      96
+    ],
+    "input_bar_counts_monotonic": true,
+    "no_backtest_statistic_produced": true,
+    "no_forming_bar_included": "the materializer admits only Finality.FINAL bars whose close_time is at or before the cutoff",
+    "same_inputs_same_output": true
+  },
+  "receipt_contract": "FORGE_BA54_REPLAY_RECEIPT_V1",
+  "replay_window": {
+    "end": "2026-12-07T17:00:00Z",
+    "start": "2026-12-07T05:00:00Z"
+  }
+}

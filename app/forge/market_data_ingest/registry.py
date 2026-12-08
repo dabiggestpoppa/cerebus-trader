@@ -50,12 +50,21 @@ INGEST_INSTRUMENT_IDS: tuple[str, ...] = (
 )
 
 
+#: Providers that are not vendors.  ``fake_alpha`` is the III.1 scripted
+#: normalization schema used by the offline replay adapter (BA-54 §3B); it
+#: publishes the canonical instrument id as its source symbol, so no vendor
+#: spelling is claimed for it and the vendor table stays vendor-only.
+FIXTURE_PROVIDERS: tuple[str, ...] = ("fake_alpha",)
+
+
 def _provider_mappings(instrument_id: str) -> dict[str, str]:
     mappings: dict[str, str] = {}
     for provider, table in PROVIDER_SYMBOLS.items():
         symbol = table.get(instrument_id)
         if symbol is not None:
             mappings[provider] = symbol
+    for provider in FIXTURE_PROVIDERS:
+        mappings.setdefault(provider, instrument_id)
     return mappings
 
 
@@ -100,6 +109,7 @@ def build_ingest_registry() -> InstrumentRegistry:
 
 __all__ = [
     "CLOCKS",
+    "FIXTURE_PROVIDERS",
     "INGEST_INSTRUMENT_IDS",
     "JPY_BASES",
     "TIMEFRAMES",

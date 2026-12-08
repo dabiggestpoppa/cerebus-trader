@@ -939,6 +939,29 @@ def test_only_authorized_frozen_files_changed():
         "app/forge/frontend/static/js/cerebus.js",
         "app/forge/frontend/static/css/cerebus.css",
         "app/forge/frontend/templates/index.html",
+        # BA-54 authorized additions (canonical model materialization and
+        # research integration): additive research/serving modules plus the
+        # explicit application composition root.  market_feed.py already lives
+        # outside the III.1 market_data files this guard pins; the fixture
+        # provider mapping is added in the additive ingest registry module, not
+        # in market_data_ingest/symbols.py (the vendor table stays vendor-only).
+        "app/forge/research/__init__.py",
+        "app/forge/research/canonical_research.py",
+        "app/forge/research/statistic_registry.py",
+        "app/forge/service/app_composition.py",
+        "app/forge/service/model_materialization.py",
+        "app/forge/service/models_routes.py",
+        "app/forge/service/replay_feed.py",
+        "app/forge/service/snapshot_store.py",
+        "app/forge/service/market_feed.py",
+        "app/forge/service/market_routes.py",
+        "app/forge/ask_cerebus/composition.py",
+        # BA-54 §10: application.py gains an optional snapshot-context resolver
+        # dependency so Ask can consume the shared materialized snapshot.
+        "app/forge/ask_cerebus/application.py",
+        "app/forge/ask_cerebus/corpus_composition.py",
+        "app/forge/ask_cerebus/retrieval/market_snapshot.py",
+        "app/forge/market_data_ingest/registry.py",
     }
     changed = set(_git_diff_head("app/forge").splitlines()) if _git_diff_head("app/forge") else set()
     unexpected = changed - BA43_AUTHORIZED

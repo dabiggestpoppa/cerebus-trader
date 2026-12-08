@@ -98,22 +98,34 @@ def authorization_context_for(principal: ForgePrincipal) -> AuthorizationContext
 
 
 class DetailAwarePackager:
-    """Context packaging that supplies the synthetic evidence statistics.
+    """Context packaging that supplies authorized evidence statistics.
 
     The statistics are authorized detail for evidence the retrieval bundle
     already returned; the real ContextPackager still performs every contract,
     exposure and minimization check.
+
+    BA-54 §5: the statistics come from the *composed corpus*.  Canonical mode
+    supplies source-backed statistics with their identity; synthetic mode
+    supplies the demonstration fixtures.  A canonical composition never falls
+    back to the synthetic table.
     """
 
-    def __init__(self, inner: ContextPackager) -> None:
+    def __init__(
+        self,
+        inner: ContextPackager,
+        statistics: dict[str, dict[str, Any]] | None = None,
+    ) -> None:
         self._inner = inner
+        self._statistics = (
+            EVIDENCE_STATISTICS if statistics is None else statistics
+        )
 
     def pack(self, plan: Any, bundle: Any, *, detail: Any = None, budget: Any = None):
         if detail is None:
             statistics = []
             for ref in getattr(bundle, "evidence_refs", ()):
                 evidence_id = getattr(ref, "evidence_id", "")
-                meta = EVIDENCE_STATISTICS.get(evidence_id)
+                meta = self._statistics.get(evidence_id)
                 if meta:
                     statistics.append(
                         AuthorizedEvidenceStatistic(evidence_id=evidence_id, **meta)
@@ -177,6 +189,9 @@ class AskBundle:
     corpus_generation: int
     dev_token: str
     store: InMemoryPersistenceGateway
+    corpus_mode: str = "SYNTHETIC_DEMO"
+    corpus_status: str = "READY"
+    corpus_is_synthetic: bool = True
 
     def authenticate(self, credential: str | None) -> ForgePrincipal:
         return self.authentication.authenticate_bearer(credential, allow_anonymous=False)
@@ -197,24 +212,60 @@ class AskBundle:
         return self.authentication.open_session(user, ttl=timedelta(days=1)).bearer_token
 
 
-def build_offline_bundle() -> AskBundle:
-    """Wire the connected path over the synthetic corpus and offline provider.
+def statistics_mapping_for(corpus: Any) -> dict[str, dict[str, Any]]:
+    """The authorized-statistic detail for a composed corpus.
 
-    The returned ``dev_token`` is the bearer credential for the seeded local
-    operator. Authentication still runs through the real service: the token is
-    hashed, looked up as a session, and validated for revocation, expiry and
-    user state on every request.
+    Canonical mode maps source-backed statistics onto the existing authorized
+    detail contract.  Synthetic mode supplies the demonstration fixtures.  The
+    two sets are never merged: a canonical composition that has no statistics
+    returns an empty mapping, not the synthetic table.
     """
 
-    index, gateway = build_demo_index()
+    if getattr(corpus, "statistics", None) is None:
+        return dict(getattr(corpus, "statistics_by_evidence", {}) or {})
+
+    mapping: dict[str, dict[str, Any]] = {}
+    for entry in corpus.statistics.entries():
+        identity = entry.identity
+        mapping[entry.evidence_id] = {
+            "metric": identity.measure,
+            "event_identity": identity.conditioning_event,
+            "conditioning_population": identity.population,
+            "sample_size": identity.sample_size,
+            "research_period": "",  # not stated by the source card
+            "oos_status": entry.oos_status,
+        }
+    return mapping
+
+
+def build_bundle(
+    *,
+    corpus: Any,
+    snapshot_provider: Any = None,
+    provision_dev_operator: bool | None = None,
+) -> AskBundle:
+    """Wire the connected path over one explicit corpus composition.
+
+    BA-54: the corpus is a required argument, so the serving path can never
+    pick one silently.  The returned ``dev_token`` is the bearer credential for
+    the seeded local operator; it is issued only in a development environment and
+    authentication still runs through the real service on every request.
+
+    The corpus composition supplies its own persistence port, so the same store
+    backs authentication, sessions and the retrieval generation.
+    """
+
+    index = corpus.index
+    gateway = corpus.store
     authentication = ForgeAuthenticationService(gateway)
 
-    # BA-53 security reconciliation (B): synthetic operator provisioning and
-    # its credential are a development-only composition. In any non-development
-    # environment no operator is provisioned, no bearer token is issued and
-    # nothing is logged, so an arbitrary nonempty token cannot unlock the app.
+    if provision_dev_operator is None:
+        provision_dev_operator = config.ENVIRONMENT == "dev"
+
+    # BA-53 security reconciliation (B), kept: synthetic operator provisioning
+    # and its credential are a development-only composition.
     dev_token = ""
-    if config.ENVIRONMENT == "dev":
+    if provision_dev_operator and config.ENVIRONMENT == "dev":
         user = ForgeUser.create(
             roles=frozenset({IdentityRole.RESEARCH_ADMIN}),
             display_label="Local development operator",
@@ -223,9 +274,26 @@ def build_offline_bundle() -> AskBundle:
         issued = authentication.open_session(user, ttl=timedelta(days=30))
         dev_token = issued.bearer_token
 
+    # BA-54 §10: resolve the snapshot context from the ONE materialized store.
+    # No snapshot ⇒ no context ⇒ the router's existing bounded refusal.
+    def _snapshot_context_factory(_plan: Any) -> Any:
+        if snapshot_provider is None:
+            return None
+        resolver = getattr(snapshot_provider, "context_for", None)
+        if resolver is None:
+            return None
+        return resolver(None)
+
     dependencies = AskDependencies(
-        retrieval=AskCerebusRetrievalService(index),
-        packager=DetailAwarePackager(ContextPackager()),
+        retrieval=AskCerebusRetrievalService(
+            index, snapshot_provider=snapshot_provider
+        ),
+        snapshot_context_factory=(
+            _snapshot_context_factory if snapshot_provider is not None else None
+        ),
+        packager=DetailAwarePackager(
+            ContextPackager(), statistics_mapping_for(corpus)
+        ),
         gateway_factory=_offline_gateway,
         presenter=PresentationAdapter(),
         interpreter=interpret,
@@ -233,6 +301,7 @@ def build_offline_bundle() -> AskBundle:
     )
     application = AskCerebusApplication(dependencies)
 
+    corpus_status = getattr(corpus, "status", "READY")
     return AskBundle(
         application=application,
         authentication=authentication,
@@ -240,16 +309,51 @@ def build_offline_bundle() -> AskBundle:
             dependencies=dependencies,
             corpus_generation=index.generation_number,
             authentication="ready" if config.ENVIRONMENT == "dev" else "not_configured",
-            extra={"dev_credential": "FORGE_ASK_DEV_TOKEN"}
+            extra={
+                "dev_credential": "FORGE_ASK_DEV_TOKEN",
+                "corpus_mode": getattr(corpus, "mode").value
+                if hasattr(getattr(corpus, "mode", None), "value")
+                else str(getattr(corpus, "mode", "UNKNOWN")),
+                "corpus_status": corpus_status,
+                "corpus_is_synthetic": bool(
+                    getattr(corpus, "is_synthetic", True)
+                ),
+            }
             if config.ENVIRONMENT == "dev"
-            else None,
+            else {
+                "corpus_mode": getattr(corpus, "mode").value
+                if hasattr(getattr(corpus, "mode", None), "value")
+                else str(getattr(corpus, "mode", "UNKNOWN")),
+                "corpus_status": corpus_status,
+                "corpus_is_synthetic": bool(
+                    getattr(corpus, "is_synthetic", True)
+                ),
+            },
         ),
         corpus_generation=index.generation_number,
         # The issued token is the local development credential. It is never
         # returned in an HTTP response and never written to a receipt.
         dev_token=dev_token,
         store=gateway,
+        corpus_mode=getattr(corpus, "mode").value
+        if hasattr(getattr(corpus, "mode", None), "value")
+        else str(getattr(corpus, "mode", "UNKNOWN")),
+        corpus_status=corpus_status,
+        corpus_is_synthetic=bool(getattr(corpus, "is_synthetic", True)),
     )
+
+
+def build_offline_bundle() -> AskBundle:
+    """The BA-51 demonstration bundle: synthetic corpus, offline provider.
+
+    Kept as an explicit, named composition.  Product serving uses
+    ``app.forge.service.app_composition.build_app_composition`` instead, which
+    defaults to the canonical corpus.
+    """
+
+    from app.forge.ask_cerebus.corpus_composition import CorpusMode, build_corpus
+
+    return build_bundle(corpus=build_corpus(CorpusMode.SYNTHETIC_DEMO))
 
 
 __all__ = [

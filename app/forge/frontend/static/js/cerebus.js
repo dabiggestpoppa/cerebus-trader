@@ -23,6 +23,9 @@ const CONFIG = {
   marketsPath: "/forge/v1/markets",
   marketPath: (instrument) => `/forge/v1/markets/${instrument}`,
   barsPath: (instrument) => `/forge/v1/markets/${instrument}/bars`,
+  modelsPath: "/forge/v1/models",
+  researchPath: "/forge/v1/research",
+  statisticsPath: "/forge/v1/research/statistics",
   devNote:
     "Development-only: bearer token from the local FastAPI process startup log.",
   admission: {
@@ -41,6 +44,11 @@ const state = {
   sessionActive: false,       // false after logout; gates state repopulation
   markets: {},                // instrument_id -> MarketView
   marketLoading: new Set(),
+  models: null,               // governed model inventory from /forge/v1/models
+  research: null,             // governed research inventory
+  statistics: null,           // source-backed statistic registry
+  modelsError: null,
+  researchError: null,
   abortController: null,      // bounds the current ask request
 };
 
@@ -70,6 +78,8 @@ const els = {
   historyList: document.getElementById("history-list"),
   readinessBody: document.getElementById("readiness-body"),
   marketBody: document.getElementById("market-body"),
+  modelsBody: document.getElementById("models-body"),
+  researchBody: document.getElementById("research-body"),
   toast: document.getElementById("toast"),
   toastMessage: document.getElementById("toast-message"),
 };
@@ -171,6 +181,8 @@ function enterApp() {
   pollSession();
   pollReadiness();
   pollMarkets();
+  pollModels();
+  pollResearch();
 }
 
 function bindLogout() {
@@ -193,9 +205,18 @@ function handleLogout() {
   state.history = [];
   state.currentId = null;
   state.markets = {};
+  // BA-54: clearing the session also clears every governed inventory so no
+  // model or research view survives a logout.
+  state.models = null;
+  state.research = null;
+  state.statistics = null;
+  state.modelsError = null;
+  state.researchError = null;
   refreshHistory();
   renderAnswer(null);
   renderMarketDashboard();
+  renderModels();
+  renderResearch();
 }
 
 /* ----- session revalidation (authenticated) ----- */
@@ -232,7 +253,9 @@ function bindNavigation() {
       item.classList.add("active");
       showScreen(target);
       if (target === "screen-system") { renderSystem(); pollReadiness(); }
-      if (target === "screen-markets") renderMarketDashboard();
+      if (target === "screen-markets") { renderMarketDashboard(); pollMarkets(); }
+      if (target === "screen-models") { renderModels(); pollModels(); }
+      if (target === "screen-research") { renderResearch(); pollResearch(); }
       if (target === "screen-ask") refreshHistory();
     });
   });
@@ -623,6 +646,178 @@ function renderSystem() {
   `;
 }
 
+/* ----- models and research (BA-54: backend-driven, no static cards) ----- */
+
+async function pollModels() {
+  if (!state.sessionActive || !state.token) { renderModels(); return; }
+  try {
+    const res = await fetch(`${CONFIG.base}${CONFIG.modelsPath}`, {
+      headers: { Authorization: `Bearer ${state.token}`, "Cache-Control": "no-store" },
+    });
+    if (!state.sessionActive) return;
+    if (!res.ok) {
+      state.modelsError = `models returned HTTP ${res.status}`;
+      state.models = null;
+      renderModels();
+      return;
+    }
+    const body = await res.json();
+    if (!state.sessionActive) return;
+    if (body.outcome === "OK") {
+      state.models = body.models || [];
+      state.modelsError = null;
+    } else {
+      state.models = null;
+      state.modelsError = body.detail || body.code || "models unavailable";
+    }
+    renderModels();
+  } catch (err) {
+    if (!state.sessionActive) return;
+    state.models = null;
+    state.modelsError = `unable to reach models endpoint: ${err.message || err}`;
+    renderModels();
+  }
+}
+
+async function pollResearch() {
+  if (!state.sessionActive || !state.token) { renderResearch(); return; }
+  try {
+    const [listRes, statRes] = await Promise.all([
+      fetch(`${CONFIG.base}${CONFIG.researchPath}`, {
+        headers: { Authorization: `Bearer ${state.token}`, "Cache-Control": "no-store" },
+      }),
+      fetch(`${CONFIG.base}${CONFIG.statisticsPath}`, {
+        headers: { Authorization: `Bearer ${state.token}`, "Cache-Control": "no-store" },
+      }),
+    ]);
+    if (!state.sessionActive) return;
+    if (!listRes.ok) {
+      state.researchError = `research returned HTTP ${listRes.status}`;
+      state.research = null;
+      state.statistics = null;
+      renderResearch();
+      return;
+    }
+    const list = await listRes.json();
+    if (!state.sessionActive) return;
+    state.research = list.outcome === "OK" ? (list.evidence || []) : null;
+    state.researchError =
+      list.outcome === "OK" ? null : list.note || list.status || "research unavailable";
+    // A statistics refusal is not a research failure; report it separately.
+    if (statRes.ok) {
+      const stats = await statRes.json();
+      state.statistics = stats.outcome === "OK" ? stats : null;
+    } else {
+      state.statistics = null;
+    }
+    renderResearch();
+  } catch (err) {
+    if (!state.sessionActive) return;
+    state.research = null;
+    state.researchError = `unable to reach research endpoint: ${err.message || err}`;
+    renderResearch();
+  }
+}
+
+function renderModels() {
+  const container = els.modelsBody;
+  if (!container) return;
+  if (state.modelsError) {
+    container.innerHTML = `<div class="empty-state">${escapeHtml(state.modelsError)}</div>`;
+    return;
+  }
+  if (!state.models) {
+    container.innerHTML = `<div class="empty-state">Sign in to load the registered model inventory.</div>`;
+    return;
+  }
+  if (state.models.length === 0) {
+    container.innerHTML = `<div class="empty-state">No canonical model is registered.</div>`;
+    return;
+  }
+  const snapshots = {};
+  Object.values(state.markets).forEach((entry) => {
+    const view = entry && entry.data ? entry.data : entry;
+    if (view && view.model_snapshot) snapshots[view.model_snapshot.model_id] = view.model_snapshot;
+  });
+  container.innerHTML = state.models
+    .map((m) => {
+      const key = `${m.model_id}@${m.model_version || "UNVERSIONED"}`;
+      const snapshot = snapshots[m.model_id];
+      const runtime = m.runtime_available ? "runtime available" : "no authorized runtime";
+      const materialized = snapshot
+        ? `materialized: ${escapeHtml(snapshot.model_state)} · as of ${escapeHtml(snapshot.as_of)} · hash ${escapeHtml(snapshot.output_hash.slice(0, 12))}`
+        : m.materializable
+        ? "materializable: no snapshot ingested yet"
+        : "not materializable in this build";
+      const subs = snapshot
+        ? snapshot.sub_states.map((s) => `${escapeHtml(s.label)}=${escapeHtml(s.state)}`).join(" · ")
+        : "";
+      return `
+        <div class="readiness-card">
+          <h3>${escapeHtml(key)}</h3>
+          <div class="readiness-status">
+            <span class="status-dot ${m.registry_resolved ? "ready" : "unavailable"}"></span>
+            <span>${escapeHtml(m.title || m.model_id)}</span>
+          </div>
+          <div class="readiness-detail">
+            layer: ${escapeHtml(m.registry_layer || m.layer || "—")} · scope: ${escapeHtml((m.market_scope || []).join(", ") || "cross-asset")}<br>
+            lifecycle: ${escapeHtml(m.lifecycle || "not stated")} · ${escapeHtml(runtime)}<br>
+            ${materialized}${subs ? `<br>${subs}` : ""}
+          </div>
+        </div>`;
+    })
+    .join("");
+}
+
+function renderResearch() {
+  const container = els.researchBody;
+  if (!container) return;
+  if (state.researchError) {
+    container.innerHTML = `<div class="empty-state">${escapeHtml(state.researchError)}</div>`;
+    return;
+  }
+  if (!state.research) {
+    container.innerHTML = `<div class="empty-state">Sign in to load the authorized research inventory.</div>`;
+    return;
+  }
+  const stats = {};
+  if (state.statistics && state.statistics.statistics) {
+    state.statistics.statistics.forEach((s) => { stats[s.evidence_id] = s; });
+  }
+  const cards = state.research
+    .map((r) => {
+      const stat = stats[r.evidence_id];
+      const identity = stat ? stat.statistic : null;
+      const measurement = identity
+        ? `${escapeHtml(stat.reported_value)} · n=${escapeHtml(String(identity.sample_size))} · population ${escapeHtml(identity.population)} · ${escapeHtml(identity.measure)} (${escapeHtml(identity.units)})<br>
+           condition: ${escapeHtml(identity.conditioning_event)}<br>
+           target: ${escapeHtml(identity.target_definition)}<br>
+           ratification: ${escapeHtml(stat.ratification)} (${escapeHtml(stat.gate)})`
+        : "no source-backed statistic registered for this card (values not stated by the source)";
+      const gaps = r.statistic_complete
+        ? ""
+        : `<br>missing identity fields: ${escapeHtml((r.unavailable_fields || []).join(", "))}`;
+      return `
+        <div class="readiness-card">
+          <h3>${escapeHtml(r.evidence_id)}</h3>
+          <div class="readiness-status">
+            <span class="status-dot ${r.statistic_complete ? "ready" : "delayed"}"></span>
+            <span>${escapeHtml(r.title)}</span>
+          </div>
+          <div class="readiness-detail">
+            instrument: ${escapeHtml(r.instrument || "—")} · lifecycle: ${escapeHtml(r.lifecycle || "not stated")}<br>
+            oos: ${escapeHtml(r.oos_status)} · generation: ${escapeHtml(r.research_generation || "not stated")}<br>
+            ${measurement}${gaps}
+          </div>
+        </div>`;
+    })
+    .join("");
+  const gate = state.statistics
+    ? `<div class="empty-state">statistic registry: ${escapeHtml(state.statistics.status)} · ${escapeHtml(String(state.statistics.count))} source-backed statistic(s) · ${escapeHtml(state.statistics.gate)}</div>`
+    : "";
+  container.innerHTML = gate + cards;
+}
+
 /* ----- market dashboard (connected to the governed market service) ----- */
 async function pollMarkets() {
   if (!state.sessionActive) return;
@@ -708,14 +903,25 @@ function renderMarketCard(sym, view, errorNote) {
   const provider = view && view.provider ? view.provider : "—";
   const freshness = view && view.freshness ? view.freshness : "NO_OBSERVATION";
   const session = view && view.session_state ? view.session_state : "—";
-  const model = view && view.active_model ? view.active_model : "not encoded";
-  const bias = view && view.directional_bias ? view.directional_bias : { side: null, source: "not_encoded" };
-  const evidence = view ? (view.evidence_available ? "yes" : "no") : "no";
+  const model = view && view.active_model ? view.active_model : "not materialized";
+  const bias = view && view.directional_bias ? view.directional_bias : { side: null, source: "NO_MODEL_OUTPUT" };
+  const snapshot = view && view.model_snapshot ? view.model_snapshot : null;
+  const qualification = view && view.qualification ? view.qualification : null;
   const synthetic = view && view.data_is_synthetic ? "SYNTHETIC FIXTURE" : (view && view.data_is_recorded_fixture ? "RECORDED FIXTURE" : "");
-  const fixtureTag = synthetic ? `<div class="fixture-tag">${escapeHtml(synthetic)}</div>` : "";
+  const fixtureTag = synthetic ? `<div class="fixture-tag">${escapeHtml(synthetic)} — never evidence</div>` : "";
+  // The model block renders only fields the runtime produced.
+  const modelBlock = snapshot
+    ? `<div class="market-note">model: ${escapeHtml(snapshot.model_id)}@${escapeHtml(snapshot.model_version)} · layer ${escapeHtml(snapshot.layer)} · state ${escapeHtml(snapshot.model_state)} · as of ${escapeHtml(snapshot.as_of)}<br>
+        ${(snapshot.sub_states || []).map((s) => `${escapeHtml(s.label)}=${escapeHtml(s.state)}`).join(" · ")}<br>
+        structural levels: ${(snapshot.structural_levels || []).length === 0 ? "none produced (coordinate projection not applied)" : snapshot.structural_levels.map((l) => escapeHtml(l.level_id)).join(", ")}<br>
+        setup eligibility: ${escapeHtml(String(snapshot.setup_eligibility.status))} · limitations: ${escapeHtml((snapshot.limitations || []).join(", "))}</div>`
+    : `<div class="market-note">model: no materialized model output</div>`;
+  const qualBlock = qualification
+    ? `<div class="market-note">qualified: ${qualification.provider_qualified ? "yes" : "no"} · live verified: ${qualification.live_observation_verified ? "yes" : "no"} · data available: ${qualification.data_available ? "yes" : "no"} · source: ${escapeHtml(view.data_source || "—")} · session basis: ${escapeHtml(view.session_basis || "—")}</div>`
+    : "";
   const note = errorNote
     ? `<div class="market-note error">${escapeHtml(errorNote)}</div>`
-    : `<div class="market-note">provider: ${escapeHtml(provider)} · freshness: ${escapeHtml(freshness)} · session: ${escapeHtml(session)} · model: ${escapeHtml(model)} · bias: ${escapeHtml(String(bias.side || "none"))} (${escapeHtml(bias.source)}) · evidence: ${escapeHtml(evidence)}</div>${fixtureTag}<canvas id="chart-${sym}" class="market-chart" width="260" height="90"></canvas>`;
+    : `<div class="market-note">provider: ${escapeHtml(provider)} · freshness: ${escapeHtml(freshness)} · session: ${escapeHtml(session)} · model: ${escapeHtml(model)} · bias: ${escapeHtml(String(bias.side || "none"))} (${escapeHtml(bias.basis || bias.source)})</div>${fixtureTag}${qualBlock}${modelBlock}<canvas id="chart-${sym}" class="market-chart" width="260" height="90"></canvas>`;
   return `
     <div class="market-card">
       <div class="market-header">
@@ -731,7 +937,13 @@ function renderMarketCard(sym, view, errorNote) {
 function drawChart(canvas, symbol) {
   if (!state.token) return;
   const view = state.markets[symbol];
-  if (!view || view.state !== "READY") return;
+  const body = view && view.data ? view.data : view;
+  // Bars are drawn when canonical bars exist.  The chart is not a
+  // qualification signal: a fixture series is drawn and labelled as such.
+  const hasData = Boolean(
+    body && body.qualification && body.qualification.data_available
+  );
+  if (!body || !hasData) return;
   // Bars are fetched on demand per instrument; render what is available.
   fetchBars(symbol, "M5").then((bars) => {
     if (!state.sessionActive || !canvas.isConnected) return;

@@ -672,13 +672,11 @@ class TestScopeAndReproducibility:
         route_paths = {getattr(r, "path", "") for r in fastapi_app.routes}
         forbidden_prefixes = (
             "/forge/v1/corpus",
-            "/forge/v1/models",
             "/forge/v1/claims",
             "/forge/v1/evidence",
             "/forge/v1/setups",
             "/forge/v1/artifacts",
             "/corpus",
-            "/models",
             "/claims",
             "/evidence",
             "/setups",
@@ -689,6 +687,16 @@ class TestScopeAndReproducibility:
         for path in route_paths:
             for prefix in forbidden_prefixes:
                 assert not path.startswith(prefix), path
+        # BA-54 adds a models and a research surface.  They are not "public
+        # corpus routes": both are authenticated and capability-gated, so the
+        # governance property this test protects still holds.  Prove it rather
+        # than assume it.
+        from fastapi.testclient import TestClient
+
+        client = TestClient(fastapi_app)
+        for path in ("/forge/v1/models", "/forge/v1/research"):
+            assert path in route_paths
+            assert client.get(path).status_code == 401, path
 
     def test_reproducible_from_clean_state(self) -> None:
         gateway_a = _fresh_gateway()

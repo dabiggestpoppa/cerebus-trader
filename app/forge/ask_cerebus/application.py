@@ -65,6 +65,11 @@ class AskDependencies:
     presenter: PresentationAdapter
     interpreter: Callable[[str], Any] = interpret
     inference_mode: str = "deterministic-offline"
+    #: BA-54 §10: optional resolver for the governed snapshot context.  It is a
+    #: dependency, not a default: when it is absent (or returns ``None``) the
+    #: intelligence router refuses with its existing bounded codes, so no
+    #: current-market answer can be produced without a materialized snapshot.
+    snapshot_context_factory: Callable[[Any], Any] | None = None
 
 
 def _plan_id(plan: Any) -> str:
@@ -107,8 +112,19 @@ class AskCerebusApplication:
         plan = deps.interpreter(query)
         plan_id = _plan_id(plan)
 
+        snapshot_context = None
+        if deps.snapshot_context_factory is not None:
+            try:
+                snapshot_context = deps.snapshot_context_factory(plan)
+            except Exception:  # a resolver failure is a refusal, not a crash
+                snapshot_context = None
+
         bundle = deps.retrieval.retrieve(
-            plan, principal, context, correlation_id=correlation_id
+            plan,
+            principal,
+            context,
+            snapshot_context=snapshot_context,
+            correlation_id=correlation_id,
         )
 
         package = deps.packager.pack(plan, bundle)

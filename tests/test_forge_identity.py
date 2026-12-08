@@ -706,6 +706,15 @@ class TestAuthenticationContract:
             "/forge/v1/markets/{instrument_id}",
             "/forge/v1/markets/{instrument_id}/bars",
             "/forge/v1/markets/readiness",
+            # BA-54: models + canonical research surfaces (authenticated,
+            # capability-gated; readiness is the only anonymous path).
+            "/forge/v1/models",
+            "/forge/v1/models/readiness",
+            "/forge/v1/models/{model_id}",
+            "/forge/v1/models/{model_id}/snapshot",
+            "/forge/v1/research",
+            "/forge/v1/research/statistics",
+            "/forge/v1/research/{evidence_id}",
             "/forge/v1/ask/session/verify",
         }
         forbidden = ("/users", "/sessions", "/admin", "/licenses", "/entitlements", "/plans")

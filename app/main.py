@@ -116,55 +116,60 @@ def _attach_forge_router() -> None:
     )
 
 
-def _attach_ask_router() -> None:
-    """Attach the connected Ask CEREBUS endpoint (BA-51).
+def _attach_connected_surfaces() -> None:
+    """Attach Ask, Markets, Models and Research over ONE composition (BA-54).
 
-    Separate router, frozen `routes.py` untouched. Inference is the
-    deterministic offline provider until an operator composes a live one.
+    BA-53 attached Ask and Markets from two independent compositions: Ask built
+    its own offline authentication bundle, and Markets built a separate
+    service container whose persistence port was never injected.  A single
+    ``AppComposition`` now owns one persistence port and one authentication
+    service, so one session reaches every surface and one revocation closes
+    every surface.
+
+    Frozen ``routes.py`` stays untouched: each surface is its own router.
     """
 
-    from app.forge.ask_cerebus.composition import build_offline_bundle
+    from app.forge.service.app_composition import build_app_composition
     from app.forge.service.ask_routes import create_ask_router
+    from app.forge.service.market_routes import create_market_router
+    from app.forge.service.models_routes import create_models_router
 
-    bundle = build_offline_bundle()
-    app.include_router(create_ask_router(bundle=bundle))
+    composition = build_app_composition()
+    # One composition is the single authority for the whole application; it is
+    # reachable from the app object so verification can prove that nothing else
+    # builds a second identity or a second persistence port.
+    app.state.forge_composition = composition
+
+    app.include_router(create_ask_router(bundle=composition.ask))
+    app.include_router(
+        create_market_router(
+            feed=composition.feed, authentication=composition.authentication
+        )
+    )
+    app.include_router(create_models_router(composition=composition))
+
+    status = composition.status()
     logger.info(
-        "FORGE ask endpoint attached: prefix=/forge/v1/ask mode=%s corpus_generation=%s",
-        bundle.application.inference_mode,
-        bundle.corpus_generation,
+        "FORGE connected surfaces attached: ask+markets+models+research "
+        "corpus=%s status=%s generation=%s feed=%s",
+        status["corpus"]["mode"],
+        status["corpus"]["status"],
+        composition.ask.corpus_generation,
+        status["feed"]["mode"],
     )
     # BA-53 security reconciliation (B): the development credential is logged
     # only in a development environment; never in production or non-dev.
-    if bundle.dev_token:
+    if composition.dev_token:
         logger.warning(
-            "FORGE ask development credential (local only): Bearer %s",
-            bundle.dev_token,
+            "FORGE development credential (local only): Bearer %s",
+            composition.dev_token,
         )
-
-
-# BA-53: attach the governed market intelligence surface (separate router,
-# frozen routes.py untouched). Auth + capability gated; readiness is anonymous.
-def _attach_market_router() -> None:
-    """Attach the connected market intelligence endpoint (BA-53)."""
-
-    from app.forge.service.market_routes import create_market_router
-    from app.forge.service.market_feed import build_market_feed
-    from app.forge.market_data_ingest.registry import build_ingest_registry
-
-    registry = build_ingest_registry()
-    feed = build_market_feed(registry)
-    container = _build_forge_container()
-    app.include_router(create_market_router(feed=feed, authentication=container.authentication))
-    logger.info(
-        "FORGE market endpoint attached: prefix=/forge/v1/markets status=%s",
-        feed.readiness()["status"],
-    )
 
 
 # Attach FORGE service skeleton at application startup.
 _attach_forge_router()
-_attach_ask_router()
-_attach_market_router()
+# BA-54: one composition, one authority, all connected surfaces.
+_attach_connected_surfaces()
 
 
 @app.on_event("startup")

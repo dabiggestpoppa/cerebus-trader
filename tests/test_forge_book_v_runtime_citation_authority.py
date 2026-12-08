@@ -1054,6 +1054,23 @@ def test_bv_auth_frozen_upstream_integrity() -> None:
             "app/forge/service/ask_routes.py",
             "app/forge/service/market_feed.py",
             "app/forge/service/market_routes.py",
+            # BA-54 authorized additions (canonical model materialization and
+            # research integration).  All are additive except the two named
+            # compositions: market_feed.py gains qualification/replay
+            # composition, and market_data_ingest/registry.py gains the
+            # non-vendor fixture provider mapping.  No III.1/III.2/III.3
+            # frozen kernel file is touched.
+            "app/forge/research/__init__.py",
+            "app/forge/research/canonical_research.py",
+            "app/forge/research/statistic_registry.py",
+            "app/forge/service/app_composition.py",
+            "app/forge/service/model_materialization.py",
+            "app/forge/service/models_routes.py",
+            "app/forge/service/replay_feed.py",
+            "app/forge/service/snapshot_store.py",
+            "app/forge/ask_cerebus/corpus_composition.py",
+            "app/forge/ask_cerebus/retrieval/market_snapshot.py",
+            "app/forge/market_data_ingest/registry.py",
         }
 
     # No Book VI/VII/VIII implementation was introduced.

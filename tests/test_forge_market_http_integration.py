@@ -460,10 +460,18 @@ def test_readiness_reports_observed_status_after_ingest(
 ):
     token, _ = _issue(auth, gateway, role=IdentityRole.RESEARCH_ADMIN)
     client = _market_client(configured_feed, auth)
-    # Authenticated markets list returns XAUUSD as READY.
+    # BA-54 §3D: a fixture observation set is available and serves, but it is
+    # NOT a qualified live feed.  Data availability and qualification are
+    # separate axes, and only a live observation can reach READY.
     response = client.get("/forge/v1/markets/XAUUSD", headers=_bearer(token))
     assert response.status_code == 200
-    assert response.json()["market"]["state"] == "READY"
+    market = response.json()["market"]
+    assert market["state"] == "CONFIGURED_NOT_QUALIFIED"
+    assert market["qualification"]["data_available"] is True
+    assert market["qualification"]["provider_configured"] is True
+    assert market["qualification"]["provider_qualified"] is False
+    assert market["qualification"]["qualified_for_current_intelligence"] is False
+    assert market["data_is_synthetic"] is True
 
 
 def test_freshness_classification(configured_feed, auth, gateway):
