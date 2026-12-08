@@ -1,0 +1,585 @@
+/* ========================================================================
+   CEREBUS — Intelligence Terminal (BA-52)
+   Browser frontend connected to the governed POST /forge/v1/ask endpoint.
+   Same-origin FastAPI-served static script. No build step, no framework.
+   ======================================================================== */
+
+"use strict";
+
+/* ----- configuration ----- */
+const CONFIG = {
+  base: window.location.origin,
+  askPath: "/forge/v1/ask",
+  readinessPath: "/forge/v1/ask/readiness",
+  tokenStorageKey: "cerebus_session_token",
+  devNote: "Development-only: bearer token from the local FastAPI process startup log.",
+};
+
+/* ----- state ----- */
+const state = {
+  token: null,
+  depth: "OPERATOR",
+  history: [],        // array of {id, query, response, ts}
+  currentId: null,
+  isAsking: false,
+};
+
+/* ----- DOM refs ----- */
+const els = {
+  loginScreen: document.getElementById("login-screen"),
+  appShell: document.getElementById("app-shell"),
+  tokenInput: document.getElementById("token-input"),
+  loginBtn: document.getElementById("login-btn"),
+  loginStatus: document.getElementById("login-status"),
+  logoutBtn: document.getElementById("logout-btn"),
+  userLabel: document.getElementById("user-label"),
+  navItems: document.querySelectorAll(".nav-item"),
+  screens: document.querySelectorAll(".screen"),
+  screenAsk: document.getElementById("screen-ask"),
+  screenIntel: document.getElementById("screen-intel"),
+  screenModels: document.getElementById("screen-models"),
+  screenResearch: document.getElementById("screen-research"),
+  screenSystem: document.getElementById("screen-system"),
+  questionInput: document.getElementById("question-input"),
+  askBtn: document.getElementById("ask-btn"),
+  askSpinner: document.getElementById("ask-spinner"),
+  askStatus: document.getElementById("ask-status"),
+  answerArea: document.getElementById("answer-area"),
+  answerBody: document.getElementById("answer-body"),
+  historyList: document.getElementById("history-list"),
+  readinessBody: document.getElementById("readiness-body"),
+  toast: document.getElementById("toast"),
+  toastMessage: document.getElementById("toast-message"),
+};
+
+/* ----- initialization ----- */
+function init() {
+  restoreToken();
+  bindNavigation();
+  bindAsk();
+  bindLogout();
+  if (state.token) {
+    enterApp();
+  } else {
+    showScreen("login-screen");
+  }
+  pollReadiness();
+  setInterval(pollReadiness, 30000);
+}
+
+/* ----- authentication (session-local, development only) ----- */
+function restoreToken() {
+  try {
+    const raw = sessionStorage.getItem(CONFIG.tokenStorageKey);
+    if (raw) state.token = raw;
+  } catch (_) {
+    // sessionStorage unavailable; operate without persisted token.
+  }
+}
+
+function persistToken(token) {
+  try {
+    sessionStorage.setItem(CONFIG.tokenStorageKey, token);
+  } catch (_) {
+    // ignore
+  }
+}
+
+function clearToken() {
+  state.token = null;
+  try {
+    sessionStorage.removeItem(CONFIG.tokenStorageKey);
+  } catch (_) {
+    // ignore
+  }
+}
+
+async function handleLogin() {
+  const raw = els.tokenInput.value.trim();
+  if (!raw) {
+    showStatus("Paste the bearer token printed by the local FastAPI startup log.", "error");
+    return;
+  }
+  // Accept both "Bearer <token>" and a raw token.
+  const token = raw.startsWith("Bearer ") ? raw.slice(7).trim() : raw;
+  setLoginBusy(true);
+  try {
+    // Probe the endpoint with a harmless readiness call to validate the session.
+    const res = await fetch(`${CONFIG.base}${CONFIG.readinessPath}`, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+    });
+    if (res.ok) {
+      state.token = token;
+      persistToken(token);
+      enterApp();
+      return;
+    }
+    if (res.status === 401) {
+      showStatus("Credential rejected by the server. Copy the full Bearer token from the local startup log.", "error");
+    } else {
+      showStatus(`Server returned ${res.status}. Is the local application running?`, "error");
+    }
+  } catch (err) {
+    showStatus(`Unable to reach the local endpoint: ${err.message || err}`, "error");
+  } finally {
+    setLoginBusy(false);
+  }
+}
+
+function setLoginBusy(busy) {
+  els.loginBtn.disabled = busy;
+  els.loginBtn.textContent = busy ? "Verifying…" : "Enter terminal";
+  els.tokenInput.disabled = busy;
+}
+
+function enterApp() {
+  els.loginScreen.style.display = "none";
+  els.appShell.style.display = "grid";
+  els.userLabel.textContent = "local operator";
+  showScreen("screen-ask");
+  refreshHistory();
+  pollReadiness();
+}
+
+function bindLogout() {
+  els.logoutBtn.addEventListener("click", handleLogout);
+}
+
+function handleLogout() {
+  clearToken();
+  els.appShell.style.display = "none";
+  els.loginScreen.style.display = "flex";
+  els.tokenInput.value = "";
+  els.loginStatus.textContent = "";
+  state.history = [];
+  state.currentId = null;
+  refreshHistory();
+  renderAnswer(null);
+}
+
+/* ----- navigation ----- */
+function bindNavigation() {
+  els.navItems.forEach((item) => {
+    item.addEventListener("click", () => {
+      const target = item.dataset.screen;
+      if (!target) return;
+      els.navItems.forEach((i) => i.classList.remove("active"));
+      item.classList.add("active");
+      showScreen(target);
+      if (target === "screen-system") renderSystem();
+      if (target === "screen-markets") renderMarketDashboard();
+      if (target === "screen-ask") refreshHistory();
+    });
+  });
+}
+
+function showScreen(id) {
+  els.screens.forEach((s) => {
+    s.classList.toggle("active", s.id === id);
+  });
+}
+
+/* ----- ask flow ----- */
+function bindAsk() {
+  els.askBtn.addEventListener("click", () => askQuestion());
+  els.questionInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      askQuestion();
+    }
+  });
+}
+
+async function askQuestion() {
+  const query = els.questionInput.value.trim();
+  if (!query || state.isAsking) return;
+  if (!state.token) {
+    showStatus("No session credential. Sign in first.", "error");
+    return;
+  }
+
+  setAsking(true);
+  els.questionInput.disabled = true;
+  renderAnswer(null);
+  const id = Date.now().toString();
+  state.currentId = id;
+
+  try {
+    const res = await fetch(`${CONFIG.base}${CONFIG.askPath}`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${state.token}`,
+        "Content-Type": "application/json",
+        "X-Request-Id": `fg-ui-${id}`,
+        "Cache-Control": "no-store",
+      },
+      body: JSON.stringify({ query, detail: null }),
+    });
+
+    const body = await res.json().catch(() => ({}));
+    const entry = { id, query, status: res.status, body, ts: new Date().toISOString() };
+    state.history.unshift(entry);
+    if (state.history.length > 50) state.history.pop();
+    refreshHistory();
+
+    if (!res.ok) {
+      renderHttpError(res.status, body);
+      return;
+    }
+    renderAnswer(body);
+  } catch (err) {
+    renderAnswer({
+      contract: "FORGE_ASK_CEREBUS_HTTP_V1",
+      request_id: id,
+      outcome: "INTERNAL_ERROR",
+      stage: "client",
+      code: "NETWORK_ERROR",
+      data: { outcome: "CONNECTION_FAILED", detail: err.message || String(err), plan_id: "", package_id: "", route_id: "" },
+    });
+  } finally {
+    setAsking(false);
+    els.questionInput.disabled = false;
+    els.questionInput.focus();
+  }
+}
+
+function setAsking(asking) {
+  state.isAsking = asking;
+  els.askBtn.disabled = asking;
+  els.askSpinner.style.display = asking ? "inline-block" : "none";
+  els.askBtn.textContent = asking ? "Governing…" : "Ask CEREBUS";
+  els.askStatus.textContent = asking ? "governing query…" : "";
+}
+
+function renderHttpError(status, body) {
+  const map = {
+    401: { outcome: "AUTHENTICATION_REQUIRED", detail: "Session credential is missing, invalid, expired or revoked. Sign in again.", code: "AUTHENTICATION_REQUIRED" },
+    403: { outcome: "CAPABILITY_REQUIRED", detail: "Authenticated, but this session lacks the corpus.read.member capability.", code: (body && body.required_capability) || "CAPABILITY_REQUIRED" },
+    422: { outcome: "MALFORMED_REQUEST", detail: "The request could not be validated. Check the query and try again.", code: "MALFORMED_REQUEST" },
+    502: { outcome: "PROVIDER_REFUSAL", detail: "The governed gateway refused before an answer existed. No partial answer is issued.", code: (body && body.code) || "PROVIDER_REFUSAL" },
+    500: { outcome: "INTERNAL_ERROR", detail: "An internal failure occurred. Note the request_id and retry.", code: "INTERNAL_ERROR" },
+  };
+  const m = map[status] || { outcome: "REQUEST_FAILED", detail: `HTTP ${status}`, code: "REQUEST_FAILED" };
+  renderAnswer({
+    contract: "FORGE_ASK_CEREBUS_HTTP_V1",
+    request_id: body && body.request_id,
+    outcome: m.outcome,
+    stage: "http",
+    code: m.code,
+    http_status: status,
+    data: {
+      outcome: m.outcome,
+      code: m.code,
+      detail: m.detail,
+      plan_id: "",
+      package_id: "",
+      route_id: "",
+      depth: "OPERATOR",
+      sections: [],
+      claims: [],
+      citations: [],
+      numbers: [],
+      limitations: [],
+      findings: [],
+    },
+  });
+}
+
+/* ----- rendering ----- */
+function renderAnswer(envelope) {
+  const container = els.answerBody;
+  container.innerHTML = "";
+
+  if (!envelope) {
+    container.appendChild(emptyState("Ask a governed question to see the answer here."));
+    return;
+  }
+
+  const data = envelope.data || {};
+  const isRefusal = envelope.outcome === "REFUSAL" || data.outcome === "GOVERNED_REFUSAL" || envelope.outcome === "PROVIDER_REFUSAL" || envelope.outcome === "AUTHENTICATION_REQUIRED" || envelope.outcome === "CAPABILITY_REQUIRED" || envelope.outcome === "MALFORMED_REQUEST" || envelope.outcome === "INTERNAL_ERROR" || envelope.outcome === "RETRIEVAL_REFUSAL";
+  const depth = data.depth || "OPERATOR";
+
+  // Header strip: outcome + depth + request id
+  const strip = document.createElement("div");
+  strip.className = "answer-strip";
+  strip.style.cssText = "display:flex;align-items:center;gap:0.75rem;margin-bottom:0.75rem;padding-bottom:0.5rem;border-bottom:1px solid var(--border);flex-wrap:wrap;";
+  const outcomeLabel = document.createElement("span");
+  outcomeLabel.className = "outcome-label";
+  outcomeLabel.style.cssText = "font-size:0.7rem;text-transform:uppercase;letter-spacing:0.08em;font-weight:700;color:" + (isRefusal ? "var(--red)" : "var(--green)") + ";";
+  outcomeLabel.textContent = isRefusal ? "GOVERNED REFUSAL / ERROR" : "VALIDATED ANSWER";
+  strip.appendChild(outcomeLabel);
+  const badge = document.createElement("span");
+  badge.className = `depth-badge ${depth.toLowerCase()}`;
+  badge.textContent = `Depth: ${depth}`;
+  strip.appendChild(badge);
+  if (envelope.request_id) {
+    const rid = document.createElement("span");
+    rid.style.cssText = "font-size:0.7rem;color:var(--text-dim);margin-left:auto;";
+    rid.textContent = `request_id: ${envelope.request_id}`;
+    strip.appendChild(rid);
+  }
+  container.appendChild(strip);
+
+  if (isRefusal) {
+    renderRefusal(container, envelope, data);
+    return;
+  }
+
+  // Validated answer
+  const answerId = document.createElement("div");
+  answerId.style.cssText = "font-size:0.7rem;color:var(--text-dim);margin-bottom:0.75rem;";
+  answerId.textContent = `answer_id: ${data.answer_id || "—"}`;
+  container.appendChild(answerId);
+
+  // Sections
+  if (data.sections && data.sections.length) {
+    const sectionsEl = document.createElement("div");
+    sectionsEl.className = "sections";
+    sectionsEl.innerHTML = renderAnswerSections(data.sections);
+    container.appendChild(sectionsEl);
+  }
+
+  // Claims
+  if (data.claims && data.claims.length) {
+    const claimsEl = document.createElement("div");
+    claimsEl.className = "claims";
+    claimsEl.innerHTML = data.claims.map(renderClaim).join("");
+    container.appendChild(claimsEl);
+  }
+
+  // Citations (expandable)
+  if (data.citations && data.citations.length) {
+    const citationsEl = document.createElement("div");
+    citationsEl.className = "citations";
+    citationsEl.innerHTML = renderCitations(data.citations, depth);
+    container.appendChild(citationsEl);
+  }
+
+  // Numbers (numerical evidence)
+  if (data.numbers && data.numbers.length) {
+    const numbersEl = document.createElement("div");
+    numbersEl.className = "numbers";
+    numbersEl.innerHTML = data.numbers.map(renderNumber).join("");
+    container.appendChild(numbersEl);
+  }
+
+  // Limitations
+  if (data.limitations && data.limitations.length) {
+    const limitationsEl = document.createElement("div");
+    limitationsEl.className = "limitations";
+    limitationsEl.innerHTML = "<strong>Inherited limitations:</strong><ul>" + data.limitations.map((l) => `<li>${escapeHtml(l)}</li>`).join("") + "</ul>";
+    container.appendChild(limitationsEl);
+  }
+
+  if (data.as_of) {
+    const asOf = document.createElement("div");
+    asOf.style.cssText = "font-size:0.7rem;color:var(--text-dim);margin-top:1rem;border-top:1px solid var(--border);padding-top:0.5rem;";
+    asOf.textContent = `As of: ${escapeHtml(data.as_of)}`;
+    container.appendChild(asOf);
+  }
+}
+
+function renderRefusal(container, envelope, data) {
+  const card = document.createElement("div");
+  card.className = "refusal";
+  card.innerHTML = `
+    <div class="refusal-code">${escapeHtml(data.code || envelope.code || "REFUSAL")}</div>
+    <div class="refusal-detail">${escapeHtml(data.detail || envelope.detail || "No answer was issued.")}</div>
+    ${data.findings && data.findings.length ? `<div class="refusal-findings"><ul>${data.findings.map((f) => `<li>${escapeHtml(f)}</li>`).join("")}</ul></div>` : ""}
+    <div class="refusal-limitations"><ul>
+      ${(data.limitations && data.limitations.length ? data.limitations : ["(no inherited limitations)"]).map((l) => `<li>${escapeHtml(l)}</li>`).join("")}
+    </ul></div>
+  `;
+  container.appendChild(card);
+}
+
+function renderAnswerSections(sections) {
+  return sections.map((s) => `
+    <div class="answer-section">
+      <h3>${escapeHtml(s.heading)}</h3>
+      <ul>${(s.bullets || []).map((b) => `<li>${escapeHtml(b)}</li>`).join("")}</ul>
+    </div>
+  `).join("");
+}
+
+function renderClaim(c) {
+  return `
+    <div class="claim">
+      <div style="display:flex;gap:0.5rem;align-items:flex-start;">
+        <span class="claim-epistemic-label">${escapeHtml(c.epistemic_label || "")}</span>
+        <span class="claim-layer">L:${escapeHtml(c.layer || "")}</span>
+        <span class="claim-generation">${escapeHtml(c.generation || "")}</span>
+      </div>
+      <div class="claim-text">${escapeHtml(c.text || "")}</div>
+    </div>
+  `;
+}
+
+function renderCitations(citations, depth) {
+  return citations.map((c) => {
+    const lines = [
+      `<span class="citation-ref-id">${escapeHtml(c.source_ref_id || "")}</span>`,
+    ];
+    if (depth === "OPERATOR" || depth === "RESEARCHER") {
+      lines.push(`<span class="citation-type">${escapeHtml(c.source_ref_type || "")}</span>`);
+      lines.push(`<span class="citation-status">${escapeHtml(c.source_status || "")}</span>`);
+    }
+    lines.push(`<span class="citation-generation">${escapeHtml(c.generation || "")}</span>`);
+    if (depth === "RESEARCHER") {
+      if (c.provenance_refs && c.provenance_refs.length) {
+        lines.push(`<span class="citation-provenance-refs">${c.provenance_refs.map((r) => `<span class="provenance-ref">${escapeHtml(r)}</span>`).join("")}</span>`);
+      }
+      if (c.evidence_refs && c.evidence_refs.length) {
+        lines.push(`<span class="citation-evidence-refs">${c.evidence_refs.map((r) => `<span class="evidence-ref">${escapeHtml(r)}</span>`).join("")}</span>`);
+      }
+      if (c.supporting_evidence_refs && c.supporting_evidence_refs.length) {
+        lines.push(`<span class="citation-supporting-evidence">${c.supporting_evidence_refs.map((r) => `<span class="supporting-evidence-ref">${escapeHtml(r)}</span>`).join("")}</span>`);
+      }
+      if (c.provenance_status) {
+        const cls = c.provenance_status === "COMPLETE" ? "citation-provenance-complete" : c.provenance_status === "UNAVAILABLE" ? "citation-provenance-unavailable" : "citation-provenance-incomplete";
+        const label = c.provenance_status === "COMPLETE" ? "expanded provenance verified" : c.provenance_status === "UNAVAILABLE" ? "no expanded provenance available" : "expanded provenance incomplete";
+        lines.push(`<span class="${cls}">${label}</span>`);
+      }
+    }
+    return `<div class="citation citation-depth-${(depth || "beginner").toLowerCase()}">${lines.join("")}</div>`;
+  }).join("");
+}
+
+function renderNumber(n) {
+  return `
+    <div class="number">
+      <span class="number-value">${escapeHtml(n.value_text || "")}</span>
+      ${n.unit ? `<span class="number-unit">${escapeHtml(n.unit)}</span>` : ""}
+      <span class="number-source">${escapeHtml(n.source_ref_id || "")}</span>
+    </div>
+  `;
+}
+
+function emptyState(text) {
+  const el = document.createElement("div");
+  el.className = "empty-state";
+  el.textContent = text;
+  return el;
+}
+
+function escapeHtml(text) {
+  if (text == null) return "";
+  return String(text)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#x27;");
+}
+
+/* ----- conversation history ----- */
+function refreshHistory() {
+  els.historyList.innerHTML = "";
+  state.history.slice(0, 20).forEach((entry) => {
+    const item = document.createElement("div");
+    item.className = "history-item";
+    item.onclick = () => renderAnswer(entry.body);
+    item.innerHTML = `
+      <div class="history-q">${escapeHtml(entry.query)}</div>
+      <div class="history-meta">${entry.status} • ${new Date(entry.ts).toLocaleTimeString()}</div>
+    `;
+    els.historyList.appendChild(item);
+  });
+}
+
+/* ----- readiness dashboard ----- */
+async function pollReadiness() {
+  try {
+    const headers = state.token ? { Authorization: `Bearer ${state.token}`, "Cache-Control": "no-store" } : { "Cache-Control": "no-store" };
+    const res = await fetch(`${CONFIG.base}${CONFIG.readinessPath}`, { headers });
+    if (!res.ok) {
+      els.readinessBody.innerHTML = `<div class="empty-state">Readiness unavailable (${res.status}).</div>`;
+      return;
+    }
+    const body = await res.json();
+    renderReadiness(body);
+  } catch (err) {
+    els.readinessBody.innerHTML = `<div class="empty-state">Unable to reach readiness endpoint.</div>`;
+  }
+}
+
+function renderReadiness(body) {
+  const deps = body.dependencies || {};
+  const rows = [
+    { key: "corpus_index", label: "Corpus index", sub: `generation ${deps.corpus_index ? deps.corpus_index.generation : "—"}` },
+    { key: "retrieval", label: "Retrieval", sub: deps.retrieval ? deps.retrieval.service : "—" },
+    { key: "context", label: "Context assembly", sub: deps.context ? deps.context.service : "—" },
+    { key: "gateway", label: "Gateway / provider", sub: deps.gateway ? deps.gateway.provider_mode : "—" },
+    { key: "validator", label: "IV.5 validator", sub: deps.validator ? deps.validator.contract : "—" },
+    { key: "presentation", label: "Book V presentation", sub: deps.presentation ? deps.presentation.service : "—" },
+    { key: "authentication", label: "Authentication", sub: "" },
+  ];
+  let html = "";
+  for (const row of rows) {
+    const dep = deps[row.key] || {};
+    const status = dep.status || "unavailable";
+    const dotClass = status === "ready" ? "ready" : status === "degraded" ? "degraded" : "unavailable";
+    html += `
+      <div class="readiness-card">
+        <h3>${escapeHtml(row.label)}</h3>
+        <div class="readiness-status">
+          <span class="status-dot ${dotClass}"></span>
+          <span>${escapeHtml(status)}</span>
+        </div>
+        ${row.sub ? `<div class="readiness-detail">${escapeHtml(row.sub)}</div>` : ""}
+      </div>
+    `;
+  }
+  const top = `<div style="font-size:0.8rem;color:var(--text-muted);margin-bottom:0.75rem;">Status: <strong>${escapeHtml(body.status || "—")}</strong> · Mode: ${escapeHtml(body.inference_mode || "—")}</div>`;
+  els.readinessBody.innerHTML = top + html;
+}
+
+/* ----- system screen ----- */
+function renderSystem() {
+  const panel = document.getElementById("system-body");
+  if (!panel) return;
+  panel.innerHTML = `
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:1rem;">
+      <div class="readiness-card"><h3>Application</h3><div class="readiness-status"><span class="status-dot ready"></span><span>available</span></div><div class="readiness-detail">CEREBUS Signal Guard + FORGE Ask endpoint</div></div>
+      <div class="readiness-card"><h3>Canonical intelligence</h3><div class="readiness-status"><span class="status-dot ready"></span><span>deterministic-offline</span></div><div class="readiness-detail">Offline provider, synthetic corpus only</div></div>
+      <div class="readiness-card"><h3>Retrieval</h3><div class="readiness-status"><span class="status-dot ready"></span><span>AskCerebusRetrievalService</span></div><div class="readiness-detail">Published generation, authorized retrieval</div></div>
+      <div class="readiness-card"><h3>Offline provider</h3><div class="readiness-status"><span class="status-dot ready"></span><span>deterministic-offline-v1</span></div><div class="readiness-detail">No network, no credential, no randomness</div></div>
+      <div class="readiness-card"><h3>Live provider</h3><div class="readiness-status"><span class="status-dot unavailable"></span><span>disabled by default</span></div><div class="readiness-detail">Requires explicit operator authorization</div></div>
+      <div class="readiness-card"><h3>Market data</h3><div class="readiness-status"><span class="status-dot unavailable"></span><span>not connected</span></div><div class="readiness-detail">XAUUSD / SPX / ETHUSD show unavailable until connected</div></div>
+      <div class="readiness-card"><h3>Production deployment</h3><div class="readiness-status"><span class="status-dot unavailable"></span><span>not authorized</span></div><div class="readiness-detail">Local development only; no public deployment</div></div>
+    </div>
+  `;
+}
+
+/* ----- market dashboard foundations ----- */
+function renderMarketDashboard() {
+  const container = document.getElementById("market-body");
+  if (!container) return;
+  const symbols = ["XAUUSD", "SPX", "ETHUSD"];
+  let html = "";
+  for (const sym of symbols) {
+    html += `
+      <div class="market-card">
+        <div class="market-header">
+          <div class="market-symbol">${sym}</div>
+          <div class="market-status unavailable">unavailable</div>
+        </div>
+        <div class="market-value">—</div>
+        <div class="market-note">No live market provider connected. State shown until actual data is connected.</div>
+      </div>
+    `;
+  }
+  container.innerHTML = html;
+}
+
+/* ----- toast ----- */
+function showStatus(message, kind) {
+  els.toastMessage.textContent = message;
+  els.toast.className = "toast show" + (kind === "error" ? " error" : "");
+  setTimeout(() => { els.toast.className = "toast"; }, 5000);
+}
+
+/* ----- boot ----- */
+document.addEventListener("DOMContentLoaded", init);
+els.loginBtn.addEventListener("click", handleLogin);

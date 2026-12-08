@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CEREBUS — Intelligence Terminal</title>
+<link rel="stylesheet" href="/static/css/cerebus.css">
+</head>
+<body>
+<div id="login-screen" class="screen login-screen">
+  <div class="login-card">
+    <div class="login-header">
+      <div class="brand">
+        <span class="brand-dot"></span> CEREBUS
+      </div>
+    </div>
+    <h2>Local session</h2>
+    <p class="token-note">Paste the bearer token printed by the local FastAPI startup log:<br><em>FORGE ask development credential (local only): Bearer &lt;token&gt;</em></p>
+    <div class="token-box">
+      <input type="text" id="token-input" placeholder="Bearer fg-... or raw token" autocomplete="off" spellcheck="false">
+      <button id="login-btn">Enter terminal</button>
+    </div>
+    <div id="login-status" style="color:var(--red);font-size:0.75rem;margin-top:0.5rem;"></div>
+    <div class="dev-badge">
+      <span style="width:6px;height:6px;border-radius:50%;background:var(--gold);display:inline-block;"></span>
+      Development-only credential. Regenerated per process; never returned over HTTP.
+    </div>
+  </div>
+</div>
+
+<div id="app-shell" class="app" style="display:none;">
+  <header>
+    <div class="brand">
+      <span class="brand-dot"></span> CEREBUS
+    </div>
+    <div class="header-right">
+      <span id="user-label">local operator</span>
+      <button id="logout-btn" style="background:var(--red);color:#fff;border:none;padding:0.4rem 0.8rem;border-radius:4px;font:inherit;font-weight:700;cursor:pointer;">Sign out</button>
+    </div>
+  </header>
+
+  <aside class="sidebar">
+    <nav>
+      <button class="nav-item active" data-screen="screen-ask">
+        <span class="nav-icon">⬡</span>
+        <span class="nav-label">Ask CEREBUS</span>
+      </button>
+      <button class="nav-item" data-screen="screen-intel">
+        <span class="nav-icon">▭</span>
+        <span class="nav-label">Intelligence</span>
+      </button>
+      <button class="nav-item" data-screen="screen-models">
+        <span class="nav-icon">⌘</span>
+        <span class="nav-label">Models</span>
+      </button>
+      <button class="nav-item" data-screen="screen-research">
+        <span class="nav-icon">⌘</span>
+        <span class="nav-label">Research</span>
+      </button>
+      <button class="nav-item" data-screen="screen-system">
+        <span class="nav-icon">⚙</span>
+        <span class="nav-label">System</span>
+      </button>
+      <button class="nav-item" data-screen="screen-markets">
+        <span class="nav-icon">📊</span>
+        <span class="nav-label">Markets</span>
+      </button>
+    </nav>
+  </aside>
+
+  <main>
+    <!-- ============ ASK CEREBUS ============ -->
+    <div id="screen-ask" class="screen active">
+      <div class="ask-panel">
+        <div class="ask-header">
+          <div class="ask-title">Ask CEREBUS</div>
+          <span class="depth-badge operator" id="current-depth">Depth: OPERATOR</span>
+        </div>
+        <form class="question-form" id="question-form">
+          <input type="text" id="question-input" placeholder="Enter a governed question (e.g. What is the gold game setup on XAUUSD?)" autocomplete="off" spellcheck="false">
+          <button type="submit" id="ask-btn">Ask CEREBUS</button>
+        </form>
+        <span id="ask-spinner" class="spinner" style="display:none;"></span>
+        <div id="ask-status"></div>
+        <div id="answer-area">
+          <div id="answer-body"></div>
+        </div>
+        <div class="history-panel" style="margin-top:2rem;">
+          <h3 style="font-size:0.8rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--text-muted);margin-bottom:0.5rem;">Session conversation</h3>
+          <div class="history-list" id="history-list"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============ INTELLIGENCE ============ -->
+    <div id="screen-intel" class="screen">
+      <h2 style="font-size:1rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--gold);margin-bottom:1rem;">Intelligence</h2>
+      <div class="empty-state">Intelligence views render governed answers from the session conversation. Select a past question above to review its validated answer or refusal.</div>
+    </div>
+
+    <!-- ============ MODELS ============ -->
+    <div id="screen-models" class="screen">
+      <h2 style="font-size:1rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--gold);margin-bottom:1rem;">Models</h2>
+      <div class="readiness-grid">
+        <div class="readiness-card">
+          <h3>Inference mode</h3>
+          <div class="readiness-status">
+            <span class="status-dot ready"></span><span>deterministic-offline</span>
+          </div>
+          <div class="readiness-detail">OfflineDeterministicProvider — synthetic corpus, no network</div>
+        </div>
+        <div class="readiness-card">
+          <h3>Provider</h3>
+          <div class="readiness-status">
+            <span class="status-dot ready"></span><span>offline-deterministic</span>
+          </div>
+          <div class="readiness-detail">Model: deterministic-offline-v1 · Route: ask-cerebus-offline</div>
+        </div>
+        <div class="readiness-card">
+          <h3>Live provider</h3>
+          <div class="readiness-status">
+            <span class="status-dot unavailable"></span><span>disabled</span>
+          </div>
+          <div class="readiness-detail">Requires explicit operator authorization</div>
+        </div>
+        <div class="readiness-card">
+          <h3>Validation contract</h3>
+          <div class="readiness-status">
+            <span class="status-dot ready"></span><span>IV.5</span>
+          </div>
+          <div class="readiness-detail">Answer validation before presentation</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============ RESEARCH ============ -->
+    <div id="screen-research" class="screen">
+      <h2 style="font-size:1rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--gold);margin-bottom:1rem;">Research</h2>
+      <div class="readiness-grid">
+        <div class="readiness-card">
+          <h3>Presentation depth</h3>
+          <div class="readiness-status">
+            <span class="status-dot ready"></span><span>BEGINNER / OPERATOR / RESEARCHER</span>
+          </div>
+          <div class="readiness-detail">Audience-selected presentation volume</div>
+        </div>
+        <div class="readiness-card">
+          <h3>Citations</h3>
+          <div class="readiness-status">
+            <span class="status-dot ready"></span><span>expandable</span>
+          </div>
+          <div class="readiness-detail">Authorized per-response citation surface only</div>
+        </div>
+        <div class="readiness-card">
+          <h3>Numerical evidence</h3>
+          <div class="readiness-status">
+            <span class="status-dot ready"></span><span>package-linked</span>
+          </div>
+          <div class="readiness-detail">Numbers rendered only from authorized evidence</div>
+        </div>
+        <div class="readiness-card">
+          <h3>Refusals</h3>
+          <div class="readiness-status">
+            <span class="status-dot ready"></span><span>governed</span>
+          </div>
+          <div class="readiness-detail">Insufficient evidence is a governed outcome, not an error</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============ SYSTEM / READINESS ============ -->
+    <div id="screen-system" class="screen">
+      <h2 style="font-size:1rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--gold);margin-bottom:1rem;">System readiness</h2>
+      <div id="readiness-body" class="readiness-grid"></div>
+      <div id="system-body"></div>
+    </div>
+
+    <!-- ============ MARKET DASHBOARD FOUNDATIONS ============ -->
+    <div id="screen-markets" class="screen">
+      <h2 style="font-size:1rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--gold);margin-bottom:1rem;">Markets</h2>
+      <div class="market-grid" id="market-body"></div>
+    </div>
+  </main>
+</div>
+
+<div class="toast" id="toast"><span id="toast-message"></span></div>
+
+<script>
+/* Injected at serve time by the server module: base path + readiness path. */
+window.__CEREBUS_CONFIG__ = { base: "", askPath: "/forge/v1/ask", readinessPath: "/forge/v1/ask/readiness" };
+</script>
+<script src="/static/js/cerebus.js"></script>
+</body>
+</html>

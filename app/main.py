@@ -13,6 +13,7 @@ from app.forge.providers.registry import providers_from_config
 from app.forge.service.container import ForgeServiceContainer
 from app.forge.service.lifecycle import ForgeLifecycle
 from app.forge.service.routes import create_forge_router
+from app.forge.frontend.server import router as frontend_router, static_router as frontend_static_router
 from app.state_engine import get_engine, reset_engine
 from app.trade_log import get_recent_signals, log_signal
 from app.validator import validate
@@ -95,6 +96,11 @@ def _attach_forge_router() -> None:
         container=container,
     )
     app.include_router(forge_router)
+
+    # BA-52: serve the same-origin CEREBUS frontend at /cerebus with static
+    # assets under /static. No public deployment; local development only.
+    app.mount("/static", frontend_static_router, name="cerebus-static")
+    app.include_router(frontend_router)
 
     # BA-51: the single Ask CEREBUS surface is attached by
     # ``_attach_ask_router`` from its own composition. Nothing is mounted here
