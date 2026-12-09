@@ -1398,7 +1398,7 @@ def run_evaluation(
     observations: list[CaseObservation] = []
     halted = False
     halt_reason = ""
-    started = time.monotonic()
+    started = clock.now()
     for case in case_list:
         # A halt ends outbound execution. The remaining cases are not
         # transmitted and are recorded separately from executed cases, so a
@@ -1547,7 +1547,7 @@ def run_evaluation(
             )
         )
 
-    total_duration = time.monotonic() - started
+    total_duration = clock.now() - started
     total_attempts = sum(obs.attempts for obs in observations)
     total_exposure = sum(obs.exposure_usd for obs in observations)
     total_cost = sum(

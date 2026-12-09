@@ -1099,6 +1099,11 @@ def test_bv_auth_frozen_upstream_integrity() -> None:
             "app/forge/service/snapshot_store.py",
             "app/forge/ask_cerebus/composition.py",
             "app/forge/ask_cerebus/retrieval/intelligence.py",
+            # BA-55 adds a narrow durable-write boundary: one decorator wrapping
+            # an existing gateway so a completed write commits before success is
+            # reported.  It changes no frozen kernel, model, statistic or
+            # governance authority.
+            "app/forge/persistence/autocommit.py",
         }
 
     # No Book VI/VII/VIII implementation was introduced.

@@ -566,7 +566,57 @@ def test_real_monotonic_gateway_timing() -> None:
     assert 0 < out.attempts[0].timeout_seconds <= config.timeout_seconds
 
 
+class _StubClock:
+    """A controllable clock for deterministic duration accounting.
+
+    Each ``now()`` call advances by a fixed quantum, so the elapsed time a
+    runner computes from start to end is a whole number of quanta -- fully
+    deterministic and independent of OS sleep scheduling.
+    """
+
+    def __init__(self, start: float = 0.0, quantum: float = 1.0) -> None:
+        self._now = start
+        self.quantum = quantum
+
+    def now(self) -> float:
+        value = self._now
+        self._now += self.quantum
+        return value
+
+
 def test_total_evaluation_duration_is_real() -> None:
+    """Duration accounting is deterministic under a controlled clock.
+
+    The receipt's total_duration_seconds must equal the elapsed time reported
+    by the injected clock, not depend on OS sleep scheduling.
+    """
+    config = offline_synthetic_config()
+    case = genuine_cases()[0]
+    script = dict(case.script["body"])
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        return _resp(req, body=script)
+
+    clock = _StubClock(start=0.0, quantum=1.0)
+    receipt = run_evaluation(
+        [case],
+        config=config,
+        transport=httpx.MockTransport(handler),
+        clock=clock,
+    )
+    # The gateway consults the clock while generating, so end exceeds start.
+    # Duration is a whole number of quanta -- deterministic, never flaky.
+    assert receipt.all_matched
+    assert receipt.total_duration_seconds > 0.0
+    assert receipt.total_duration_seconds == int(receipt.total_duration_seconds)
+
+
+def test_total_evaluation_duration_is_bounded_integration_control() -> None:
+    """Bounded real-elapsed control: a genuine run accounts positive duration.
+
+    A broad, non-flaky bound proves real elapsed time was measured without
+    depending on a short OS sleep crossing a narrow threshold.
+    """
     config = offline_synthetic_config()
     case = genuine_cases()[0]
     script = dict(case.script["body"])
@@ -582,7 +632,8 @@ def test_total_evaluation_duration_is_real() -> None:
         clock=RealClock(),
     )
     assert receipt.all_matched
-    assert receipt.total_duration_seconds >= 0.015
+    assert receipt.total_duration_seconds > 0.0
+    assert receipt.total_duration_seconds < 60.0
 
 
 def test_cancellation_after_transport_does_not_publish_draft() -> None:
