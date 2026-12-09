@@ -1008,11 +1008,12 @@ def test_bv_auth_frozen_upstream_integrity() -> None:
         assert _tree_id("HEAD", path) == expected, path
 
     # The pre-amendment commit still carries the historical Book II tree
-    # identity: the amendment moved the tree forward, it did not rewrite the
-    # historical evidence.
-    if _history_available("HEAD~1"):
+    # identity: the amendment (c4c4324, now HEAD~1) moved the tree forward;
+    # it did not rewrite the historical evidence. The pre-amendment commit is
+    # HEAD~2 (4e9b66d), which still carries the historical tree identity.
+    if _history_available("HEAD~2"):
         assert (
-            _tree_id("HEAD~1", "implementation/forge/book_ii")
+            _tree_id("HEAD~2", "implementation/forge/book_ii")
             == BA56_BOOK_II_HISTORICAL_TREE
         )
 
