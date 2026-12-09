@@ -11,10 +11,12 @@ suite stays runnable in the repository's established CI environment.
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import os
 import subprocess
 import sys
+import uuid
 from pathlib import Path
 
 import pytest
@@ -1113,11 +1115,79 @@ class TestTransitionStatus:
 
 
 # ---------------------------------------------------------------------------
-# T — PostgreSQL-backed concurrency acceptance (runs in CI Lane B only)
+# T -- PostgreSQL-backed concurrency acceptance (CI Lane B only)
+#
+# Requirements enforced by this block, never assumed:
+#   * FORGE_TEST_DATABASE_URL must be set; SQLite is never substituted;
+#   * the engine must really be PostgreSQL;
+#   * the current migration chain is applied (or verified) and COMMITTED before
+#     any worker opens an independent connection;
+#   * every identity carries a per-run token, so repeated runs cannot collide
+#     and teardown deletes exactly the rows this lane created -- an operator
+#     database is never truncated;
+#   * every connection and engine is closed.
 # ---------------------------------------------------------------------------
 
 
 PG_URL = os.getenv("FORGE_TEST_DATABASE_URL", "")
+
+#: Per-run acceptance token.  The CI job runs this module three times against
+#: one service container; a fresh token per run makes collisions impossible.
+PG_RUN_TOKEN = uuid.uuid4().hex.upper()[:12]
+
+
+def _pg_id(prefix: str) -> str:
+    return f"{prefix}{PG_RUN_TOKEN}"
+
+
+def _pg_cleanup(connection) -> None:
+    """Delete only the rows this lane created.  Never a TRUNCATE."""
+
+    params = {"pattern": f"%{PG_RUN_TOKEN}%"}
+    for statement in (
+        "DELETE FROM forge_sessions WHERE user_id LIKE :pattern",
+        "DELETE FROM forge_users WHERE user_id LIKE :pattern",
+        "DELETE FROM canonical_objects WHERE canonical_id LIKE :pattern",
+        "DELETE FROM forge_model_snapshots WHERE snapshot_id LIKE :pattern",
+    ):
+        connection.execute(text(statement), params)
+
+
+@pytest.fixture(scope="module")
+def postgres_gateway():
+    """Real PostgreSQL gateway for the concurrency acceptance lane.
+
+    Skips (never falls back to SQLite) when FORGE_TEST_DATABASE_URL is absent.
+    Initialization is committed before the fixture yields, so independent
+    worker connections read a migrated schema and a committed seed state.
+    """
+
+    if not PG_URL:
+        pytest.skip(
+            "FORGE_TEST_DATABASE_URL not set -- PostgreSQL concurrency acceptance "
+            "is NOT EXECUTED locally (CI Lane B executes it)"
+        )
+
+    engine = create_engine(PG_URL)
+    connection = engine.connect()
+    gateway = SqlAlchemyPersistenceGateway(connection)
+    try:
+        dialect = getattr(connection.dialect, "name", None)
+        assert dialect == "postgresql", (
+            f"expected a real PostgreSQL engine, got {dialect!r}"
+        )
+        gateway.apply_migrations()
+        connection.commit()
+        yield gateway
+    finally:
+        try:
+            _pg_cleanup(connection)
+            connection.commit()
+        except Exception:  # pragma: no cover - teardown never masks a result
+            connection.rollback()
+        finally:
+            connection.close()
+            engine.dispose()
 
 
 @pytest.mark.skipif(
@@ -1127,196 +1197,197 @@ PG_URL = os.getenv("FORGE_TEST_DATABASE_URL", "")
 class TestSqlConcurrencyPostgres:
     """Genuinely PostgreSQL-backed concurrent acceptance (CI Lane B).
 
-    Each writer uses its own connection against the live PostgreSQL service.
-    The acceptance receipt asserts the observed engine is postgresql.
+    Each writer checks out ITS OWN connection from a live PostgreSQL service:
+    real primary keys, real transactions, no shared lock to hide a race.
     SQLite is never substituted for this lane.
     """
 
-    def _gateway(self):
-        from sqlalchemy import create_engine
+    @staticmethod
+    @contextlib.contextmanager
+    def _independent_connection(*, autocommit: bool = False):
+        """One worker's own engine/connection pair."""
 
-        from app.forge.persistence.sql.gateway import SqlAlchemyPersistenceGateway
-
-        engine = create_engine(PG_URL, isolation_level="AUTOCOMMIT")
+        options = {"isolation_level": "AUTOCOMMIT"} if autocommit else {}
+        engine = create_engine(PG_URL, **options)
         connection = engine.connect()
-        gw = SqlAlchemyPersistenceGateway(connection)
-        gw.apply_migrations()
-        connection.commit()
-        return gw, engine
-
-    def _assert_postgres_engine(self, gw) -> None:
-        dialect = getattr(getattr(gw._connection, "dialect", None), "name", None)
-        assert dialect == "postgresql", f"expected postgresql engine, got {dialect!r}"
-
-    def test_postgres_concurrent_transitions_exactly_one_winner(self) -> None:
-        gw, engine = self._gateway()
         try:
-            self._assert_postgres_engine(gw)
-            cid = "MOD.PGCONC.V1"
-            gw.create_object(_record(_obj(cid=cid, status=EvidenceStatus.OBSERVED)))
-            connection = gw._connection
-            row = connection.execute(
-                text("SELECT persisted_version FROM canonical_objects WHERE canonical_id = :cid"),
-                {"cid": cid},
-            ).first()
-            version = int(row[0])
-
-            results = []
-            errors = []
-
-            def worker() -> None:
-                # Each worker checks out its OWN connection from the pool so
-                # this is real PostgreSQL concurrency, not a shared lock.
-                from sqlalchemy import create_engine as _ce
-
-                eng = _ce(PG_URL, isolation_level="AUTOCOMMIT")
-                conn = eng.connect()
-                try:
-                    worker_gw = SqlAlchemyPersistenceGateway(conn)
-                    r = worker_gw.transition_status(
-                        cid, "PARKED", expected_version=version
-                    )
-                    results.append(r.persisted_version)
-                except Exception as exc:  # StaleWriteConflict for losers
-                    errors.append(exc)
-                finally:
-                    conn.close()
-                    eng.dispose()
-
-            threads = [threading.Thread(target=worker) for _ in range(4)]
-            for t in threads:
-                t.start()
-            for t in threads:
-                t.join()
-
-            assert len(results) == 1, f"expected exactly one winner, got {results}"
-            assert len(errors) == 3, f"expected exactly three losers, got {errors}"
-            assert all(isinstance(e, StaleWriteConflict) for e in errors)
-
-            stored = gw.get_object(cid)
-            assert stored is not None
-            assert stored.status.value == "PARKED"
-
-            # Independent connection verification after commit.
-            eng2 = create_engine(PG_URL)
-            conn2 = eng2.connect()
-            try:
-                gw2 = SqlAlchemyPersistenceGateway(conn2)
-                verified = gw2.get_object(cid)
-                assert verified is not None
-                assert verified.status.value == "PARKED"
-                assert gw2._object_version(cid) == results[0]
-            finally:
-                conn2.close()
-                eng2.dispose()
+            yield connection, SqlAlchemyPersistenceGateway(connection)
         finally:
+            connection.close()
             engine.dispose()
 
-    def test_postgres_duplicate_concurrent_object_creation_exactly_one_survives(
-        self, gateway
+    def _assert_postgres_engine(self, gateway) -> None:
+        dialect = getattr(getattr(gateway._connection, "dialect", None), "name", None)
+        assert dialect == "postgresql", f"expected postgresql engine, got {dialect!r}"
+
+    def test_postgres_concurrent_transitions_exactly_one_winner(
+        self, postgres_gateway
     ) -> None:
-        """Duplicate concurrent object creation: exactly one CREATE commits;
-        every loser loses to the real primary-key constraint; the committed
-        state is verified on an independent connection."""
-        self._assert_postgres_engine(gateway)
-        cid = "MOD.PG.DUP.CREATE.V1"
+        self._assert_postgres_engine(postgres_gateway)
+        cid = _pg_id("MOD.PGCONC.TRANSITION.")
+        postgres_gateway.create_object(
+            _record(_obj(cid=cid, status=EvidenceStatus.OBSERVED))
+        )
+        postgres_gateway._connection.commit()
+        version = postgres_gateway._object_version(cid)
+
+        barrier = threading.Barrier(4)
+        results = []
+        errors = []
+
+        def worker() -> None:
+            barrier.wait()
+            with self._independent_connection() as (connection, worker_gateway):
+                try:
+                    outcome = worker_gateway.transition_status(
+                        cid, "PARKED", expected_version=version
+                    )
+                    connection.commit()
+                    results.append(outcome.persisted_version)
+                except Exception as exc:  # StaleWriteConflict for the losers
+                    connection.rollback()
+                    errors.append(exc)
+
+        threads = [threading.Thread(target=worker) for _ in range(4)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        assert len(results) == 1, f"expected exactly one winner, got {results}"
+        assert len(errors) == 3, f"expected exactly three losers, got {errors}"
+        assert all(isinstance(exc, StaleWriteConflict) for exc in errors)
+
+        with self._independent_connection() as (connection, worker_gateway):
+            verified = worker_gateway.get_object(cid)
+            assert verified is not None
+            assert verified.status.value == "PARKED"
+            assert worker_gateway._object_version(cid) == results[0]
+
+    def test_postgres_duplicate_concurrent_object_creation_exactly_one_survives(
+        self, postgres_gateway
+    ) -> None:
+        """Duplicate concurrent creation: exactly one CREATE commits.
+
+        A losing writer observes either the established domain duplicate (its
+        existence check saw the committed row) or the real uniqueness violation
+        (it lost the INSERT race).  Both are honest conflicts; a second CREATE
+        is never reported.
+        """
+
+        from sqlalchemy.exc import IntegrityError
+
+        from app.forge.persistence.port import DuplicateCanonicalObject
+
+        self._assert_postgres_engine(postgres_gateway)
+        cid = _pg_id("MOD.PG.DUP.CREATE.")
         barrier = threading.Barrier(5)
         results = []
         errors = []
 
         def worker(tag: str) -> None:
             barrier.wait()
-            from sqlalchemy import create_engine as _ce
+            with self._independent_connection() as (connection, worker_gateway):
+                try:
+                    outcome = worker_gateway.create_object(
+                        _record(_obj(cid=cid, metadata={"tag": tag}))
+                    )
+                    connection.commit()
+                    results.append((tag, outcome.persisted_version))
+                except Exception as exc:
+                    connection.rollback()
+                    errors.append(exc)
 
-            eng = _ce(PG_URL, isolation_level="AUTOCOMMIT")
-            conn = eng.connect()
-            try:
-                worker_gw = SqlAlchemyPersistenceGateway(conn)
-                obj = _obj(cid=cid, metadata={"tag": tag})
-                r = worker_gw.create_object(_record(obj))
-                results.append((tag, r.persisted_version))
-            except Exception as exc:  # unique violation for the losers
-                errors.append(exc)
-            finally:
-                conn.close()
-                eng.dispose()
-
-        threads = [threading.Thread(target=worker, args=(f"writer-{i}",)) for i in range(5)]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join()
+        threads = [
+            threading.Thread(target=worker, args=(f"writer-{index}",))
+            for index in range(5)
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
 
         assert len(results) == 1, f"expected exactly one survivor, got {results}"
-        from sqlalchemy.exc import IntegrityError
-
         assert len(errors) == 4, f"expected exactly four losers, got {errors}"
-        assert all(isinstance(exc, IntegrityError) for exc in errors), [
-            type(exc).__name__ for exc in errors
-        ]
+        assert all(
+            isinstance(exc, (DuplicateCanonicalObject, IntegrityError))
+            for exc in errors
+        ), [type(exc).__name__ for exc in errors]
 
-        stored = gateway.get_object(cid)
-        assert stored is not None
+        winner = results[0][0]
+        with self._independent_connection() as (connection, worker_gateway):
+            count = connection.execute(
+                text("SELECT COUNT(*) FROM canonical_objects WHERE canonical_id = :cid"),
+                {"cid": cid},
+            ).first()
+            assert count is not None and int(count[0]) == 1, count
+            stored = worker_gateway.get_object(cid)
+            assert stored is not None
+            assert stored.metadata == {"tag": winner}, stored.metadata
+            assert worker_gateway._object_version(cid) == 1
 
-        # Independent connection verification after commit.
-        eng2 = create_engine(PG_URL)
-        conn2 = eng2.connect()
-        try:
-            gw2 = SqlAlchemyPersistenceGateway(conn2)
-            verified = gw2.get_object(cid)
-            assert verified is not None
-            assert verified.canonical_id == cid
-        finally:
-            conn2.close()
-            eng2.dispose()
+        # A later duplicate is still refused, never silently accepted.
+        with self._independent_connection() as (connection, worker_gateway):
+            try:
+                worker_gateway.create_object(
+                    _record(_obj(cid=cid, metadata={"tag": "late"}))
+                )
+                raise AssertionError("a duplicate create must not succeed")
+            except (DuplicateCanonicalObject, IntegrityError):
+                pass
+            finally:
+                connection.rollback()
 
-    def test_postgres_failed_transaction_rolls_back(self, gateway) -> None:
-        """Failed transaction rollback on PostgreSQL: the whole batch rolls
-        back and an independent connection sees no partial truth."""
-        self._assert_postgres_engine(gateway)
-        cid_good = "MOD.PG.ROLLBACK.GOOD.V1"
-        cid_bad = "MOD.PG.ROLLBACK.BAD.V1"
+    def test_postgres_failed_transaction_rolls_back(self, postgres_gateway) -> None:
+        """Failed batch rollback on real transactional PostgreSQL.
+
+        The fixture connection is NOT in driver AUTOCOMMIT mode, so the rollback
+        is the gateway's explicit transaction rollback.
+        """
+
+        self._assert_postgres_engine(postgres_gateway)
+        cid_good = _pg_id("MOD.PG.ROLLBACK.GOOD.")
+        cid_bad = _pg_id("MOD.PG.ROLLBACK.BAD.")
+        missing = _pg_id("MOD.PG.ROLLBACK.NEVER.")
         bad = _record(
             _obj(
                 cid=cid_bad,
                 references=(
-                    CanonicalReference(
-                        target_id="MOD.PG.ROLLBACK.NEVER.V1", relation="SUPPORTS"
-                    ),
+                    CanonicalReference(target_id=missing, relation="SUPPORTS"),
                 ),
             )
         )
         with pytest.raises(DanglingReference):
-            with gateway.transaction():
-                gateway.create_object(_record(_obj(cid=cid_good)))
-                gateway.create_object(bad)
+            with postgres_gateway.transaction():
+                postgres_gateway.create_object(_record(_obj(cid=cid_good)))
+                postgres_gateway.create_object(bad)
 
-        eng2 = create_engine(PG_URL)
-        conn2 = eng2.connect()
-        try:
-            gw2 = SqlAlchemyPersistenceGateway(conn2)
-            assert gw2.get_object(cid_good) is None
-            assert gw2.get_object(cid_bad) is None
-        finally:
-            conn2.close()
-            eng2.dispose()
+        # No partial truth on an independent connection.
+        with self._independent_connection() as (connection, worker_gateway):
+            assert worker_gateway.get_object(cid_good) is None
+            assert worker_gateway.get_object(cid_bad) is None
 
-    def test_postgres_concurrent_snapshot_publication(self, gateway) -> None:
-        """Concurrent snapshot publication: the same identity with the same
-        digest is idempotent; the same identity with a different digest is
-        rejected with SnapshotIdentityConflict; the durable row is exact."""
-        self._assert_postgres_engine(gateway)
+        # The failed unit did not poison the connection for later writes.
+        cid_after = _pg_id("MOD.PG.ROLLBACK.AFTER.")
+        postgres_gateway.create_object(_record(_obj(cid=cid_after)))
+        postgres_gateway._connection.commit()
+        with self._independent_connection() as (connection, worker_gateway):
+            assert worker_gateway.get_object(cid_after) is not None
+
+    def test_postgres_concurrent_snapshot_publication(self, postgres_gateway) -> None:
+        """Racing publications: same identity + same digest is idempotent, a
+        conflicting digest is rejected, and exactly one row is durable."""
+
+        self._assert_postgres_engine(postgres_gateway)
         from app.forge.service.model_materialization import (
             ModelSnapshot,
             PROVENANCE_FIXTURE_REPLAY,
             XAU_MODEL_ID,
         )
-        from app.forge.service.snapshot_persistence import (
-            SnapshotIdentityConflict,
-            SqlGovernedSnapshotStore,
-        )
+        from app.forge.service.snapshot_persistence import SqlGovernedSnapshotStore
+        from app.forge.service.snapshot_store import SnapshotIdentityConflict
 
-        snapshot_id = "SNAP.PG.CONC.V1"
+        snapshot_id = _pg_id("SNAP.PG.CONC.")
         shared = ModelSnapshot(
             instrument_id="XAUUSD",
             model_id=XAU_MODEL_ID,
@@ -1345,7 +1416,9 @@ class TestSqlConcurrencyPostgres:
             seed=None,
             provenance_class=PROVENANCE_FIXTURE_REPLAY,
         )
-        conflicting = ModelSnapshot(**{**shared.__dict__, "snapshot_digest": "sha256:" + "e" * 64})
+        conflicting = ModelSnapshot(
+            **{**shared.__dict__, "snapshot_digest": "sha256:" + "e" * 64}
+        )
 
         barrier = threading.Barrier(2)
         results = []
@@ -1353,70 +1426,61 @@ class TestSqlConcurrencyPostgres:
 
         def worker(tag: str) -> None:
             barrier.wait()
-            from sqlalchemy import create_engine as _ce
+            # AUTOCOMMIT is deliberate and bounded to this worker: the losing
+            # publisher must be able to re-read the committed row after its
+            # INSERT is rejected by the primary key.  Rollback semantics are
+            # proven separately in test_postgres_failed_transaction_rolls_back.
+            with self._independent_connection(autocommit=True) as (
+                connection,
+                _worker_gateway,
+            ):
+                try:
+                    store = SqlGovernedSnapshotStore(connection)
+                    store.verify_ready()
+                    published = store.publish(shared)
+                    results.append(
+                        (tag, published.snapshot_id, published.snapshot_digest)
+                    )
+                except Exception as exc:
+                    errors.append((tag, type(exc).__name__, str(exc)))
 
-            eng = _ce(PG_URL, isolation_level="AUTOCOMMIT")
-            conn = eng.connect()
-            try:
-                store = SqlGovernedSnapshotStore(conn)
-                store.verify_ready()
-                published = store.publish(shared)
-                conn.commit()
-                results.append((tag, published.snapshot_id, published.snapshot_digest))
-            except Exception as exc:
-                errors.append(exc)
-            finally:
-                conn.close()
-                eng.dispose()
+        threads = [
+            threading.Thread(target=worker, args=(f"publisher-{index}",))
+            for index in range(2)
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
 
-        threads = [threading.Thread(target=worker, args=(f"publisher-{i}",)) for i in range(2)]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join()
+        assert len(errors) == 0, f"unexpected publication errors: {errors}"
+        assert len(results) == 2, f"expected two idempotent publications, got {results}"
+        assert all(digest == shared.snapshot_digest for _, _, digest in results)
 
-        assert len(results) == 2, (
-            f"expected two idempotent publications, got {results}; errors: {errors}"
-        )
-        assert all(
-            digest == shared.snapshot_digest for _, _, digest in results
-        )
-
-        # The same identity with different content must not overwrite.
-        eng = create_engine(PG_URL, isolation_level="AUTOCOMMIT")
-        conn = eng.connect()
-        try:
-            store = SqlGovernedSnapshotStore(conn)
+        # Same identity, different content: rejected, never overwritten.
+        with self._independent_connection() as (connection, _worker_gateway):
+            store = SqlGovernedSnapshotStore(connection)
             with pytest.raises(SnapshotIdentityConflict):
                 store.publish(conflicting)
-        finally:
-            conn.close()
-            eng.dispose()
+            connection.rollback()
 
-        # Independent read: exactly one row, original digest only.
-        eng2 = create_engine(PG_URL)
-        conn2 = eng2.connect()
-        try:
-            row = conn2.execute(
+        with self._independent_connection() as (connection, _worker_gateway):
+            rows = connection.execute(
                 text(
-                    "SELECT snapshot_digest FROM forge_model_snapshots "
-                    "WHERE snapshot_id = :sid"
+                    "SELECT snapshot_digest FROM forge_model_snapshots"
+                    " WHERE snapshot_id = :sid"
                 ),
                 {"sid": snapshot_id},
             ).fetchall()
-            assert len(row) == 1, f"expected exactly one snapshot row, got {row}"
-            assert row[0][0] == shared.snapshot_digest
-        finally:
-            conn2.close()
-            eng2.dispose()
+            assert len(rows) == 1, f"expected exactly one snapshot row, got {rows}"
+            assert rows[0][0] == shared.snapshot_digest
 
-    def test_postgres_concurrent_session_revocation(self, gateway) -> None:
-        """Concurrent session revocation: exactly one TRANSITION, the other
-        observes NO_CHANGE; the revoked state is durable and independently
-        visible."""
-        self._assert_postgres_engine(gateway)
+    def test_postgres_concurrent_session_revocation(self, postgres_gateway) -> None:
+        """Racing revocations: exactly one TRANSITION, the other NO_CHANGE."""
+
         from datetime import datetime, timedelta, timezone
 
+        self._assert_postgres_engine(postgres_gateway)
         from app.forge.identity import (
             ForgeSession,
             ForgeUser,
@@ -1427,17 +1491,21 @@ class TestSqlConcurrencyPostgres:
             utc_now_iso,
         )
 
-        user = ForgeUser.create(user_id="PG.REVOKE.USER", roles=frozenset({IdentityRole.RESEARCH_ADMIN}))
-        gateway.create_user(user)
+        user = ForgeUser.create(
+            user_id=_pg_id("PG.REVOKE.USER."),
+            roles=frozenset({IdentityRole.RESEARCH_ADMIN}),
+        )
+        postgres_gateway.create_user(user)
         session = ForgeSession(
             session_id=new_forge_session_id(),
             user_id=user.user_id,
             token_digest=token_digest(new_session_token()),
             expires_at=utc_now_iso(datetime.now(timezone.utc) + timedelta(days=1)),
         )
-        gateway.create_session(session)
-        gateway._connection.commit()
+        postgres_gateway.create_session(session)
+        postgres_gateway._connection.commit()
         sid = session.session_id
+        version = 1
 
         barrier = threading.Barrier(2)
         results = []
@@ -1445,118 +1513,120 @@ class TestSqlConcurrencyPostgres:
 
         def worker(tag: str) -> None:
             barrier.wait()
-            from sqlalchemy import create_engine as _ce
+            with self._independent_connection() as (connection, worker_gateway):
+                try:
+                    outcome = worker_gateway.revoke_session(
+                        sid, expected_version=version
+                    )
+                    connection.commit()
+                    results.append((tag, outcome.operation))
+                except Exception as exc:
+                    connection.rollback()
+                    errors.append((tag, type(exc).__name__))
 
-            eng = _ce(PG_URL, isolation_level="AUTOCOMMIT")
-            conn = eng.connect()
-            try:
-                worker_gw = SqlAlchemyPersistenceGateway(conn)
-                r = worker_gw.revoke_session(sid)
-                conn.commit()
-                results.append((tag, r.operation))
-            except Exception as exc:  # pragma: no cover - NO_CHANGE path instead
-                errors.append((tag, type(exc).__name__))
-            finally:
-                conn.close()
-                eng.dispose()
+        threads = [
+            threading.Thread(target=worker, args=(f"revoker-{index}",))
+            for index in range(2)
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
 
-        threads = [threading.Thread(target=worker, args=(f"revoker-{i}",)) for i in range(2)]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join()
+        assert len(errors) == 0, f"unexpected revocation errors: {errors}"
+        operations = sorted(operation for _, operation in results)
+        assert operations == ["NO_CHANGE", "TRANSITION"], results
 
-        assert len(errors) == 0, (
-            f"unexpected revocation errors: {errors}"
-        )
-        operations = {operation for _, operation in results}
-        assert operations == {"TRANSITION", "NO_CHANGE"}, f"expected one of each, got {results}"
-
-        eng2 = create_engine(PG_URL)
-        conn2 = eng2.connect()
-        try:
-            gw2 = SqlAlchemyPersistenceGateway(conn2)
-            row = conn2.execute(
-                text("SELECT revoked_at IS NOT NULL FROM forge_sessions WHERE session_id = :sid"),
+        with self._independent_connection() as (connection, _worker_gateway):
+            row = connection.execute(
+                text(
+                    "SELECT revoked_at IS NOT NULL, persisted_version"
+                    " FROM forge_sessions WHERE session_id = :sid"
+                ),
                 {"sid": sid},
             ).first()
             assert row is not None and row[0] is True
-        finally:
-            conn2.close()
-            eng2.dispose()
+            assert int(row[1]) == 2, row[1]
 
     def test_postgres_autocommit_write_never_joins_another_transaction(
-        self, gateway
+        self, postgres_gateway
     ) -> None:
-        """Whole-transaction safety of AutoCommitPersistenceGateway against
-        a concurrent explicit transaction: the boundary write commits its
-        own unit only, never the other request's transaction, and committed
-        state matches exactly on an independent read."""
-        self._assert_postgres_engine(gateway)
+        """Overlapping ownership: an owner transaction that rolls back must not
+        affect an independent boundary write, and its commit must not swallow
+        the owner's uncommitted work."""
+
+        self._assert_postgres_engine(postgres_gateway)
         from app.forge.persistence.autocommit import AutoCommitPersistenceGateway
 
-        engine = create_engine(PG_URL, isolation_level="AUTOCOMMIT")
+        cid_owner = _pg_id("MOD.PG.AUTOCOMMIT.OWNER.")
+        cid_boundary = _pg_id("MOD.PG.AUTOCOMMIT.BOUNDARY.")
+
+        engine = create_engine(PG_URL)
         connection = engine.connect()
         lock = threading.RLock()
         inner = SqlAlchemyPersistenceGateway(connection, lock=lock)
         autocommit = AutoCommitPersistenceGateway(inner)
 
-        cid_owner = "MOD.PG.AUTOCOMMIT.OWNER.V1"
-        cid_boundary = "MOD.PG.AUTOCOMMIT.BOUNDARY.V1"
-        barrier = threading.Barrier(2)
+        owner_open = threading.Event()
+        boundary_started = threading.Event()
+        boundary_done = threading.Event()
         results = []
         errors = []
 
         def owner() -> None:
-            barrier.wait()
             try:
-                with inner.transaction():
-                    inner.create_object(
-                        _record(_obj(cid=cid_owner, metadata={"source": "owner"}))
-                    )
-                results.append(("owner", "committed"))
-            except Exception as exc:  # pragma: no cover
+                with pytest.raises(RuntimeError):
+                    with inner.transaction():
+                        inner.create_object(
+                            _record(_obj(cid=cid_owner, metadata={"source": "owner"}))
+                        )
+                        owner_open.set()
+                        assert boundary_started.wait(30), "boundary writer never started"
+                        # The owner still holds the connection: the lifetimes
+                        # overlap, so the boundary write cannot have finished.
+                        assert not boundary_done.is_set()
+                        raise RuntimeError("owner aborts")
+                results.append(("owner", "rolled_back"))
+            except Exception as exc:  # pragma: no cover - diagnostics
                 errors.append(("owner", type(exc).__name__))
 
         def boundary_write() -> None:
-            barrier.wait()
             try:
-                result = autocommit.create_object(
+                assert owner_open.wait(30), "owner transaction never opened"
+                boundary_started.set()
+                outcome = autocommit.create_object(
                     _record(_obj(cid=cid_boundary, metadata={"source": "boundary"}))
                 )
-                results.append(("boundary", result.operation))
-            except Exception as exc:  # pragma: no cover
+                results.append(("boundary", outcome.operation))
+            except Exception as exc:  # pragma: no cover - diagnostics
                 errors.append(("boundary", type(exc).__name__))
+            finally:
+                boundary_done.set()
 
-        threads = [threading.Thread(target=owner), threading.Thread(target=boundary_write)]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join()
+        threads = [
+            threading.Thread(target=owner),
+            threading.Thread(target=boundary_write),
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(60)
 
-        assert len(errors) == 0, (
-            f"unexpected errors: {errors}"
-        )
-        assert ("owner", "committed") in results, results
-        assert ("boundary", "CREATE") in results, results
+        assert len(errors) == 0, f"unexpected errors: {errors}"
+        assert results.count(("owner", "rolled_back")) == 1, results
+        assert results.count(("boundary", "CREATE")) == 1, results
 
-        # Independent post-commit verification on a separate connection.
-        eng2 = create_engine(PG_URL)
-        conn2 = eng2.connect()
         try:
-            gw2 = SqlAlchemyPersistenceGateway(conn2)
-            owned = gw2.get_object(cid_owner)
-            bounded = gw2.get_object(cid_boundary)
-            assert owned is not None and owned.metadata["source"] == "owner"
-            assert bounded is not None and bounded.metadata["source"] == "boundary"
-            # Each record owns exactly its own version unit.
-            assert gw2._object_version(cid_owner) == 1
-            assert gw2._object_version(cid_boundary) == 1
+            with self._independent_connection() as (_connection, read_gateway):
+                assert read_gateway.get_object(cid_owner) is None
+                bounded = read_gateway.get_object(cid_boundary)
+                assert bounded is not None
+                assert bounded.metadata == {"source": "boundary"}
+                assert read_gateway._object_version(cid_boundary) == 1
         finally:
-            conn2.close()
-            eng2.dispose()
-        connection.close()
-        engine.dispose()
+            connection.close()
+            engine.dispose()
+
 # ---------------------------------------------------------------------------
 
 

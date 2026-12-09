@@ -913,7 +913,7 @@ BA45_AUTHORIZED_IV5 = frozenset(
     }
 )
 
-#: BA-56 R2 narrow amendment — Book II contract freeze reconciliation.
+#: BA-56 narrow amendment — Book II contract freeze reconciliation.
 #: The BA-56 R4 amendment re-pinned two frozen source hashes in the Book II
 #: manifest. That legitimate amendment changed the
 #: implementation/forge/book_ii directory tree identity. This amendment
@@ -921,11 +921,17 @@ BA45_AUTHORIZED_IV5 = frozenset(
 #: separately authorized amendment instead of replacing the historical
 #: evidence. Authorization scope: exactly the named manifest file; exactly
 #: the two named source files; nothing else under Book II.
+#:
+#: R6 re-pin: the authorized concurrency repair changed
+#: app/forge/persistence/sql/gateway.py (one atomic create_object operation
+#: and a compare-and-set session revocation). The manifest pin for that one
+#: file moved forward; the lifecycle pin, the historical Book II tree pin and
+#: the pinned pre-amendment commit are unchanged.
 BA56_AMENDMENT_MANIFEST = (
     "implementation/forge/book_ii/ratification/CONTRACT_FREEZE_MANIFEST_V1.md"
 )
 BA56_BOOK_II_HISTORICAL_TREE = "70414b60e75f32e633288d36c538392c92d3a8b6"
-BA56_BOOK_II_AMENDED_TREE = "5221f2b8eb0a533e20a468a41377ccbeefc000c3"
+BA56_BOOK_II_AMENDED_TREE = "058cfb2caa0d830c84c6e6d0dd809fdc7ada049a"
 #: Pre-amendment commit (4e9b66d): carries the historical Book II tree
 #: identity.  Referenced by SHA (not HEAD-relative depth) so the guard is
 #: robust to commits stacked on top of this release-closure branch.
@@ -940,7 +946,7 @@ BA56_HISTORICAL_GATEWAY_SHA256 = (
     "4e5b3cfbedf6ce919b59cf620df0722ed2894a681c558d83697d86c7c1406d72"
 )
 BA56_AMENDED_GATEWAY_SHA256 = (
-    "641217279a217bbfbefd798946b18696404722e70071aab5e0e24d3e5cfcda0e"
+    "3273ebdc6f78e34f7e5b825ed28cd45e8ee266f2560e85af09038ca57e2ae196"
 )
 BA56_AUTHORIZED_APP_FORGE = frozenset(
     {
@@ -981,6 +987,44 @@ def _tree_id(rev: str, path: str) -> str:
         check=True,
     )
     return result.stdout.strip()
+
+
+def _canonical_source_bytes(raw: bytes) -> bytes:
+    """One canonical byte form for a source file, on every host.
+
+    Git stores LF.  A Windows worktree renders CRLF.  The amended Book II pins
+    were recorded over the CRLF form, so the source identity is computed over
+    that one canonical form: a CRLF checkout and an LF checkout produce the
+    SAME digest, and a real source edit still changes it.  The pin therefore
+    never depends on the operating system that executes the test.
+    """
+
+    return raw.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+
+
+def _canonical_source_sha256(raw: bytes) -> str:
+    return hashlib.sha256(_canonical_source_bytes(raw)).hexdigest()
+
+
+#: The two sources the BA-56 amendment re-pinned, with their pinned identity.
+BA56_AMENDED_SOURCE_PINS = (
+    ("app/forge/service/lifecycle.py", BA56_AMENDED_LIFECYCLE_SHA256),
+    ("app/forge/persistence/sql/gateway.py", BA56_AMENDED_GATEWAY_SHA256),
+)
+
+
+def _committed_blob(relative_path: str) -> bytes | None:
+    """The exact committed content, independent of worktree line endings."""
+
+    if not _history_available("HEAD"):
+        return None
+    result = subprocess.run(
+        ["git", "cat-file", "blob", f"HEAD:{relative_path}"],
+        cwd=ROOT,
+        capture_output=True,
+        check=True,
+    )
+    return result.stdout
 
 
 def test_bv_auth_frozen_upstream_integrity() -> None:
@@ -1039,15 +1083,21 @@ def test_bv_auth_frozen_upstream_integrity() -> None:
         BA56_AMENDED_GATEWAY_SHA256
     )
 
-    def _file_sha256(relative_path: str) -> str:
-        return hashlib.sha256((ROOT / relative_path).read_bytes()).hexdigest()
-
-    assert _file_sha256("app/forge/service/lifecycle.py") == (
-        BA56_AMENDED_LIFECYCLE_SHA256
-    )
-    assert _file_sha256("app/forge/persistence/sql/gateway.py") == (
-        BA56_AMENDED_GATEWAY_SHA256
-    )
+    # The amended source identity is bound twice: over the canonical worktree
+    # bytes (host line endings normalised away — the earlier raw-byte helper
+    # hashed CRLF on Windows and LF on Linux, so the pin only matched one
+    # host), and over the exact committed Git blob.  Both must equal the pins
+    # the amended manifest carries.
+    for relative_path, expected in BA56_AMENDED_SOURCE_PINS:
+        worktree = (ROOT / relative_path).read_bytes()
+        assert _canonical_source_sha256(worktree) == expected, relative_path
+        blob = _committed_blob(relative_path)
+        if blob is not None:
+            assert _canonical_source_sha256(blob) == expected, relative_path
+            # The worktree is the committed source, line endings aside.
+            assert worktree.replace(b"\r\n", b"\n") == blob.replace(b"\r\n", b"\n"), (
+                relative_path
+            )
 
     # 2. The difference-based check still runs wherever history is available,
     # because a diff names the offending path while a tree id only proves
@@ -1209,6 +1259,45 @@ def test_bv_auth_frozen_upstream_integrity() -> None:
     assert "refusal_limitations" not in payload
 
 
+def test_bv_auth_amended_source_pins_are_line_ending_independent() -> None:
+    """LF, CRLF and mixed checkouts bind the SAME amended source identity.
+
+    Deterministic: both forms are normalised to one canonical form, so the pin
+    never depends on the operating system that executes the test.
+    """
+
+    for relative_path, expected in BA56_AMENDED_SOURCE_PINS:
+        lf = (ROOT / relative_path).read_bytes().replace(b"\r\n", b"\n")
+        crlf = lf.replace(b"\n", b"\r\n")
+        mixed = lf.replace(b"\n", b"\r\n", 1)
+        assert crlf != lf, relative_path
+        assert _canonical_source_sha256(lf) == expected, relative_path
+        assert _canonical_source_sha256(crlf) == expected, relative_path
+        assert _canonical_source_sha256(mixed) == expected, relative_path
+
+
+def test_bv_auth_amended_source_pin_detects_real_mutation() -> None:
+    """A real source change still fails the pin.
+
+    Line endings are the only difference the canonical form ignores; an added
+    comment or a changed byte must break the identity on every host.
+    """
+
+    for relative_path, expected in BA56_AMENDED_SOURCE_PINS:
+        lf = (ROOT / relative_path).read_bytes().replace(b"\r\n", b"\n")
+        middle = len(lf) // 2
+        mutations = (
+            lf + b"\n# tampered\n",
+            lf[:middle] + b" " + lf[middle:],
+        )
+        for mutated in mutations:
+            assert mutated != lf, relative_path
+            assert _canonical_source_sha256(mutated) != expected, relative_path
+            assert _canonical_source_sha256(mutated.replace(b"\n", b"\r\n")) != (
+                expected
+            ), relative_path
+
+
 __all__ = [
     "test_bv_auth_q5_global_membership_cross_response_defect",
     "test_bv_auth_no_runtime_q5_fixture_import",
@@ -1234,4 +1323,6 @@ __all__ = [
     "test_bv_auth_eval_v3_resolution_support_denominator_counterexample",
     "test_bv_auth_q5_golden_reproducibility",
     "test_bv_auth_frozen_upstream_integrity",
+    "test_bv_auth_amended_source_pins_are_line_ending_independent",
+    "test_bv_auth_amended_source_pin_detects_real_mutation",
 ]

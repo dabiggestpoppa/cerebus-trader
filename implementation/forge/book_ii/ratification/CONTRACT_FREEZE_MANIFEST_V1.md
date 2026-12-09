@@ -25,6 +25,12 @@ head (Windows checkout with `core.autocrlf=true`; same reading as all prior
 integrity checks — EOL-normalized comparisons were used for the planning
 pins, raw hashes here bind the exact committed blobs as checked out).
 
+BA-56 R6 line-ending rule: a pinned identity is computed over one
+canonical byte form (LF normalised, then rendered as CRLF). Git stores
+LF, a Windows worktree renders CRLF, and the pin must not depend on which
+host checks the file out. The integrity guard hashes that canonical form
+AND the exact committed git blob; a genuine source edit still breaks both.
+
 ## Surface 1 — Service lifecycle (9 files)
 
 `app/forge/service/__init__.py` — `29dc73d4c683bb6acd95e913bd4fbe3ff8155e9ede32070d3ec70a1c3d2b5344`
@@ -44,7 +50,7 @@ pins, raw hashes here bind the exact committed blobs as checked out).
 `app/forge/persistence/records.py` — `3ace3ea2401a3b51275b85c13f2812420c49d05b3002be4f57b513b88a6a08a8`
 `app/forge/persistence/memory.py` — `5d52647fe763044f4079326039777f94f0353b428334cb775061fde7ea116937`
 `app/forge/persistence/sql/__init__.py` — `966334c74ff51b1ed87c468b73740b8fbad50ef4aae6122762530de2cc6f802e`
-`app/forge/persistence/sql/gateway.py` — `641217279a217bbfbefd798946b18696404722e70071aab5e0e24d3e5cfcda0e`
+`app/forge/persistence/sql/gateway.py` — `3273ebdc6f78e34f7e5b825ed28cd45e8ee266f2560e85af09038ca57e2ae196`
 `app/forge/persistence/sql/migrations.py` — `8d26bc026c47196e5713d4f3745b417e9580663bf3c12a473e8b99126d8339b9`
 `app/forge/persistence/sql/001_initial_schema.sql` — `d91c2ea2ec45de5f89f64b56acab80316339f68a53fd28a88c3c7ea0b7662f14`
 `app/forge/persistence/sql/002_identity_session.sql` — `c575f91d3fcb572cdc3b7744cbd97ba3b116401816f75d8764035cb0deaa194d`

@@ -191,6 +191,31 @@ class SqlAlchemyPersistenceGateway:
     def create_object(
         self, record: CanonicalObjectRecord, expected_version: int | None = None
     ) -> WriteResult:
+        """Create one canonical object as ONE operation.
+
+        Per-statement locking is not enough: two writers sharing a connection
+        can both observe "absent", both run an INSERT and both report a
+        successful CREATE.  The whole read-modify-write -- reference
+        validation, existence check, INSERT, reference rows and pending
+        transaction registration -- is therefore one critical section whenever
+        the gateway owns a re-entrant lock (the production DatabaseRuntime
+        path).  The caller's transaction boundary is unchanged: nothing here
+        commits or rolls back.  Independent connections (PostgreSQL) are still
+        decided by the real primary key.
+        """
+
+        if self._lock is None:
+            return self._create_object_atomic(record, expected_version)
+        lock = self._lock
+        lock.acquire()
+        try:
+            return self._create_object_atomic(record, expected_version)
+        finally:
+            lock.release()
+
+    def _create_object_atomic(
+        self, record: CanonicalObjectRecord, expected_version: int | None
+    ) -> WriteResult:
         if self._in_transaction:
             # Defer only the ordinary dangling check to commit: the batch's
             # remaining records may not be inserted yet (mutual references).
@@ -853,13 +878,29 @@ class SqlAlchemyPersistenceGateway:
         if row[5] is not None:
             return WriteResult("NO_CHANGE", session_id, int(row[6]))
         new_version = int(row[6]) + 1
-        self._exec(
+        # Compare-and-set on "not yet revoked".  Independent connections can
+        # both read an unrevoked row above; only the writer whose UPDATE
+        # matches the row may report a TRANSITION, so two concurrent revokers
+        # can never both claim a state transition.
+        result = self._exec(
             text(
                 "UPDATE forge_sessions SET revoked_at = CURRENT_TIMESTAMP,"
-                " persisted_version = :pv WHERE session_id = :sid"
+                " persisted_version = persisted_version + 1"
+                " WHERE session_id = :sid AND revoked_at IS NULL"
             ),
-            {"pv": new_version, "sid": session_id},
+            {"sid": session_id},
         )
+        if int(getattr(result, "rowcount", 0) or 0) == 0:
+            current = self._exec(
+                text(
+                    "SELECT persisted_version FROM forge_sessions"
+                    " WHERE session_id = :sid"
+                ),
+                {"sid": session_id},
+            ).first()
+            return WriteResult(
+                "NO_CHANGE", session_id, int(current[0]) if current else new_version
+            )
         return WriteResult("TRANSITION", session_id, new_version)
 
     def revoke_all_sessions(self, user_id: str) -> int:

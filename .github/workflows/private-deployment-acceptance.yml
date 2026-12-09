@@ -21,6 +21,8 @@ on:
 jobs:
   private-deployment-acceptance:
     runs-on: ubuntu-latest
+    # Bounded job: no lane may hold the runner indefinitely.
+    timeout-minutes: 90
     services:
       postgres:
         # Shared PostgreSQL service for Lanes A and B (localhost:5432).
@@ -92,34 +94,49 @@ jobs:
         run: python -m app.forge.persistence.sql.migrate --apply --url "${CEREBUS_DATABASE_URL}"
 
       - name: Lane A · verify compatibility (current) and repeat no-op
+        id: lane_a_last
+        timeout-minutes: 10
         run: |
           python -m app.forge.persistence.sql.migrate --check --url "${CEREBUS_DATABASE_URL}"
           python -m app.forge.persistence.sql.migrate --apply --url "${CEREBUS_DATABASE_URL}"
           python -m app.forge.persistence.sql.migrate --check --url "${CEREBUS_DATABASE_URL}"
 
-      - name: Lane A · record PASS
-        if: success()
-        run: printf 'PASS' > "${{ runner.temp }}/ba56-receipts/lane-A.status"
-
-      # ------------------------------------------------------------------
-      # Lane B — PostgreSQL concurrency (genuinely PostgreSQL-backed)
-      # ------------------------------------------------------------------
-      - name: Lane B · PostgreSQL concurrency acceptance
-        run: python -m pytest -q -p no:cacheprovider tests/test_forge_persistence.py::TestSqlConcurrencyPostgres
-
-      - name: Lane B · record PASS
-        if: success()
-        run: printf 'PASS' > "${{ runner.temp }}/ba56-receipts/lane-B.status"
-
-      # ------------------------------------------------------------------
-      # Lane B — PostgreSQL concurrency (genuinely PostgreSQL-backed)
-      # ------------------------------------------------------------------
-      - name: Lane B · PostgreSQL concurrency acceptance
-        run: python -m pytest -q -p no:cacheprovider tests/test_forge_persistence.py::TestSqlConcurrencyPostgres
-
-      - name: Lane B · record PASS
+      - name: Lane A · record outcome
         if: always()
-        run: echo "B_postgres_concurrency=${{ job.status == 'success' && 'PASS' || 'NOT_EXECUTED' }}" >> "${{ runner.temp }}/ba56-receipts/lane-B.status" || true
+        run: |
+          case "${{ steps.lane_a_last.outcome }}" in
+            success) status=PASS ;;
+            failure|cancelled) status=FAIL ;;
+            *) status=NOT_EXECUTED ;;
+          esac
+          printf '%s' "$status" > "${{ runner.temp }}/ba56-receipts/lane-A.status"
+          echo "lane=A outcome=${{ steps.lane_a_last.outcome }} status=$status source_sha=${GITHUB_SHA}"
+
+      # ------------------------------------------------------------------
+      # Lane B — PostgreSQL concurrency (genuinely PostgreSQL-backed)
+      #
+      # Exactly ONE execution step.  Its real outcome is what the receipt
+      # records: PASS, FAIL, or NOT_EXECUTED when the step never ran.
+      # ------------------------------------------------------------------
+      - name: Lane B · PostgreSQL concurrency acceptance
+        id: lane_b_last
+        timeout-minutes: 20
+        run: python -m pytest -q -p no:cacheprovider tests/test_forge_persistence.py::TestSqlConcurrencyPostgres
+
+      - name: Lane B · record outcome
+        if: always()
+        run: |
+          case "${{ steps.lane_b_last.outcome }}" in
+            success) status=PASS ;;
+            failure|cancelled) status=FAIL ;;
+            *) status=NOT_EXECUTED ;;
+          esac
+          printf '%s' "$status" > "${{ runner.temp }}/ba56-receipts/lane-B.status"
+          echo "lane=B outcome=${{ steps.lane_b_last.outcome }} status=$status source_sha=${GITHUB_SHA}"
+          # A failed or skipped lane must not be read as qualified.
+          if [ "$status" != "PASS" ]; then
+            echo "::error::Lane B recorded $status"
+          fi
 
       # ------------------------------------------------------------------
       # Lane C — container rehearsal.
@@ -367,6 +384,7 @@ jobs:
           echo "Session B provisioned (credential never logged)"
 
       - name: Lane C · Session B · verify validity before browser execution
+        id: lane_c_last
         run: |
           TOKEN_B="$(cat "${TOKEN_FILE_B}")"
           BASE="http://127.0.0.1:8443"
@@ -375,9 +393,16 @@ jobs:
           [ "$code" = "200" ] || { echo "ERROR: Session B is not valid before browser acceptance ($code)" >&2; exit 1; }
           echo "Session B is valid before browser execution"
 
-      - name: Lane C · record PASS
-        if: success()
-        run: printf 'PASS' > "${{ runner.temp }}/ba56-receipts/lane-C.status"
+      - name: Lane C · record outcome
+        if: always()
+        run: |
+          case "${{ steps.lane_c_last.outcome }}" in
+            success) status=PASS ;;
+            failure|cancelled) status=FAIL ;;
+            *) status=NOT_EXECUTED ;;
+          esac
+          printf '%s' "$status" > "${{ runner.temp }}/ba56-receipts/lane-C.status"
+          echo "lane=C outcome=${{ steps.lane_c_last.outcome }} status=$status source_sha=${GITHUB_SHA}"
 
       # ------------------------------------------------------------------
       # Lane D — backup and restoration (actual Compose PostgreSQL service)
@@ -668,15 +693,24 @@ jobs:
           PY
 
       - name: Lane D · drop the disposable restore database and remove the dump
+        id: lane_d_last
+        if: always()
         run: |
           docker compose -f docker-compose.private-staging.yml exec -T postgres \
             psql -U "${CEREBUS_DB_USER}" -d postgres -v ON_ERROR_STOP=1 \
             -c 'DROP DATABASE IF EXISTS forge_acceptance_restore;' || true
           rm -f /tmp/cerebus_acceptance_backup.sql
 
-      - name: Lane D · record PASS
-        if: success()
-        run: printf 'PASS' > "${{ runner.temp }}/ba56-receipts/lane-D.status"
+      - name: Lane D · record outcome
+        if: always()
+        run: |
+          case "${{ steps.lane_d_last.outcome }}" in
+            success) status=PASS ;;
+            failure|cancelled) status=FAIL ;;
+            *) status=NOT_EXECUTED ;;
+          esac
+          printf '%s' "$status" > "${{ runner.temp }}/ba56-receipts/lane-D.status"
+          echo "lane=D outcome=${{ steps.lane_d_last.outcome }} status=$status source_sha=${GITHUB_SHA}"
 
       # ------------------------------------------------------------------
       # Lane E — browser acceptance (Playwright + Chromium against the
@@ -688,6 +722,8 @@ jobs:
           playwright install chromium --with-deps
 
       - name: Lane E · browser acceptance (Session B)
+        id: lane_e_last
+        timeout-minutes: 20
         env:
           CEREBUS_BASE_URL: http://127.0.0.1:8443
         run: |
@@ -702,9 +738,16 @@ jobs:
             --results-file "${{ runner.temp }}/BROWSER_ACCEPTANCE.json"
           rm -f "$TOKEN_FILE_BROWSER"
 
-      - name: Lane E · record PASS
-        if: success()
-        run: printf 'PASS' > "${{ runner.temp }}/ba56-receipts/lane-E.status"
+      - name: Lane E · record outcome
+        if: always()
+        run: |
+          case "${{ steps.lane_e_last.outcome }}" in
+            success) status=PASS ;;
+            failure|cancelled) status=FAIL ;;
+            *) status=NOT_EXECUTED ;;
+          esac
+          printf '%s' "$status" > "${{ runner.temp }}/ba56-receipts/lane-E.status"
+          echo "lane=E outcome=${{ steps.lane_e_last.outcome }} status=$status source_sha=${GITHUB_SHA}"
 
 
       # ------------------------------------------------------------------
@@ -718,6 +761,8 @@ jobs:
         run: python -m pytest -q -p no:cacheprovider tests/test_forge_private_staging_durability.py
 
       - name: Lane F · container-facing security acceptance
+        id: lane_f_last
+        timeout-minutes: 10
         run: |
           BASE="http://127.0.0.1:8443"
           TOKEN_A="$(cat "${TOKEN_FILE_A}")"
@@ -738,9 +783,16 @@ jobs:
           echo "$headers" | grep -qi "^x-content-type-options: nosniff" || { echo "ERROR: x-content-type-options header missing" >&2; exit 1; }
           echo "container-facing security acceptance passed"
 
-      - name: Lane F · record PASS
-        if: success()
-        run: printf 'PASS' > "${{ runner.temp }}/ba56-receipts/lane-F.status"
+      - name: Lane F · record outcome
+        if: always()
+        run: |
+          case "${{ steps.lane_f_last.outcome }}" in
+            success) status=PASS ;;
+            failure|cancelled) status=FAIL ;;
+            *) status=NOT_EXECUTED ;;
+          esac
+          printf '%s' "$status" > "${{ runner.temp }}/ba56-receipts/lane-F.status"
+          echo "lane=F outcome=${{ steps.lane_f_last.outcome }} status=$status source_sha=${GITHUB_SHA}"
 
       # ------------------------------------------------------------------
       # Receipts
@@ -763,8 +815,22 @@ jobs:
           results = {}
           for lane, status_file in lanes.items():
             path = os.path.join(receipt_dir, f"{status_file}.status")
-            results[lane] = "PASS" if os.path.exists(path) else "NOT_EXECUTED"
-          print(json.dumps({"lanes": results}, indent=2, sort_keys=True))
+            try:
+              with open(path, encoding="utf-8") as handle:
+                recorded = handle.read().strip()
+            except OSError:
+              recorded = ""
+            # Only an explicit PASS counts as PASS; FAIL is never hidden.
+            results[lane] = recorded if recorded in {"PASS", "FAIL"} else "NOT_EXECUTED"
+          print(json.dumps(
+            {
+              "lanes": results,
+              "source_sha": os.environ.get("GITHUB_SHA", ""),
+              "source_ref": os.environ.get("GITHUB_REF_NAME", ""),
+            },
+            indent=2,
+            sort_keys=True,
+          ))
           PY
 
       - name: Publish sanitized execution receipts

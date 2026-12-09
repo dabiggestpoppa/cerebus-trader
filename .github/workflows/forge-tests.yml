@@ -10,6 +10,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Full history: the frozen-integrity guard diffs and pins against
+          # historical commits (BA-44 baseline, BA-56 pre-amendment commit).
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -45,6 +49,10 @@ jobs:
       FORGE_MIGRATION_COMPATIBILITY_REQUIRED: "1"
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Full history: the frozen-integrity guard diffs and pins against
+          # historical commits (BA-44 baseline, BA-56 pre-amendment commit).
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
