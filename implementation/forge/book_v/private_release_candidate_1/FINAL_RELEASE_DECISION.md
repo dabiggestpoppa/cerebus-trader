@@ -4,6 +4,11 @@
 
 **`PRIVATE_RELEASE_CANDIDATE_QUALIFIED_AWAITING_HOST_AUTHORIZATION`**
 
+Final disposition: **`PRIVATE_HOST_ACTIVATION_PREPARED_AWAITING_OPERATOR_AUTHORIZATION`**.
+
+BA-56 engineering qualification is closed and must not be reopened. The next
+authorized operation is private hosting on an authorized host.
+
 ## Why the verdict moved
 
 BA-56 R5 left three named dependencies unqualified: no container runtime, no
@@ -23,24 +28,34 @@ mounted canonical corpus, and every one of them passed.
 Branch `forge`, code commit verified by hosted CI:
 `767197e5c7a0488c37fbbcfc57a37dc264e4a304`
 
+Final evidence commit and hosted execution SHA (the release record commit):
+`3570edc9ac7224deb774f299d9595072698a9bfe`
+
 This document is committed after that code commit; it changes no source,
-schema, workflow or test. The verified code identity is `767197e`.
+schema, workflow or test. The verified code identity is `767197e`; the SHA an
+operator deploys is `3570edc`, which contains that code.
+
+Deployment target: **none**. No private host has been authorized, provisioned,
+contacted or deployed to.
 
 ## Hosted CI identities (executed, not reported)
 
-FORGE Tests — run `48383990007` (commit `767197e`):
-* `test` job `148589336094` — SUCCESS — **3217 passed, 40 skipped, 0 failed**
-* `postgres` job `148589335554` — SUCCESS — **3252 passed, 5 skipped, 0 failed**
+FORGE Tests — run `48386191263` (commit `3570edc`):
+* `test` job `148597223433` — SUCCESS — **3217 passed, 40 skipped, 0 failed**
+* `postgres` job `148597222986` — SUCCESS — **3252 passed, 5 skipped, 0 failed**
   (full suite on live PostgreSQL), then integration evidence 19 passed and
   II.3 identity/session evidence 7 passed.
 
-Private Deployment Acceptance — run `48383989985` (commit `767197e`):
-* `private-deployment-acceptance` job `148589335471` — SUCCESS
+Private Deployment Acceptance — run `48386191295` (commit `3570edc`):
+* `private-deployment-acceptance` job `148597222863` — SUCCESS
 * Receipt index (`ba56-private-deployment-acceptance-receipts`):
   `A_migration=PASS`, `B_postgres_concurrency=PASS`,
   `C_container_rehearsal=PASS`, `D_backup_and_restoration=PASS`,
   `E_browser_acceptance=PASS`, `F_security_acceptance=PASS`,
-  `source_sha=767197e5c7a0488c37fbbcfc57a37dc264e4a304`.
+  `source_sha=3570edc9ac7224deb774f299d9595072698a9bfe`.
+* The earlier R6 runs at code commit `767197e` (FORGE Tests `48383990007`,
+  Private Deployment Acceptance `48383989985`) produced the same results; the
+  final runs above re-verified them at the release commit `3570edc`.
 * Lane B executed all six PostgreSQL concurrency tests on the live service:
   `6 passed`. The test bodies ran; they are not skipped and not mocked.
 * Lane E (Chromium against the PostgreSQL-backed container) reported
@@ -96,10 +111,24 @@ Private Deployment Acceptance — run `48383989985` (commit `767197e`):
   a non-PostgreSQL URL the fixture refuses (`expected a real PostgreSQL engine,
   got 'sqlite'`) instead of substituting SQLite.
 
+## Container image identity
+
+The image was built and rehearsed in hosted CI (Lane C). Build evidence:
+Private Deployment Acceptance run `48386191295`, job `148597222863`, built as
+`cerebus-private-staging:acceptance` on the runner. That tag is runner-local:
+the image was never pushed to a registry, so **no image digest exists and none
+is claimed**. Base images (`python:3.11-slim`, `pgvector/pgvector:pg16`) and the
+`requirements.txt` ranges are not digest-pinned, so the image is not yet
+byte-for-byte reproducible. The operator must build on the authorized host from
+the approved SHA and record the resulting local image ID.
+
 ## What remains
 
 Only the operator decision: authorize a private host, transfer the corpus over
 an authorized private channel, provide secrets and provision the operator.
+`PRIVATE_HOSTING_RUNBOOK.md` holds the corrected procedure and
+`OPERATOR_ACTIVATION_REQUIREMENTS.md` holds the activation packet and the
+seventeen first-host checks, none of which has run.
 
 * No public deployment, no public URL, no remote server activation.
 * No paid service, no external inference, no proprietary corpus transmission.

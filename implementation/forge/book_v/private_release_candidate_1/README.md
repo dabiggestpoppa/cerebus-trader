@@ -1,8 +1,9 @@
 # BA-56 — Final private deployment qualification and release candidate
 
 Repository: `dabiggestpoppa/cerebus-trader` · Branch: `forge`
-Required starting HEAD: `fdd5c442b196ab720676820f55759d1c3129c6fb`
-Verified code SHA: `767197e5c7a0488c37fbbcfc57a37dc264e4a304`
+Approved release SHA to deploy: `3570edc9ac7224deb774f299d9595072698a9bfe`
+Qualified code SHA: `767197e5c7a0488c37fbbcfc57a37dc264e4a304`
+Final evidence commit = hosted execution SHA: `3570edc9ac7224deb774f299d9595072698a9bfe`
 Regression at that SHA: local 3,217 passed / 40 skipped / 0 failed;
 hosted `test` job 3,217 passed / 40 skipped; hosted `postgres` job 3,252 passed
 / 5 skipped (full suite on live PostgreSQL).
@@ -20,7 +21,7 @@ hosted infrastructure, and all of them passed:
 | `postgresql` 16 server + `pgvector` extension | migration chain 001–007 applied and verified; Lanes A, B and D passed |
 | hosted CI | FORGE Tests and Private Deployment Acceptance both executed and passed |
 
-Lanes executed in run `48383989985`: `A_migration=PASS`,
+Lanes executed in run `48386191295` (job `148597222863`, `source_sha=3570edc`): `A_migration=PASS`,
 `B_postgres_concurrency=PASS` (6 passed on the live service),
 `C_container_rehearsal=PASS`, `D_backup_and_restoration=PASS`,
 `E_browser_acceptance=PASS`, `F_security_acceptance=PASS`.
@@ -74,14 +75,14 @@ production authorization. `GET /forge/v1/application/profile` reports
 | `APPLICATION_LIFECYCLE.md` | Import/startup/shutdown boundary and fail-closed behavior |
 | `CONCURRENCY_ACCEPTANCE.md` | Concurrent persistence acceptance (5/5 local runs) |
 | `FULL_MIGRATION_ACCEPTANCE.md` | Migration chain 001–007 design and portable-schema proof |
-| `CONTAINER_ACCEPTANCE.md` | Container config and the unexecuted acceptance lane |
+| `CONTAINER_ACCEPTANCE.md` | Container config and the executed acceptance lane (Lane C) |
 | `READINESS_ASSURANCE.md` | Readiness field contracts and honest values |
 | `SECURITY_ACCEPTANCE.md` | Deployment security controls installed |
-| `POSTGRES_BROWSER_ACCEPTANCE.md` | Not executed; BA-55 SQLite evidence preserved separately |
+| `POSTGRES_BROWSER_ACCEPTANCE.md` | Executed: Chromium against the PostgreSQL-backed container, 10 evidence cards (Lane E) |
 | `BACKUP_RESTORE_RECEIPT.json` | Machine receipt (portable schema) |
 | `PRIVATE_HOSTING_RUNBOOK.md` | Exact single-server private hosting procedure |
 | `RELEASE_MANIFEST.json` | Versioned release-candidate identity |
-| `OPERATOR_ACTIVATION_REQUIREMENTS.md` | What the operator must provide |
+| `OPERATOR_ACTIVATION_REQUIREMENTS.md` | Operator activation packet: requirements, exact startup sequence, recovery procedure, first-host checks |
 | `FINAL_RELEASE_DECISION.md` | Verdict, SHAs, CI job identities, remaining decisions |
 
 ## Reproduction
