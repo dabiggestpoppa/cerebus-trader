@@ -37,10 +37,16 @@ class ForgeLifecycle:
 
         - load config (already provided via container)
         - initialize observability logger identity
-        - ping persistence when wired; record migration compatibility
+        - ping persistence when wired; record migration compatibility (read-only)
         - probe provider health when wired (II.5); log class names only
         - policy is NOT initialized here (pure kernel needs no wiring)
+        - Migrations are NEVER applied as a side effect of startup.  The
+          operator applies them explicitly via the migration CLI before
+          starting the application.
         """
+
+        if self._started:
+            return {"started": True, "already_started": True}
 
         startup_context = {
             "service": self._container.config.service_name,
@@ -61,8 +67,11 @@ class ForgeLifecycle:
                 self._container.mark_persistence_health(False)
             else:
                 self._container.mark_persistence_health(True)
+                # Read-only compatibility check: reports schema identity without
+                # applying migrations.  Missing/behind schema yields bounded
+                # degraded readiness (SCHEMA_BEHIND / SCHEMA_INCOMPATIBLE),
+                # never an automatic migration and never a serving crash.
                 try:
-                    outcome = persistence.apply_migrations()
                     compatibility = persistence.check_compatibility()
                 except BaseException as exc:  # NOSONAR: normalized; detail never logged
                     logger.error(
@@ -70,11 +79,7 @@ class ForgeLifecycle:
                     )
                     self._container.set_migration_status("INCOMPATIBLE")
                 else:
-                    logger.info(
-                        "FORGE migrations outcome=%s compatibility=%s",
-                        outcome,
-                        compatibility,
-                    )
+                    logger.info("FORGE migration compatibility=%s", compatibility)
                     self._container.set_migration_status(compatibility)
         else:
             self._container.set_migration_status("NOT_CONFIGURED")

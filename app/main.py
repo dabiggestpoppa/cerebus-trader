@@ -157,6 +157,12 @@ def _attach_connected_surfaces() -> None:
     from app.forge.service.ask_routes import create_ask_router
     from app.forge.service.market_routes import create_market_router
     from app.forge.service.models_routes import create_models_router
+    # Idempotent: repeated startup (e.g. multiple TestClient contexts on the
+    # same app object) must not add duplicate routers or rebuild the
+    # composition.  A fresh composition is built on each startup but routes
+    # are included only once per app lifecycle.
+    if getattr(app.state, "forge_surfaces_attached", False):
+        return
     composition = build_app_composition(profile=_OPERATING_PROFILE)
     # One composition is the single authority for the whole application; it is
     # reachable from the app object so verification can prove that nothing else
@@ -195,6 +201,7 @@ def _attach_connected_surfaces() -> None:
             "FORGE development credential (local only): Bearer %s",
             composition.dev_token,
         )
+    app.state.forge_surfaces_attached = True
 
 
 # Attach FORGE service skeleton at application startup.
@@ -219,6 +226,12 @@ async def shutdown():
     composition = getattr(app.state, "forge_composition", None)
     if composition is not None and composition.database is not None:
         composition.database.close()
+    # Clear composition and attachment flag so a subsequent startup rebuilds
+    # from scratch: no stale composition references after restart, no duplicate
+    # routes, no duplicate operators.
+    app.state.forge_composition = None
+    app.state.forge_profile = None
+    app.state.forge_surfaces_attached = False
     logger.info("CEREBUS Signal Guard shut down.")
 
 

@@ -791,13 +791,39 @@ class TestStartupAndReadiness:
         from app.forge.persistence.sql.gateway import SqlAlchemyPersistenceGateway
 
         engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
-        probe, _container = _probe_app(SqlAlchemyPersistenceGateway(engine.connect()))
+        gateway = SqlAlchemyPersistenceGateway(engine.connect())
+        # Explicit application initialization: migrations are applied
+        # explicitly by the operator, never as a side effect of startup or
+        # import.  Startup performs a read-only compatibility check only.
+        gateway.apply_migrations()
+        probe, _container = _probe_app(gateway)
         with TestClient(probe) as client:
             ready = client.get("/forge/v1/ready").json()
             pg = ready["dependencies"]["postgresql"]
             assert pg["status"] == "READY"
             assert pg["required"] is True
             assert ready["status"] == "ready"
+
+    def test_persistence_enabled_unmigrated_degraded_readiness(self) -> None:
+        """Missing schema produces bounded degraded readiness (no crash, no
+        automatic migration)."""
+        pytest.importorskip("sqlalchemy")
+        from fastapi.testclient import TestClient
+        from sqlalchemy import create_engine
+
+        from app.forge.persistence.sql.gateway import SqlAlchemyPersistenceGateway
+
+        engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
+        # Fresh schema: no migrations applied.
+        gateway = SqlAlchemyPersistenceGateway(engine.connect())
+        probe, _container = _probe_app(gateway)
+        with TestClient(probe) as client:
+            ready = client.get("/forge/v1/ready").json()
+            pg = ready["dependencies"]["postgresql"]
+            assert pg["required"] is True
+            assert pg["status"] != "READY"
+            assert pg["status"] in ("SCHEMA_BEHIND", "SCHEMA_INCOMPATIBLE"), pg["status"]
+            assert ready["status"] == "not_ready"
 
     def test_persistence_enabled_unavailable_not_ready(self) -> None:
         from fastapi.testclient import TestClient
