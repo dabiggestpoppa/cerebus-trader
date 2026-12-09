@@ -848,6 +848,47 @@ def test_body_bound_rate_limit_and_security_headers() -> None:
     assert limited.headers["Retry-After"]
 
 
+def test_streamed_oversized_request_is_rejected_without_content_length() -> None:
+    """The body bound is enforced on the actual received body.  A streamed
+    (chunked) request with no Content-Length that exceeds the bound is
+    refused with 413; a missing header is never treated as a small body."""
+    client = _security_app(SecuritySettings(max_body_bytes=32, rate_limit_per_minute=0))
+    response = client.post("/forge/v1/echo", content=iter([b"x" * 40, b"y" * 40]))
+    assert response.status_code == 413
+    assert response.json()["code"] == "PAYLOAD_TOO_LARGE"
+
+
+def test_request_without_content_length_is_served_when_small() -> None:
+    """A request with no Content-Length and a small body is served normally."""
+    client = _security_app(SecuritySettings(max_body_bytes=64, rate_limit_per_minute=0))
+    response = client.post(
+        "/forge/v1/echo",
+        content=iter([b"{}"]),
+        headers={"Content-Type": "application/json"},
+    )
+    assert response.status_code == 200, response.text
+
+
+def test_spoofed_forwarding_headers_do_not_bypass_rate_limits() -> None:
+    """X-Forwarded-For is honored only from a trusted ingress proxy.  An
+    untrusted client that spoofs forwarding headers is rate-limited by its
+    own direct address, so spoofing neither bypasses nor shifts the limit."""
+    client = _security_app(
+        SecuritySettings(max_body_bytes=1_048_576, rate_limit_per_minute=2)
+    )
+    for index in range(3):
+        response = client.post(
+            "/forge/v1/echo",
+            json={},
+            headers={"X-Forwarded-For": f"10.0.0.{index}"},
+        )
+        if index < 2:
+            assert response.status_code == 200
+        else:
+            assert response.status_code == 429
+            assert response.headers["Retry-After"]
+
+
 def test_composition_security_settings_follow_the_profile() -> None:
     development = build_app_composition(profile="DEVELOPMENT", environ={})
     assert development.security.admit_legacy_surfaces is True

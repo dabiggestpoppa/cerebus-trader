@@ -222,8 +222,12 @@ class TestPostgresIdentitySession:
         assert migrations[5].postgresql_only is False
         assert migrations[6].postgresql_only is False
         assert migrations[7].postgresql_only is False
-        # 003 is the one migration that requires the pgvector extension.
-        assert migrations[2].postgresql_only is True
+        # 002_identity_session.sql carries no dialect marker, so it belongs to
+        # the portable subset that SQLite also applies.
+        assert migrations[2].postgresql_only is False
+        # 003_vector_projection.sql carries the -- FORGE dialect: postgresql
+        # marker and is the one migration that requires the pgvector extension.
+        assert migrations[3].postgresql_only is True
         assert gateway.check_compatibility() == "OK"
         assert gateway.apply_migrations() == "CURRENT"
 

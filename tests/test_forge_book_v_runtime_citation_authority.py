@@ -10,6 +10,7 @@ Book V runtime must not import them, which
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import re
 import subprocess
@@ -912,6 +913,38 @@ BA45_AUTHORIZED_IV5 = frozenset(
     }
 )
 
+#: BA-56 R2 narrow amendment — Book II contract freeze reconciliation.
+#: The BA-56 R4 amendment re-pinned two frozen source hashes in the Book II
+#: manifest. That legitimate amendment changed the
+#: implementation/forge/book_ii directory tree identity. This amendment
+#: record preserves the original historical identity and verifies the
+#: separately authorized amendment instead of replacing the historical
+#: evidence. Authorization scope: exactly the named manifest file; exactly
+#: the two named source files; nothing else under Book II.
+BA56_AMENDMENT_MANIFEST = (
+    "implementation/forge/book_ii/ratification/CONTRACT_FREEZE_MANIFEST_V1.md"
+)
+BA56_BOOK_II_HISTORICAL_TREE = "70414b60e75f32e633288d36c538392c92d3a8b6"
+BA56_BOOK_II_AMENDED_TREE = "5221f2b8eb0a533e20a468a41377ccbeefc000c3"
+BA56_HISTORICAL_LIFECYCLE_SHA256 = (
+    "f45e31e960c4edaa9d6ddcb7ad3b0ac29014f35bd9e86580e02f673afbefcc11"
+)
+BA56_AMENDED_LIFECYCLE_SHA256 = (
+    "16531c1f901417007b7341abcd8596b10ff9be11cedf40fc7ce787a7034b0797"
+)
+BA56_HISTORICAL_GATEWAY_SHA256 = (
+    "4e5b3cfbedf6ce919b59cf620df0722ed2894a681c558d83697d86c7c1406d72"
+)
+BA56_AMENDED_GATEWAY_SHA256 = (
+    "641217279a217bbfbefd798946b18696404722e70071aab5e0e24d3e5cfcda0e"
+)
+BA56_AUTHORIZED_APP_FORGE = frozenset(
+    {
+        "app/forge/service/lifecycle.py",
+        "app/forge/persistence/sql/gateway.py",
+    }
+)
+
 
 def _diff_against(baseline: str, paths: tuple[str, ...]) -> set[str]:
     result = subprocess.run(
@@ -964,7 +997,51 @@ def test_bv_auth_frozen_upstream_integrity() -> None:
     frozen_trees = dict(re.findall(r"^(\S+) ([0-9a-f]{40})$", document, re.MULTILINE))
     assert len(frozen_trees) == 10, sorted(frozen_trees)
     for path, expected in sorted(frozen_trees.items()):
+        if path == "implementation/forge/book_ii":
+            # BA-56 R2 amendment: the authorized manifest re-pinned two frozen
+            # source hashes, so the Book II tree identity legitimately moved
+            # from the historical identity to the amended identity at HEAD.
+            # The historical identity is preserved in this document (section
+            # 3a) and in the pre-amendment commit below; it is not replaced.
+            assert _tree_id("HEAD", path) == BA56_BOOK_II_AMENDED_TREE, path
+            continue
         assert _tree_id("HEAD", path) == expected, path
+
+    # The pre-amendment commit still carries the historical Book II tree
+    # identity: the amendment moved the tree forward, it did not rewrite the
+    # historical evidence.
+    if _history_available("HEAD~1"):
+        assert (
+            _tree_id("HEAD~1", "implementation/forge/book_ii")
+            == BA56_BOOK_II_HISTORICAL_TREE
+        )
+
+    # The amended manifest must bind the amended source identities, and the
+    # amended files on disk must match those pins exactly.
+    manifest = (
+        ROOT / BA56_AMENDMENT_MANIFEST
+    ).read_text(encoding="utf-8")
+    manifest_hashes = dict(
+        re.findall(
+            r"`([^`]+)` — `([0-9a-f]{64})`", manifest, re.MULTILINE
+        )
+    )
+    assert manifest_hashes.get("app/forge/service/lifecycle.py") == (
+        BA56_AMENDED_LIFECYCLE_SHA256
+    )
+    assert manifest_hashes.get("app/forge/persistence/sql/gateway.py") == (
+        BA56_AMENDED_GATEWAY_SHA256
+    )
+
+    def _file_sha256(relative_path: str) -> str:
+        return hashlib.sha256((ROOT / relative_path).read_bytes()).hexdigest()
+
+    assert _file_sha256("app/forge/service/lifecycle.py") == (
+        BA56_AMENDED_LIFECYCLE_SHA256
+    )
+    assert _file_sha256("app/forge/persistence/sql/gateway.py") == (
+        BA56_AMENDED_GATEWAY_SHA256
+    )
 
     # 2. The difference-based check still runs wherever history is available,
     # because a diff names the offending path while a tree id only proves
@@ -974,7 +1051,6 @@ def test_bv_auth_frozen_upstream_integrity() -> None:
             BA45_BASELINE,
             (
                 "implementation/forge/book_i",
-                "implementation/forge/book_ii",
                 "implementation/forge/book_iii",
                 "implementation/forge/book_iv",
                 # The BA-45 evidence package is a *new* directory under book_iv,
@@ -1051,9 +1127,16 @@ def test_bv_auth_frozen_upstream_integrity() -> None:
             "app/forge/frontend/static/js/cerebus.js",
             "app/forge/frontend/server.py",
             "app/forge/frontend/templates/index.html",
-            "app/forge/service/ask_routes.py",
-            "app/forge/service/market_feed.py",
-            "app/forge/service/market_routes.py",
+                            "app/forge/service/ask_routes.py",
+                "app/forge/service/market_feed.py",
+                "app/forge/service/market_routes.py",
+                # BA-56 R2 amendment (Book II contract freeze reconciliation):
+                # the two re-pinned frozen source files.  They appear in the
+                # app/forge diff against the BA-44 baseline because the BA-56
+                # amendment re-pinned their hashes; no other Book II file is
+                # touched, which the check above proves directly.
+                "app/forge/service/lifecycle.py",
+                "app/forge/persistence/sql/gateway.py",
             # BA-54 authorized additions (canonical model materialization and
             # research integration).  All are additive except the two named
             # compositions: market_feed.py gains qualification/replay
@@ -1105,6 +1188,11 @@ def test_bv_auth_frozen_upstream_integrity() -> None:
             # governance authority.
             "app/forge/persistence/autocommit.py",
         }
+
+        # Book II is not broadly excluded: its tree may differ from the BA-44
+        # baseline only in exactly the authorized BA-56 amendment manifest.
+        book_ii_changed = _diff_against(BA45_BASELINE, (BA56_AMENDMENT_MANIFEST,))
+        assert book_ii_changed == {BA56_AMENDMENT_MANIFEST}, sorted(book_ii_changed)
 
     # No Book VI/VII/VIII implementation was introduced.
     assert not (ROOT / "app/forge/book_vi").exists()

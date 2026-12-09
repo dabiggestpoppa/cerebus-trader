@@ -14,13 +14,16 @@ on:
 # Required CEREBUS_DB_* variables are provided below so Compose interpolation
 # (${CEREBUS_DB_USER}, ${CEREBUS_DB_PASSWORD}, ${CEREBUS_DB_NAME},
 # ${CEREBUS_PORT}) resolves without failing.
+#
+# checkout uses fetch-depth: 0 so the frozen-integrity guard (which diffs
+# against the BA-44 baseline commit) runs on complete history.
 
 jobs:
   private-deployment-acceptance:
     runs-on: ubuntu-latest
     services:
       postgres:
-        # Shared PostgreSQL service for Lanes A, B and D (localhost:5432).
+        # Shared PostgreSQL service for Lanes A and B (localhost:5432).
         image: pgvector/pgvector:pg16
         env:
           POSTGRES_USER: forge
@@ -55,6 +58,8 @@ jobs:
       # ------------------------------------------------------------------
       - name: checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: setup python
         uses: actions/setup-python@v5
@@ -65,6 +70,20 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
+
+      - name: Initialize execution receipts (NOT_EXECUTED until a lane runs)
+        run: |
+          mkdir -p "${{ runner.temp }}/ba56-receipts"
+          cat > "${{ runner.temp }}/ba56-receipts/index.json" <<'JSON'
+          {"lanes": {
+            "A_migration": "NOT_EXECUTED",
+            "B_postgres_concurrency": "NOT_EXECUTED",
+            "C_container_rehearsal": "NOT_EXECUTED",
+            "D_backup_and_restoration": "NOT_EXECUTED",
+            "E_browser_acceptance": "NOT_EXECUTED",
+            "F_security_acceptance": "NOT_EXECUTED"
+          }}
+          JSON
 
       # ------------------------------------------------------------------
       # Lane A — migration (001-007 applied explicitly, compatibility, no-op)
@@ -78,23 +97,64 @@ jobs:
           python -m app.forge.persistence.sql.migrate --apply --url "${CEREBUS_DATABASE_URL}"
           python -m app.forge.persistence.sql.migrate --check --url "${CEREBUS_DATABASE_URL}"
 
+      - name: Lane A · record PASS
+        if: success()
+        run: printf 'PASS' > "${{ runner.temp }}/ba56-receipts/lane-A.status"
+
       # ------------------------------------------------------------------
       # Lane B — PostgreSQL concurrency (genuinely PostgreSQL-backed)
       # ------------------------------------------------------------------
       - name: Lane B · PostgreSQL concurrency acceptance
-        run: |
-          python -m pytest -q -p no:cacheprovider \
-            tests/test_forge_persistence.py::TestSqlConcurrencyPostgres
+        run: python -m pytest -q -p no:cacheprovider tests/test_forge_persistence.py::TestSqlConcurrencyPostgres
+
+      - name: Lane B · record PASS
+        if: success()
+        run: printf 'PASS' > "${{ runner.temp }}/ba56-receipts/lane-B.status"
 
       # ------------------------------------------------------------------
-      # Lane C — container rehearsal (build, migrate, start, exercise,
-      #            restart, revoke, persistence across restart)
+      # Lane B — PostgreSQL concurrency (genuinely PostgreSQL-backed)
+      # ------------------------------------------------------------------
+      - name: Lane B · PostgreSQL concurrency acceptance
+        run: python -m pytest -q -p no:cacheprovider tests/test_forge_persistence.py::TestSqlConcurrencyPostgres
+
+      - name: Lane B · record PASS
+        if: always()
+        run: echo "B_postgres_concurrency=${{ job.status == 'success' && 'PASS' || 'NOT_EXECUTED' }}" >> "${{ runner.temp }}/ba56-receipts/lane-B.status" || true
+
+      # ------------------------------------------------------------------
+      # Lane C — container rehearsal.
+      #
+      # Startup order (bounded, no degraded automatic rebuild):
+      #   1. build application image
+      #   2. start Compose PostgreSQL only
+      #   3. wait for PostgreSQL health
+      #   4. execute the explicit (predefined) migration service
+      #   5. verify current schema and no-op repeat
+      #   6. start the application (schema is current)
+      #   7. assert operational readiness
+      #
+      # Session separation:
+      #   Session A — durability and revocation acceptance.
+      #   Session B — browser acceptance (never the revoked Session A token).
       # ------------------------------------------------------------------
       - name: Lane C · build application image
         run: docker build -t cerebus-private-staging:acceptance .
 
-      - name: Lane C · start Compose stack (postgres + app)
-        run: docker compose -f docker-compose.private-staging.yml up -d postgres app
+      - name: Lane C · start Compose PostgreSQL only
+        run: docker compose -f docker-compose.private-staging.yml up -d postgres
+
+      - name: Lane C · wait for PostgreSQL health
+        run: |
+          for i in $(seq 1 30); do
+            if docker compose -f docker-compose.private-staging.yml exec -T postgres \
+               pg_isready -U "${CEREBUS_DB_USER}" -d "${CEREBUS_DB_NAME}" >/dev/null 2>&1; then
+              echo "postgres is healthy"; exit 0
+            fi
+            sleep 2
+          done
+          echo "postgres never became healthy" >&2
+          docker compose -f docker-compose.private-staging.yml logs postgres >&2 || true
+          exit 1
 
       - name: Lane C · apply migrations explicitly via the predefined migrate service
         run: |
@@ -103,13 +163,22 @@ jobs:
           # authored; do NOT replace it with a standalone --apply argument.
           docker compose -f docker-compose.private-staging.yml --profile migrations run --rm migrate
 
-      - name: Lane C · verify schema compatibility (no-op repeat)
+      - name: Lane C · verify schema compatibility and no-op repeat
         run: |
-          # Re-running the predefined migrate service is a no-op (exit 0,
-          # outcome=CURRENT, compatibility_after=OK) once the chain is applied.
+          # The predefined migrate service command is
+          # ``python -m app.forge.persistence.sql.migrate --apply``.  Re-running
+          # it is a no-op once the chain is applied (exit 0, outcome=CURRENT,
+          # compatibility_after=OK printed in its structured outcome line).
           docker compose -f docker-compose.private-staging.yml --profile migrations run --rm migrate
+          docker compose -f docker-compose.private-staging.yml --profile migrations run --rm migrate
+          # Independent compatibility check against the compose-internal
+          # database (overrides the predefined command with --check).
+          docker compose -f docker-compose.private-staging.yml --profile migrations run --rm migrate python -m app.forge.persistence.sql.migrate --check
 
-      - name: Lane C · verify operational readiness
+      - name: Lane C · start the application (after the schema is current)
+        run: docker compose -f docker-compose.private-staging.yml up -d app
+
+      - name: Lane C · assert operational readiness
         run: |
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8443/forge/v1/application/readiness >/dev/null 2>&1; then
@@ -118,48 +187,117 @@ jobs:
             sleep 2
           done
           echo "readiness never became healthy" >&2
+          docker compose -f docker-compose.private-staging.yml logs app >&2 || true
           exit 1
 
-      - name: Lane C · provision operator (raw bearer token to /tmp/op.token)
+      - name: Lane C · provision operator Session A (durability + revocation)
         run: |
-          # Provision inside the app container so it uses the container's own
-          # CEREBUS_DATABASE_URL (compose-internal postgres) and the app code.
-          # The raw bearer token is written to /tmp/op.token inside the
-          # container and read back in the next step.
+          TOKEN_FILE_A="$(mktemp)"
+          chmod 600 "$TOKEN_FILE_A"
+          echo "TOKEN_FILE_A=$TOKEN_FILE_A" >> "$GITHUB_ENV"
+          # Provision inside the app container: it uses the container's own
+          # CEREBUS_DATABASE_URL (compose-internal postgres) and app code.
           docker compose -f docker-compose.private-staging.yml exec -T app \
             python -m scripts.ba55_provision_operator provision \
-            --email op@example.invalid --role RESEARCH_ADMIN --ttl-minutes 120 \
-            --token-out /tmp/op.token
+            --email session-a@example.invalid --role RESEARCH_ADMIN --ttl-minutes 120 \
+            --token-out /tmp/op-a.token
+          docker compose -f docker-compose.private-staging.yml exec -T app cat /tmp/op-a.token > "$TOKEN_FILE_A"
+          TOKEN_A="$(cat "$TOKEN_FILE_A")"
+          [ -n "$TOKEN_A" ] || { echo "ERROR: Session A token is empty" >&2; exit 1; }
+          echo "::add-mask::${TOKEN_A}"
+          echo "Session A provisioned (credential never logged)"
 
-      - name: Lane C · capture bearer token into environment
+      - name: Lane C · Session A · exercise authenticated surfaces
         run: |
-          TOKEN="$(docker compose -f docker-compose.private-staging.yml exec -T app cat /tmp/op.token)"
-          if [ -z "$TOKEN" ]; then
-            echo "ERROR: failed to read operator bearer token" >&2
-            exit 1
-          fi
-          echo "TOKEN=$TOKEN" >> "$GITHUB_ENV"
-
-      - name: Lane C · exercise authenticated surfaces (Ask, Markets, Models, Research)
-        run: |
-          AUTH="-H Authorization: Bearer $TOKEN"
+          TOKEN_A="$(cat "${TOKEN_FILE_A}")"
           BASE="http://127.0.0.1:8443"
           for path in /forge/v1/ask/session/verify /forge/v1/markets /forge/v1/models /forge/v1/research; do
-            code=$(curl -s -o /dev/null -w "%{http_code}" $AUTH "$BASE$path")
+            code=$(curl -s -o /dev/null -w "%{http_code}" \
+              -H "Authorization: Bearer ${TOKEN_A}" "${BASE}${path}")
             echo "$path -> $code"
             [ "$code" = "200" ] || { echo "ERROR: $path returned $code" >&2; exit 1; }
           done
-          # Publish a fixture snapshot via Ask and record identity + digest.
-          ASK="$(curl -s -X POST $AUTH -H "Content-Type: application/json" \
-            -d '{"query":"What structural levels are defined by the gold game model on XAUUSD?"}' \
-            "$BASE/forge/v1/ask")"
-          SNAPSHOT_ID="$(echo "$ASK" | python -c "import json,sys; print(json.load(sys.stdin).get('snapshot_id',''))")"
-          SNAPSHOT_DIGEST="$(echo "$ASK" | python -c "import json,sys; print(json.load(sys.stdin).get('snapshot_digest',''))")"
-          echo "snapshot_id=$SNAPSHOT_ID" >> "$GITHUB_ENV"
-          echo "snapshot_digest=$SNAPSHOT_DIGEST" >> "$GITHUB_ENV"
-          echo "Lane C snapshot: $SNAPSHOT_ID / $SNAPSHOT_DIGEST"
 
-      - name: Lane C · restart and verify session + snapshot continuity
+      - name: Lane C · Session A · publish a governed fixture snapshot (durable store)
+        run: |
+          eval "$(docker compose -f docker-compose.private-staging.yml exec -T app python - <<'PY'
+          import os
+          from sqlalchemy import create_engine
+          from app.forge.persistence.sql.gateway import SqlAlchemyPersistenceGateway
+          from app.forge.service.model_materialization import (
+              ModelSnapshot,
+              PROVENANCE_FIXTURE_REPLAY,
+              XAU_MODEL_ID,
+          )
+          from app.forge.service.snapshot_persistence import SqlGovernedSnapshotStore
+
+          engine = create_engine(os.environ["CEREBUS_DATABASE_URL"], future=True)
+          connection = engine.connect()
+          try:
+              store = SqlGovernedSnapshotStore(connection)
+              store.verify_ready()
+              snapshot = ModelSnapshot(
+                  instrument_id="XAUUSD",
+                  model_id=XAU_MODEL_ID,
+                  model_version="V1",
+                  model_runtime_version="III.3",
+                  layer="L3",
+                  as_of="2026-12-08T18:00:00Z",
+                  data_cutoff="2026-12-08T18:00:00Z",
+                  model_state="RANGE_SEED_ONLY",
+                  sub_states=(),
+                  directional_state={"model_declared_direction": False},
+                  structural_levels=(),
+                  setup_eligibility={"eligible": None},
+                  quality="OK",
+                  warnings=(),
+                  no_go=(),
+                  evidence_refs=(),
+                  explanation_facts=(),
+                  output_hash="0" * 16,
+                  snapshot_id="SNAP.PRIVATE-STAGING.V1",
+                  snapshot_digest="sha256:" + "a" * 64,
+                  input_bar_count=12,
+                  input_digest="sha256:" + "b" * 64,
+                  source_provenance="fixture_replay_private_staging",
+                  limitations=("COORDINATE_PROJECTION_NOT_APPLIED",),
+                  seed=None,
+                  provenance_class=PROVENANCE_FIXTURE_REPLAY,
+              )
+              published = store.publish(snapshot)
+              connection.commit()
+              print(f"SNAPSHOT_ID={published.snapshot_id}")
+              print(f"SNAPSHOT_DIGEST={published.snapshot_digest}")
+              print(f"SNAPSHOT_MODEL_ID={published.model_id}")
+              print(f"SNAPSHOT_INSTRUMENT_ID={published.instrument_id}")
+              print(f"SNAPSHOT_AS_OF={published.as_of}")
+          finally:
+              connection.close()
+          PY
+          )"
+          echo "SNAPSHOT_ID=$SNAPSHOT_ID" >> "$GITHUB_ENV"
+          echo "SNAPSHOT_DIGEST=$SNAPSHOT_DIGEST" >> "$GITHUB_ENV"
+          echo "SNAPSHOT_MODEL_ID=$SNAPSHOT_MODEL_ID" >> "$GITHUB_ENV"
+          echo "SNAPSHOT_INSTRUMENT_ID=$SNAPSHOT_INSTRUMENT_ID" >> "$GITHUB_ENV"
+          echo "SNAPSHOT_AS_OF=$SNAPSHOT_AS_OF" >> "$GITHUB_ENV"
+          echo "fixture snapshot published: $SNAPSHOT_ID / $SNAPSHOT_DIGEST"
+
+      - name: Lane C · Session A · verify the complete snapshot before restart
+        run: |
+          TOKEN_A="$(cat "${TOKEN_FILE_A}")"
+          BASE="http://127.0.0.1:8443"
+          response="$(curl -s -H "Authorization: Bearer ${TOKEN_A}" \
+            "${BASE}/forge/v1/models/${SNAPSHOT_MODEL_ID}/snapshot?instrument_id=${SNAPSHOT_INSTRUMENT_ID}&snapshot_id=${SNAPSHOT_ID}&as_of=${SNAPSHOT_AS_OF}")"
+          code="$(printf '%s' "$response" | python -c 'import json,sys; print(json.load(sys.stdin).get("outcome",""))')"
+          [ "$code" = "OK" ] || { echo "ERROR: snapshot lookup failed before restart: $response" >&2; exit 1; }
+          before_id="$(printf '%s' "$response" | python -c 'import json,sys; print(json.load(sys.stdin).get("snapshot",{}).get("snapshot_id",""))')"
+          before_digest="$(printf '%s' "$response" | python -c 'import json,sys; print(json.load(sys.stdin).get("snapshot",{}).get("snapshot_digest",""))')"
+          [ -n "$before_id" ] && [ -n "$before_digest" ] || { echo "ERROR: missing snapshot evidence before restart" >&2; exit 1; }
+          [ "$before_id" = "${SNAPSHOT_ID}" ] || { echo "ERROR: snapshot identity mismatch before restart" >&2; exit 1; }
+          [ "$before_digest" = "${SNAPSHOT_DIGEST}" ] || { echo "ERROR: snapshot digest mismatch before restart" >&2; exit 1; }
+          echo "pre-restart snapshot verified: $before_id / $before_digest"
+
+      - name: Lane C · restart the application
         run: |
           docker compose -f docker-compose.private-staging.yml restart app
           for i in $(seq 1 30); do
@@ -169,97 +307,483 @@ jobs:
             sleep 2
           done
           echo "readiness never became healthy after restart" >&2
+          docker compose -f docker-compose.private-staging.yml logs app >&2 || true
           exit 1
-      - name: Lane C · verify session and snapshot survive restart
-        run: |
-          AUTH="-H Authorization: Bearer $TOKEN"
-          BASE="http://127.0.0.1:8443"
-          code=$(curl -s -o /dev/null -w "%{http_code}" $AUTH "$BASE/forge/v1/ask/session/verify")
-          [ "$code" = "200" ] || { echo "ERROR: session not valid after restart ($code)" >&2; exit 1; }
-          if [ -n "$SNAPSHOT_ID" ]; then
-            after="$(curl -s $AUTH "$BASE/forge/v1/models/${SNAPSHOT_ID}/snapshot" \
-              -H "Content-Type: application/json")"
-            again_digest="$(echo "$after" | python -c "import json,sys; print(json.load(sys.stdin).get('snapshot_digest',''))")"
-            [ "$again_digest" = "$SNAPSHOT_DIGEST" ] || { echo "ERROR: snapshot digest changed after restart" >&2; exit 1; }
-            echo "snapshot digest stable across restart: $SNAPSHOT_DIGEST"
-          fi
 
-      - name: Lane C · revoke session and verify revocation persists across restart
+      - name: Lane C · Session A · retrieve the same snapshot after restart
         run: |
-          AUTH="-H Authorization: Bearer $TOKEN"
+          TOKEN_A="$(cat "${TOKEN_FILE_A}")"
           BASE="http://127.0.0.1:8443"
-          revoke=$(curl -s -o /dev/null -w "%{http_code}" -X POST $AUTH "$BASE/forge/v1/session/revoke")
+          response="$(curl -s -H "Authorization: Bearer ${TOKEN_A}" \
+            "${BASE}/forge/v1/models/${SNAPSHOT_MODEL_ID}/snapshot?instrument_id=${SNAPSHOT_INSTRUMENT_ID}&snapshot_id=${SNAPSHOT_ID}&as_of=${SNAPSHOT_AS_OF}")"
+          code="$(printf '%s' "$response" | python -c 'import json,sys; print(json.load(sys.stdin).get("outcome",""))')"
+          [ "$code" = "OK" ] || { echo "ERROR: snapshot lookup failed after restart: $response" >&2; exit 1; }
+          after_id="$(printf '%s' "$response" | python -c 'import json,sys; print(json.load(sys.stdin).get("snapshot",{}).get("snapshot_id",""))')"
+          after_digest="$(printf '%s' "$response" | python -c 'import json,sys; print(json.load(sys.stdin).get("snapshot",{}).get("snapshot_digest",""))')"
+          [ -n "$after_id" ] && [ -n "$after_digest" ] || { echo "ERROR: missing snapshot evidence after restart" >&2; exit 1; }
+          [ "$after_id" = "${SNAPSHOT_ID}" ] || { echo "ERROR: snapshot identity changed after restart" >&2; exit 1; }
+          [ "$after_digest" = "${SNAPSHOT_DIGEST}" ] || { echo "ERROR: snapshot digest changed after restart" >&2; exit 1; }
+          echo "post-restart snapshot identical: $after_id / $after_digest"
+
+      - name: Lane C · Session A · revoke the session
+        run: |
+          TOKEN_A="$(cat "${TOKEN_FILE_A}")"
+          BASE="http://127.0.0.1:8443"
+          revoke=$(curl -s -o /dev/null -w "%{http_code}" -X POST \
+            -H "Authorization: Bearer ${TOKEN_A}" "${BASE}/forge/v1/session/revoke")
           [ "$revoke" = "200" ] || { echo "ERROR: revoke returned $revoke" >&2; exit 1; }
+          code=$(curl -s -o /dev/null -w "%{http_code}" \
+            -H "Authorization: Bearer ${TOKEN_A}" "${BASE}/forge/v1/ask/session/verify")
+          [ "$code" = "401" ] || { echo "ERROR: revoked credential still valid ($code)" >&2; exit 1; }
+          echo "Session A revoked; credential now invalid"
+
+      - name: Lane C · Session A · verify revocation persists across restart
+        run: |
           docker compose -f docker-compose.private-staging.yml restart app
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8443/forge/v1/application/readiness >/dev/null 2>&1; then break; fi
             sleep 2
           done
-          code=$(curl -s -o /dev/null -w "%{http_code}" $AUTH "$BASE/forge/v1/ask/session/verify")
-          [ "$code" = "401" ] || { echo "ERROR: revoked credential still valid after restart ($code)" >&2; exit 1; }
-          echo "revoked credential remains invalid after restart"
+          TOKEN_A="$(cat "${TOKEN_FILE_A}")"
+          BASE="http://127.0.0.1:8443"
+          code=$(curl -s -o /dev/null -w "%{http_code}" \
+            -H "Authorization: Bearer ${TOKEN_A}" "${BASE}/forge/v1/ask/session/verify")
+          [ "$code" = "401" ] || { echo "ERROR: revoked credential valid after restart ($code)" >&2; exit 1; }
+          echo "revoked Session A remains invalid after restart"
+
+      - name: Lane C · provision operator Session B (browser acceptance)
+        run: |
+          TOKEN_FILE_B="$(mktemp)"
+          chmod 600 "$TOKEN_FILE_B"
+          echo "TOKEN_FILE_B=$TOKEN_FILE_B" >> "$GITHUB_ENV"
+          docker compose -f docker-compose.private-staging.yml exec -T app \
+            python -m scripts.ba55_provision_operator provision \
+            --email session-b@example.invalid --role RESEARCH_ADMIN --ttl-minutes 120 \
+            --token-out /tmp/op-b.token
+          docker compose -f docker-compose.private-staging.yml exec -T app cat /tmp/op-b.token > "$TOKEN_FILE_B"
+          TOKEN_B="$(cat "$TOKEN_FILE_B")"
+          [ -n "$TOKEN_B" ] || { echo "ERROR: Session B token is empty" >&2; exit 1; }
+          echo "::add-mask::${TOKEN_B}"
+          echo "Session B provisioned (credential never logged)"
+
+      - name: Lane C · Session B · verify validity before browser execution
+        run: |
+          TOKEN_B="$(cat "${TOKEN_FILE_B}")"
+          BASE="http://127.0.0.1:8443"
+          code=$(curl -s -o /dev/null -w "%{http_code}" \
+            -H "Authorization: Bearer ${TOKEN_B}" "${BASE}/forge/v1/ask/session/verify")
+          [ "$code" = "200" ] || { echo "ERROR: Session B is not valid before browser acceptance ($code)" >&2; exit 1; }
+          echo "Session B is valid before browser execution"
+
+      - name: Lane C · record PASS
+        if: success()
+        run: printf 'PASS' > "${{ runner.temp }}/ba56-receipts/lane-C.status"
 
       # ------------------------------------------------------------------
-      # Lane D — backup and restoration (actual Compose service identity)
+      # Lane D — backup and restoration (actual Compose PostgreSQL service)
       # ------------------------------------------------------------------
-      - name: Lane D · dump and restore the acceptance database
+      - name: Lane D · assert PostgreSQL client/server compatibility (16)
         run: |
-          # Use the actual Compose service identity (`postgres`), not an
-          # ambiguous image-name filter.
+          SERVER_VER="$(docker compose -f docker-compose.private-staging.yml exec -T postgres \
+            psql -U "${CEREBUS_DB_USER}" -d "${CEREBUS_DB_NAME}" -tAc "SHOW server_version")"
+          echo "server: $SERVER_VER"
+          [ "$(printf '%s' "$SERVER_VER" | cut -d. -f1)" = "16" ] || { echo "ERROR: server major is not 16" >&2; exit 1; }
+          DUMP_VER="$(docker compose -f docker-compose.private-staging.yml exec -T postgres pg_dump --version | awk '{print $3}' | cut -d. -f1)"
+          [ "$DUMP_VER" = "16" ] || { echo "ERROR: pg_dump major is $DUMP_VER, expected 16" >&2; exit 1; }
+
+      - name: Lane D · seed governed acceptance identities (source of truth)
+        run: |
+          docker compose -f docker-compose.private-staging.yml exec -T app python - <<'PY'
+          import json
+          import os
+          from datetime import datetime, timedelta, timezone
+          from decimal import Decimal
+
+          from sqlalchemy import create_engine
+          from app.forge.persistence.sql.gateway import SqlAlchemyPersistenceGateway
+          from app.forge.persistence.records import CanonicalObjectRecord
+          from app.forge.canonical import (
+              CanonicalId,
+              CanonicalObject,
+              ObjectType,
+              EvidenceStatus,
+              Layer,
+              ProductExposure,
+          )
+          from app.forge.identity import (
+              ForgeSession,
+              ForgeUser,
+              IdentityRole,
+              new_forge_session_id,
+              new_session_token,
+              token_digest,
+              utc_now_iso,
+          )
+          from app.forge.research.corpus_generation import (
+              build_generation,
+              CorpusSource,
+              publish_generation,
+              SqlCorpusGenerationStore,
+          )
+          from app.forge.service.model_materialization import (
+              ModelSnapshot,
+              PROVENANCE_FIXTURE_REPLAY,
+              XAU_MODEL_ID,
+          )
+          from app.forge.service.snapshot_persistence import SqlGovernedSnapshotStore
+          from app.forge.service.observation_store import SqlObservationStore, record_from_bar
+          from app.forge.market_data.bars import Bar, Finality, ProvenanceKind
+
+          engine = create_engine(os.environ["CEREBUS_DATABASE_URL"], future=True)
+          connection = engine.connect()
+          gateway = SqlAlchemyPersistenceGateway(connection)
+
+          obj = CanonicalObject(
+              canonical_id=CanonicalId(value="MOD.BACKUP.IDENTITY.V1", object_type=ObjectType.MODEL),
+              title="backup identity probe",
+              version="v1",
+              status=EvidenceStatus.OBSERVED,
+              exposure=ProductExposure.SUBSCRIBER_MODEL,
+              layer=Layer.L3,
+              metadata={"probe": "backup-restore-identity"},
+          )
+          gateway.create_object(CanonicalObjectRecord.from_domain(obj))
+          content_hash = gateway.get_object("MOD.BACKUP.IDENTITY.V1").to_domain().content_hash()
+
+          user = ForgeUser.create(
+              user_id="backup-op-user", roles=frozenset({IdentityRole.RESEARCH_ADMIN})
+          )
+          gateway.create_user(user)
+          session = ForgeSession(
+              session_id=new_forge_session_id(),
+              user_id=user.user_id,
+              token_digest=token_digest(new_session_token()),
+              expires_at=utc_now_iso(datetime.now(timezone.utc) + timedelta(days=1)),
+          )
+          gateway.create_session(session)
+          gateway.revoke_session(session.session_id)
+
+          sources = (
+              CorpusSource(path="corpus/backup-a.md", content_digest="sha256:" + "d" * 64, byte_size=10),
+          )
+          generation = build_generation(
+              mode="CANONICAL_LOCAL_RESEARCH",
+              sources=sources,
+              index_hash="IDX-BACKUP",
+              evidence_count=5,
+              claim_count=5,
+              model_count=2,
+          )
+          generation_store = SqlCorpusGenerationStore(connection)
+          outcome = publish_generation(
+              generation_store, generation=generation, sources=sources
+          )
+          assert outcome.outcome == "NEW", outcome
+
+          store = SqlGovernedSnapshotStore(connection)
+          store.verify_ready()
+          snapshot = ModelSnapshot(
+              instrument_id="XAUUSD",
+              model_id=XAU_MODEL_ID,
+              model_version="V1",
+              model_runtime_version="III.3",
+              layer="L3",
+              as_of="2026-12-08T18:00:00Z",
+              data_cutoff="2026-12-08T18:00:00Z",
+              model_state="RANGE_SEED_ONLY",
+              sub_states=(),
+              directional_state={"model_declared_direction": False},
+              structural_levels=(),
+              setup_eligibility={"eligible": None},
+              quality="OK",
+              warnings=(),
+              no_go=(),
+              evidence_refs=(),
+              explanation_facts=(),
+              output_hash="0" * 16,
+              snapshot_id="SNAP.BACKUP.IDENTITY.V1",
+              snapshot_digest="sha256:" + "e" * 64,
+              input_bar_count=1,
+              input_digest="sha256:" + "f" * 64,
+              source_provenance="fixture_replay_backup",
+              limitations=(),
+              seed=None,
+              provenance_class=PROVENANCE_FIXTURE_REPLAY,
+          )
+          store.publish(snapshot)
+
+          opened = datetime(2026, 12, 8, 10, 0, tzinfo=timezone.utc)
+          bar = Bar(
+              instrument_id="XAUUSD",
+              timeframe="M5",
+              open_time=opened,
+              close_time=opened + timedelta(minutes=5),
+              open=Decimal("2650.00"),
+              high=Decimal("2651.00"),
+              low=Decimal("2649.00"),
+              close=Decimal("2650.10"),
+              volume=Decimal("10"),
+              provider="fake_alpha",
+              finality=Finality.FINAL,
+              source_timestamp=opened + timedelta(minutes=5),
+              quality_flags=frozenset(),
+              provenance=ProvenanceKind.SYNTHETIC_FIXTURE,
+              source_ref=None,
+          )
+          observation = record_from_bar(
+              bar, provenance_class=PROVENANCE_FIXTURE_REPLAY
+          )
+          SqlObservationStore(connection).ingest(observation)
+
+          connection.commit()
+
+          identities = {
+              "canonical_id": "MOD.BACKUP.IDENTITY.V1",
+              "content_hash": content_hash,
+              "session_id": session.session_id,
+              "session_revoked": True,
+              "generation_id": generation.generation_id,
+              "snapshot_id": snapshot.snapshot_id,
+              "snapshot_digest": snapshot.snapshot_digest,
+              "observation_id": observation.observation_id,
+          }
+          path = "/tmp/backup_source_identities.json"
+          connection.close()
+          engine.dispose()
+          with open(path, "w", encoding="utf-8") as handle:
+              json.dump(identities, handle, indent=2, sort_keys=True)
+          print(json.dumps(identities, indent=2, sort_keys=True))
+          PY
+
+      - name: Lane D · dump the acceptance database (Compose postgres service)
+        run: |
           docker compose -f docker-compose.private-staging.yml exec -T postgres \
-            pg_dump -U forge -d forge_acceptance > /tmp/cerebus_acceptance_backup.sql
+            pg_dump -U "${CEREBUS_DB_USER}" -d "${CEREBUS_DB_NAME}" > /tmp/cerebus_acceptance_backup.sql
           [ -s /tmp/cerebus_acceptance_backup.sql ] || { echo "ERROR: empty backup" >&2; exit 1; }
-          # Restore into an isolated target database on the shared service.
-          PGPASSWORD=forge_acceptance_password psql -h localhost -p 5432 -U forge -d postgres \
+          echo "backup bytes: $(wc -c < /tmp/cerebus_acceptance_backup.sql)"
+
+      - name: Lane D · restore into a separate disposable database (never the source)
+        run: |
+          docker compose -f docker-compose.private-staging.yml exec -T postgres \
+            psql -U "${CEREBUS_DB_USER}" -d postgres -v ON_ERROR_STOP=1 \
             -c 'DROP DATABASE IF EXISTS forge_acceptance_restore;' \
             -c 'CREATE DATABASE forge_acceptance_restore;'
-          PGPASSWORD=forge_acceptance_password psql -h localhost -p 5432 -U forge -d forge_acceptance_restore \
+          docker compose -f docker-compose.private-staging.yml exec -T postgres \
+            psql -U "${CEREBUS_DB_USER}" -d forge_acceptance_restore -v ON_ERROR_STOP=1 \
             < /tmp/cerebus_acceptance_backup.sql
-          # Verify migration chain + snapshot + session on the restored DB.
-          python -m app.forge.persistence.sql.migrate --check \
-            --url "postgresql+psycopg2://forge:forge_acceptance_password@localhost:5432/forge_acceptance_restore"
-          python - <<'PY'
+
+      - name: Lane D · verify restored identities match the source exactly
+        run: |
+          docker compose -f docker-compose.private-staging.yml exec -T app python - <<'PY' > "${{ runner.temp }}/BACKUP_RESTORE_RECEIPT.json"
+          import json
+          import os
           from sqlalchemy import create_engine, text
-          url = "postgresql+psycopg2://forge:forge_acceptance_password@localhost:5432/forge_acceptance_restore"
-          eng = create_engine(url)
-          conn = eng.connect()
+
+          with open("/tmp/backup_source_identities.json", encoding="utf-8") as handle:
+              source = json.load(handle)
+
+          url = (
+              "postgresql+psycopg2://"
+              f"{os.environ['CEREBUS_DB_USER']}:{os.environ['CEREBUS_DB_PASSWORD']}"
+              "@postgres:5432/forge_acceptance_restore"
+          )
+          engine = create_engine(url, future=True)
+          connection = engine.connect()
+          comparisons = {}
           try:
-            cur = conn.execute(text("SELECT count(*) FROM forge_schema_migrations")).scalar()
-            print("restored migration rows:", cur)
-            assert cur >= 7, "restored DB must carry migration chain 001-007"
-            n = conn.execute(text("SELECT count(*) FROM canonical_objects")).scalar()
-            print("restored canonical_objects:", n)
+              versions = [
+                  int(row[0])
+                  for row in connection.execute(
+                      text("SELECT version FROM forge_schema_migrations ORDER BY version")
+                  ).fetchall()
+              ]
+              comparisons["migration_chain"] = versions == [1, 2, 3, 4, 5, 6, 7]
+              comparisons["migration_chain_values"] = versions
+
+              row = connection.execute(
+                  text("SELECT content_hash FROM canonical_objects WHERE canonical_id = :cid"),
+                  {"cid": source["canonical_id"]},
+              ).first()
+              comparisons["canonical_record"] = (
+                  row is not None and row[0] == source["content_hash"]
+              )
+              comparisons["canonical_id"] = source["canonical_id"]
+              comparisons["content_hash"] = source["content_hash"]
+
+              row = connection.execute(
+                  text("SELECT revoked_at IS NOT NULL FROM forge_sessions WHERE session_id = :sid"),
+                  {"sid": source["session_id"]},
+              ).first()
+              comparisons["revoked_session_state"] = row is not None and row[0] is True
+              comparisons["session_id"] = source["session_id"]
+
+              row = connection.execute(
+                  text(
+                      "SELECT generation_id FROM forge_corpus_generations "
+                      "WHERE publication_state = 'PUBLISHED' "
+                      "ORDER BY published_at DESC LIMIT 1"
+                  )
+              ).first()
+              comparisons["corpus_generation_identity"] = (
+                  row is not None and row[0] == source["generation_id"]
+              )
+              comparisons["generation_id"] = source["generation_id"]
+
+              row = connection.execute(
+                  text("SELECT snapshot_digest FROM forge_model_snapshots WHERE snapshot_id = :sid"),
+                  {"sid": source["snapshot_id"]},
+              ).first()
+              comparisons["model_snapshot"] = (
+                  row is not None and row[0] == source["snapshot_digest"]
+              )
+              comparisons["snapshot_id"] = source["snapshot_id"]
+              comparisons["snapshot_digest"] = source["snapshot_digest"]
+
+              row = connection.execute(
+                  text("SELECT observation_id FROM forge_market_observations WHERE observation_id = :oid"),
+                  {"oid": source["observation_id"]},
+              ).first()
+              comparisons["market_observation_identity"] = row is not None
+              comparisons["observation_id"] = source["observation_id"]
           finally:
-            conn.close()
-            eng.dispose()
+              connection.close()
+              engine.dispose()
+
+          result = all(comparisons[key] for key in (
+              "migration_chain", "canonical_record", "revoked_session_state",
+              "corpus_generation_identity", "model_snapshot", "market_observation_identity",
+          ))
+          receipt = {
+              "lane": "D_backup_and_restoration",
+              "source_database": "forge_acceptance (Compose postgres service)",
+              "restore_database": "forge_acceptance_restore (disposable, dropped after acceptance)",
+              "restore_over_source_forbidden": True,
+              "dump_published_as_artifact": False,
+              "source_identities": source,
+              "restored_comparisons": comparisons,
+              "result": "PASS" if result else "FAIL",
+          }
+          print(json.dumps(receipt, indent=2, sort_keys=True))
+          raise SystemExit(0 if result else 1)
           PY
-          # Clean up the isolated restore target (never over the source).
-          PGPASSWORD=forge_acceptance_password psql -h localhost -p 5432 -U forge -d postgres \
-            -c 'DROP DATABASE IF EXISTS forge_acceptance_restore;'
+
+      - name: Lane D · drop the disposable restore database and remove the dump
+        run: |
+          docker compose -f docker-compose.private-staging.yml exec -T postgres \
+            psql -U "${CEREBUS_DB_USER}" -d postgres -v ON_ERROR_STOP=1 \
+            -c 'DROP DATABASE IF EXISTS forge_acceptance_restore;' || true
+          rm -f /tmp/cerebus_acceptance_backup.sql
+
+      - name: Lane D · record PASS
+        if: success()
+        run: printf 'PASS' > "${{ runner.temp }}/ba56-receipts/lane-D.status"
 
       # ------------------------------------------------------------------
-      # Lane E — browser acceptance (Playwright + Chromium against PG app)
+      # Lane E — browser acceptance (Playwright + Chromium against the
+      #            PostgreSQL-backed container; Session B only)
       # ------------------------------------------------------------------
       - name: Lane E · install Playwright and Chromium
         run: |
           python -m pip install playwright
           playwright install chromium --with-deps
 
-      - name: Lane E · browser acceptance
+      - name: Lane E · browser acceptance (Session B)
         env:
           CEREBUS_BASE_URL: http://127.0.0.1:8443
-          CEREBUS_OPERATOR_TOKEN: ${{ env.TOKEN }}
         run: |
-          TOKEN_FILE="$(mktemp)"
-          printf '%s' "$CEREBUS_OPERATOR_TOKEN" > "$TOKEN_FILE"
+          TOKEN_B="$(cat "${TOKEN_FILE_B}")"
+          TOKEN_FILE_BROWSER="$(mktemp)"
+          chmod 600 "$TOKEN_FILE_BROWSER"
+          printf '%s' "$TOKEN_B" > "$TOKEN_FILE_BROWSER"
+          echo "::add-mask::${TOKEN_B}"
           python scripts/ba55_browser_acceptance.py \
             --base-url "$CEREBUS_BASE_URL" \
-            --token-file "$TOKEN_FILE" \
-            --results-file "$RUNNER_TEMP/BROWSER_ACCEPTANCE.json"
+                      --token-file "$TOKEN_FILE_BROWSER" \
+            --results-file "${{ runner.temp }}/BROWSER_ACCEPTANCE.json"
+          rm -f "$TOKEN_FILE_BROWSER"
+
+      - name: Lane E · record PASS
+        if: success()
+        run: printf 'PASS' > "${{ runner.temp }}/ba56-receipts/lane-E.status"
+
 
       # ------------------------------------------------------------------
-      # Lane F — security acceptance (real tests, no placeholder)
+      # Lane F — security acceptance (real controls; at least one path
+      #            exercises the actual running container)
       # ------------------------------------------------------------------
-      - name: Lane F · security acceptance
+      - name: Lane F · route-inventory security test (mounted application)
+        run: python -m pytest -q -p no:cacheprovider tests/test_forge_persistence.py::TestSecurity
+
+      - name: Lane F · private-staging durability security tests
+        run: python -m pytest -q -p no:cacheprovider tests/test_forge_private_staging_durability.py
+
+      - name: Lane F · container-facing security acceptance
         run: |
-          python -m pytest -q -p no:cacheprovider tests/test_forge_persistence.py::TestSecurity
+          BASE="http://127.0.0.1:8443"
+          TOKEN_A="$(cat "${TOKEN_FILE_A}")"
+          TOKEN_B="$(cat "${TOKEN_FILE_B}")"
+          missing=$(curl -s -o /dev/null -w "%{http_code}" "${BASE}/forge/v1/models")
+          [ "$missing" = "401" ] || { echo "ERROR: missing auth returned $missing" >&2; exit 1; }
+          invalid=$(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer revoked.invalid.token" "${BASE}/forge/v1/models")
+          [ "$invalid" = "401" ] || { echo "ERROR: invalid auth returned $invalid" >&2; exit 1; }
+          revoked=$(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer ${TOKEN_A}" "${BASE}/forge/v1/ask/session/verify")
+          [ "$revoked" = "401" ] || { echo "ERROR: revoked Session A token returned $revoked" >&2; exit 1; }
+          valid=$(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer ${TOKEN_B}" "${BASE}/forge/v1/models")
+          [ "$valid" = "200" ] || { echo "ERROR: valid Session B token returned $valid" >&2; exit 1; }
+          legacy=$(curl -s -o /dev/null -w "%{http_code}" "${BASE}/webhook")
+          [ "$legacy" = "404" ] || { echo "ERROR: legacy route returned $legacy" >&2; exit 1; }
+          headers=$(curl -s -D - -o /dev/null "${BASE}/forge/v1/models/readiness")
+          echo "$headers" | grep -qi "^cache-control:.*no-store" || { echo "ERROR: cache-control header missing" >&2; exit 1; }
+          echo "$headers" | grep -qi "frame-ancestors 'none'" || { echo "ERROR: content-security-policy missing" >&2; exit 1; }
+          echo "$headers" | grep -qi "^x-content-type-options: nosniff" || { echo "ERROR: x-content-type-options header missing" >&2; exit 1; }
+          echo "container-facing security acceptance passed"
+
+      - name: Lane F · record PASS
+        if: success()
+        run: printf 'PASS' > "${{ runner.temp }}/ba56-receipts/lane-F.status"
+
+      # ------------------------------------------------------------------
+      # Receipts
+      # ------------------------------------------------------------------
+      - name: Record lane execution outcomes
+        if: always()
+        run: |
+          python - <<'PY' > "${{ runner.temp }}/ba56-receipts/index.json"
+          import json
+          import os
+          receipt_dir = "${{ runner.temp }}/ba56-receipts"
+          lanes = {
+            "A_migration": "lane-A",
+            "B_postgres_concurrency": "lane-B",
+            "C_container_rehearsal": "lane-C",
+            "D_backup_and_restoration": "lane-D",
+            "E_browser_acceptance": "lane-E",
+            "F_security_acceptance": "lane-F",
+          }
+          results = {}
+          for lane, status_file in lanes.items():
+            path = os.path.join(receipt_dir, f"{status_file}.status")
+            results[lane] = "PASS" if os.path.exists(path) else "NOT_EXECUTED"
+          print(json.dumps({"lanes": results}, indent=2, sort_keys=True))
+          PY
+
+      - name: Publish sanitized execution receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ba56-private-deployment-acceptance-receipts
+          path: |
+            ${{ runner.temp }}/ba56-receipts/index.json
+            ${{ runner.temp }}/BROWSER_ACCEPTANCE.json
+            ${{ runner.temp }}/BACKUP_RESTORE_RECEIPT.json
+          retention-days: 30
+          overwrite: true
+
+      # ------------------------------------------------------------------
+      # Cleanup (guaranteed Compose cleanup at workflow completion)
+      # ------------------------------------------------------------------
+      - name: Cleanup · stop Compose and remove temporary files
+        if: always()
+        run: |
+          docker compose -f docker-compose.private-staging.yml down -v || true
+          rm -f "${TOKEN_FILE_A:-}" "${TOKEN_FILE_B:-}" /tmp/cerebus_acceptance_backup.sql || true

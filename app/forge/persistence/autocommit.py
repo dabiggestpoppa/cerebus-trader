@@ -84,14 +84,21 @@ class AutoCommitPersistenceGateway:
 
         def _call(*args: Any, **kwargs: Any) -> Any:
             lock = getattr(self._inner, "_lock", None)
-            if name in WRITE_METHODS and not self._deferring():
-                # Hold the lock across the write AND its commit so one
-                # request cannot commit another request's work, and so a
-                # failed write leaves the connection in a clean rolled-back
-                # state instead of a poisoned transaction.
+            if name in WRITE_METHODS:
                 if lock is not None:
                     lock.acquire()
                 try:
+                    if self._deferring():
+                        # An explicit transaction owns this connection's
+                        # commit/rollback.  The write joins that transaction
+                        # and this boundary never commits it, so one request
+                        # can never commit another request's work and no
+                        # request ever joins an unrelated transaction.
+                        return attribute(*args, **kwargs)
+                    # Hold the lock across the write AND its commit so one
+                    # request cannot commit another request's work, and so a
+                    # failed write leaves the connection in a clean rolled-back
+                    # state instead of a poisoned transaction.
                     result = attribute(*args, **kwargs)
                     self._commit()
                     return result
