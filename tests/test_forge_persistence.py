@@ -1223,6 +1223,8 @@ class TestSqlConcurrencyPostgres:
     def test_postgres_concurrent_transitions_exactly_one_winner(
         self, postgres_gateway
     ) -> None:
+        from app.forge.persistence.port import IllegalStatusTransition
+
         self._assert_postgres_engine(postgres_gateway)
         cid = _pg_id("MOD.PGCONC.TRANSITION.")
         postgres_gateway.create_object(
@@ -1256,7 +1258,13 @@ class TestSqlConcurrencyPostgres:
 
         assert len(results) == 1, f"expected exactly one winner, got {results}"
         assert len(errors) == 3, f"expected exactly three losers, got {errors}"
-        assert all(isinstance(exc, StaleWriteConflict) for exc in errors)
+        # Both are the established conflict contract: a loser that read the old
+        # version gets StaleWriteConflict; a loser that read the winner's new
+        # state gets the illegal-transition refusal.  Neither is a success.
+        assert all(
+            isinstance(exc, (StaleWriteConflict, IllegalStatusTransition))
+            for exc in errors
+        ), [type(exc).__name__ for exc in errors]
 
         with self._independent_connection() as (connection, worker_gateway):
             verified = worker_gateway.get_object(cid)

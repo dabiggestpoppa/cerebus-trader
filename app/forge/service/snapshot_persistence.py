@@ -135,7 +135,11 @@ class SqlGovernedSnapshotStore:
         if provenance not in DECLARED_PROVENANCE_CLASSES:  # pragma: no cover
             provenance = "SYNTHETIC_FIXTURE"
         try:
-            self._result(
+            # Raw execute, NOT ``_result``: a primary-key conflict is an
+            # idempotency question, not a backend outage.  ``_result`` would
+            # mask the driver error as SnapshotStoreUnavailable and hide the
+            # concurrent row that the recovery branch below must compare.
+            self._insert(
                 f"INSERT INTO {SNAPSHOT_TABLE} (snapshot_id, instrument_id,"
                 " model_id, model_version, model_runtime_version, layer, as_of,"
                 " data_cutoff, output_hash, snapshot_digest, payload_json,"
@@ -178,6 +182,19 @@ class SqlGovernedSnapshotStore:
         self._enforce_retention(snapshot.instrument_id)
         self._commit()
         return snapshot
+
+    def _insert(self, statement: str, params: dict[str, Any]) -> None:
+        """Execute one insert, letting the driver error propagate unmasked."""
+
+        from sqlalchemy import text
+
+        if self._lock is not None:
+            self._lock.acquire()
+        try:
+            self._connection.execute(text(statement), params)
+        finally:
+            if self._lock is not None:
+                self._lock.release()
 
     def _fetch_one(self, snapshot_id: str) -> ModelSnapshot | None:
         rows = self._result(
