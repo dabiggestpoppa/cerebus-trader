@@ -1093,7 +1093,16 @@ def test_c91_routes_migrations_and_provider_seam_unchanged():
     assert _sha(ROOT / "app/forge/service/routes.py") == (
         "145757e0f2b19e76e2274018075c4b0fa7f0642498d4580e7e5fa8ec33d190af"
     )
-    assert [migration.version for migration in discover_migrations()] == [1, 2, 3, 4]
+    # BA-55 authorizes migrations 005-007 (durable deployment infrastructure).
+    assert [migration.version for migration in discover_migrations()] == [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+    ]
 
 
 def test_c92_no_new_canonical_status_entitlement_or_market_fact():

@@ -1,0 +1,155 @@
+{
+  "base_url": "http://127.0.0.1:18456",
+  "build": "BA-55",
+  "checks": [
+    {
+      "check": "wrong credential is refused",
+      "detail": "login status='Credential rejected by the server: it is missing, invalid, expired or revoked.'",
+      "passed": true
+    },
+    {
+      "check": "refusal message leaks no credential or reason detail",
+      "detail": "login status='Credential rejected by the server: it is missing, invalid, expired or revoked.'",
+      "passed": true
+    },
+    {
+      "check": "operator login reaches the application shell",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "canonical ask returns HTTP 200",
+      "detail": "outcome=REFUSAL",
+      "passed": true
+    },
+    {
+      "check": "ask response is a governed question outcome",
+      "detail": "stage=presentation",
+      "passed": true
+    },
+    {
+      "check": "rendered answer area is not empty",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "insufficient-evidence question is refused, not answered",
+      "detail": "outcome=REFUSAL code=INSUFFICIENT_EVIDENCE",
+      "passed": true
+    },
+    {
+      "check": "models inventory returns HTTP 200",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "models inventory is non-empty and registry-resolved",
+      "detail": "count=8",
+      "passed": true
+    },
+    {
+      "check": "gold model is rendered on screen",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "gold model is identified as materializable",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "research inventory returns HTTP 200",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "research inventory carries evidence",
+      "detail": "count=10",
+      "passed": true
+    },
+    {
+      "check": "research is rendered on screen",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "statistics endpoint returns HTTP 200",
+      "detail": "gate=EV-GATE-09",
+      "passed": true
+    },
+    {
+      "check": "statistics are labelled unratified with their source identity",
+      "detail": "count=2",
+      "passed": true
+    },
+    {
+      "check": "no statistic is presented as an unconditional trading probability",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "markets surface returns HTTP 200",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "live-market unavailability is stated, not fabricated",
+      "detail": "count=6",
+      "passed": true
+    },
+    {
+      "check": "readiness reports each dependency",
+      "detail": "status=READY",
+      "passed": true
+    },
+    {
+      "check": "readiness includes persistence, corpus and inference",
+      "detail": "authentication,corpus,inference,observations,persistence,snapshots",
+      "passed": true
+    },
+    {
+      "check": "readiness reports the private-staging persistence as durable",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "readiness screen renders content",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "logout returns to the login screen",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "mobile login reaches the application shell",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "mobile navigation opens the models screen",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "credential is not persisted in browser storage",
+      "detail": "",
+      "passed": true
+    }
+  ],
+  "finished_at": "2026-12-09T01:40:34.410303+00:00",
+  "passed": true,
+  "screenshots": [
+    "implementation\\forge\\book_v\\private_deployment_qualification_1\\screenshots\\01_ask_screen.png",
+    "implementation\\forge\\book_v\\private_deployment_qualification_1\\screenshots\\02_ask_answer.png",
+    "implementation\\forge\\book_v\\private_deployment_qualification_1\\screenshots\\03_governed_refusal.png",
+    "implementation\\forge\\book_v\\private_deployment_qualification_1\\screenshots\\04_models.png",
+    "implementation\\forge\\book_v\\private_deployment_qualification_1\\screenshots\\05_research.png",
+    "implementation\\forge\\book_v\\private_deployment_qualification_1\\screenshots\\06_markets.png",
+    "implementation\\forge\\book_v\\private_deployment_qualification_1\\screenshots\\07_readiness.png",
+    "implementation\\forge\\book_v\\private_deployment_qualification_1\\screenshots\\08_mobile_models.png"
+  ],
+  "started_at": "2026-12-09T01:36:20.608695+00:00",
+  "unexpected_http_failures": []
+}

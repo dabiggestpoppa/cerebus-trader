@@ -718,6 +718,36 @@ class MarketDataFeed:
             ),
         }
 
+    def admissibility(self, instrument_id: str) -> dict[str, Any]:
+        """The separate admissibility axes for one instrument (BA-55 §8).
+
+        A snapshot existing is not proof that a provider is qualified, that the
+        observation is current or that it is fresh.  Every axis is returned
+        independently so no consumer has to collapse them into one flag.
+        """
+
+        bars = self._latest_bars(instrument_id)
+        last_bar = bars[-1] if bars else None
+        tf = last_bar.timeframe if last_bar else "M5"
+        freshness = self._classify_freshness(last_bar)
+        snapshot = self._snapshots.get(instrument_id)
+        payload = dict(
+            self._qualification_payload(instrument_id, snapshot, freshness)
+        )
+        source = self._sources.get((instrument_id, tf))
+        payload["data_source"] = source.value if source is not None else None
+        payload["snapshot_exists"] = snapshot is not None
+        payload["snapshot_historical"] = bool(
+            snapshot is not None
+            and snapshot.as_of != self._iso(self._now())
+        )
+        payload["snapshot_synthetic"] = bool(
+            snapshot is None
+            or getattr(snapshot, "provenance_class", "SYNTHETIC_FIXTURE")
+            != "QUALIFIED_LIVE"
+        )
+        return payload
+
     def instruments(self) -> tuple[dict[str, Any], ...]:
         """Summary state for every known instrument."""
         result = []

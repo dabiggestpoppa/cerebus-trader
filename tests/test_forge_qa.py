@@ -1574,6 +1574,11 @@ def test_o2_no_public_qa_route_is_added():
         "/forge/v1/research/statistics",
         "/forge/v1/research/{evidence_id}",
         "/forge/v1/ask/session/verify",
+        # BA-55: application readiness/profile and session revocation
+        # (durable private deployment qualification).
+        "/forge/v1/application/readiness",
+        "/forge/v1/application/profile",
+        "/forge/v1/session/revoke",
     }
     for forbidden in (
         "/forge/v1/answer",
@@ -1615,7 +1620,8 @@ def test_o3_no_new_migration_or_dependency():
 
     # Exact authorized set incl. operator-authorized 003 (closure repair) and
     # 004 (Build Agent #14 GAP-05 durable audit/event ledger packet).
-    assert [m.version for m in discover_migrations()] == [1, 2, 3, 4]
+    # 005/006/007 authorized by Build Agent #55 (durable private deployment).
+    assert [m.version for m in discover_migrations()] == [1, 2, 3, 4, 5, 6, 7]
 
 
 def test_o4_no_commercial_or_entitlement_objects_in_qa():

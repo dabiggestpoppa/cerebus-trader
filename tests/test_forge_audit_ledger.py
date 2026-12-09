@@ -67,6 +67,11 @@ _EXPECTED_SQLITE_TABLES = {
     "external_identity_links",
     "forge_sessions",
     "forge_audit_events",
+    # BA-55 authorizes the durable deployment migrations 005-007.
+    "forge_corpus_generations",
+    "forge_corpus_sources",
+    "forge_model_snapshots",
+    "forge_market_observations",
 }
 
 # Book VI authority (GOVERNANCE §2): never created by Book II.
@@ -155,9 +160,13 @@ class TestMigration004Schema:
         from app.forge.persistence.sql.migrations import discover_migrations
 
         migrations = {m.version: m for m in discover_migrations()}
-        assert [m.version for m in migrations.values()] == [1, 2, 3, 4]
+        # BA-55 authorizes migrations 005-007; the set stays exact.
+        assert [m.version for m in migrations.values()] == [1, 2, 3, 4, 5, 6, 7]
         assert migrations[4].identity == "004_audit_ledger"
         assert migrations[4].postgresql_only is False
+        assert migrations[5].identity == "005_corpus_generation"
+        assert migrations[6].identity == "006_model_snapshots"
+        assert migrations[7].identity == "007_market_observations"
 
     def test_fresh_sqlite_schema_exact_table_set(self) -> None:
         engine = create_engine("sqlite://")

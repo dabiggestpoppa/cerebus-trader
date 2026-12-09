@@ -607,7 +607,9 @@ def test_ask_intelligence_route_resolves_the_shared_snapshot(mounted):
     plan = interpret(
         "What structural levels are defined by the gold game model on XAUUSD?"
     )
-    context = composition.snapshot_provider.context_for(None)
+    # BA-55 §7: the instrument is named explicitly.  There is deliberately no
+    # fallback to the first materialized instrument.
+    context = composition.snapshot_provider.context_for("XAUUSD")
     assert context is not None
     route = route_intelligence(plan, context, composition.snapshot_provider)
     assert route.refs, "the router must return a ref, not silence"

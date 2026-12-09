@@ -12,6 +12,10 @@ from app.forge.observability.service import observability_from_config
 from app.forge.providers.registry import providers_from_config
 from app.forge.service.container import ForgeServiceContainer
 from app.forge.service.lifecycle import ForgeLifecycle
+from app.forge.service.operating_profile import (
+    profile_from_environment,
+    rules_for,
+)
 from app.forge.service.routes import create_forge_router
 from app.forge.frontend.server import router as frontend_router, static_router as frontend_static_router
 from app.state_engine import get_engine, reset_engine
@@ -26,7 +30,18 @@ logger = logging.getLogger(__name__)
 
 _start_time = time.time()
 
-app = FastAPI(title="CEREBUS Signal Guard", version="1.0.0")
+# BA-55 §2: the operating profile is resolved once, before the application is
+# built, so debug surfaces (docs/openapi) exist only in DEVELOPMENT.
+_OPERATING_PROFILE = profile_from_environment()
+_PROFILE_RULES = rules_for(_OPERATING_PROFILE)
+
+app = FastAPI(
+    title="CEREBUS Signal Guard",
+    version="1.0.0",
+    docs_url="/docs" if _PROFILE_RULES.debug_surfaces_enabled else None,
+    redoc_url="/redoc" if _PROFILE_RULES.debug_surfaces_enabled else None,
+    openapi_url="/openapi.json" if _PROFILE_RULES.debug_surfaces_enabled else None,
+)
 
 
 def _build_audit_persistence(forge_config):
@@ -130,15 +145,24 @@ def _attach_connected_surfaces() -> None:
     """
 
     from app.forge.service.app_composition import build_app_composition
+    from app.forge.service.application_routes import create_application_router
     from app.forge.service.ask_routes import create_ask_router
     from app.forge.service.market_routes import create_market_router
     from app.forge.service.models_routes import create_models_router
+    from app.forge.service.security import install_error_envelopes, install_security
 
-    composition = build_app_composition()
+    composition = build_app_composition(profile=_OPERATING_PROFILE)
     # One composition is the single authority for the whole application; it is
     # reachable from the app object so verification can prove that nothing else
     # builds a second identity or a second persistence port.
     app.state.forge_composition = composition
+    app.state.forge_profile = composition.profile
+
+    # BA-55 §14: admission control for legacy surfaces, body/rate bounds,
+    # security headers and safe error envelopes.  All of it is profile-driven;
+    # DEVELOPMENT keeps the previous behaviour.
+    install_security(app, settings=composition.security)
+    install_error_envelopes(app)
 
     app.include_router(create_ask_router(bundle=composition.ask))
     app.include_router(
@@ -147,19 +171,26 @@ def _attach_connected_surfaces() -> None:
         )
     )
     app.include_router(create_models_router(composition=composition))
+    app.include_router(create_application_router(composition=composition))
 
     status = composition.status()
     logger.info(
         "FORGE connected surfaces attached: ask+markets+models+research "
-        "corpus=%s status=%s generation=%s feed=%s",
+        "profile=%s corpus=%s status=%s generation=%s feed=%s persistence=%s",
+        composition.profile.value,
         status["corpus"]["mode"],
         status["corpus"]["status"],
         composition.ask.corpus_generation,
         status["feed"]["mode"],
+        status["persistence"]["database"]["status"]
+        if status["persistence"]["database"]
+        else "not_configured",
     )
-    # BA-53 security reconciliation (B): the development credential is logged
-    # only in a development environment; never in production or non-dev.
-    if composition.dev_token:
+    for note in composition.notes:
+        logger.warning("FORGE composition note: %s", note)
+    # BA-53/BA-55: the development credential is logged only where the profile
+    # permits it.  A private profile never logs a credential.
+    if composition.dev_token and composition.rules.dev_credential_logging_permitted:
         logger.warning(
             "FORGE development credential (local only): Bearer %s",
             composition.dev_token,

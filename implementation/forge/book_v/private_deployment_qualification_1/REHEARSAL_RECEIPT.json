@@ -1,0 +1,296 @@
+{
+  "application": {
+    "base_url": "http://127.0.0.1:57546",
+    "profile": "PRIVATE_STAGING"
+  },
+  "backup_restore": {
+    "build": "BA-55",
+    "created_at": "2026-12-09T01:40:43.430988+00:00",
+    "engine": "sqlite",
+    "integrity": {
+      "corpus_generation_restored": "CGEN.384739e9035f87b1d45718ab",
+      "session_id_restored": true,
+      "session_revoked_at_restored": true,
+      "snapshot_digest_matches": true,
+      "snapshot_digest_restored": "sha256:5e607feeb7f08ce0287dd482ba92560399e02c7fb3901e82603f8fcfda76f48b",
+      "snapshot_digest_source": "sha256:5e607feeb7f08ce0287dd482ba92560399e02c7fb3901e82603f8fcfda76f48b",
+      "snapshot_id": "XAU.GAME.L1_L2_L3.V1@V1:62a492933bf94695"
+    },
+    "rehearsal_database_retained": false,
+    "restore_database": "cerebus_ba55_restore",
+    "restore_database_dropped": true,
+    "rows_written": {
+      "artifacts": 0,
+      "canonical_objects": 0,
+      "canonical_references": 0,
+      "external_identity_links": 0,
+      "forge_audit_events": 0,
+      "forge_corpus_generations": 1,
+      "forge_corpus_sources": 10,
+      "forge_market_observations": 0,
+      "forge_model_snapshots": 1,
+      "forge_sessions": 1,
+      "forge_users": 1,
+      "provenance_edges": 0
+    },
+    "source_database": "cerebus_ba55.db",
+    "tables": {
+      "artifacts": 0,
+      "canonical_objects": 0,
+      "canonical_references": 0,
+      "external_identity_links": 0,
+      "forge_audit_events": 0,
+      "forge_corpus_generations": 1,
+      "forge_corpus_sources": 10,
+      "forge_market_observations": 0,
+      "forge_model_snapshots": 1,
+      "forge_sessions": 1,
+      "forge_users": 1,
+      "provenance_edges": 0
+    }
+  },
+  "build": "BA-55",
+  "database": {
+    "engine": "sqlite",
+    "name": "cerebus_ba55.db",
+    "note": "migration 003 requires the pgvector package; the full PostgreSQL chain cannot be applied on this host",
+    "postgresql_lane": "BLOCKED_PGVECTOR_UNAVAILABLE",
+    "url_shape": "sqlite:///cerebus_ba55.db"
+  },
+  "finished_at": "2026-12-09T01:40:43.430988+00:00",
+  "fixture_snapshot": {
+    "as_of": "2026-12-08T18:00:00Z",
+    "model_id": "XAU.GAME.L1_L2_L3.V1",
+    "model_version": "V1",
+    "output_hash": "62a492933bf94695615ec41149bc261163ebebcb3c235a5d5fcba6c020b944f8",
+    "provenance_class": "FIXTURE_REPLAY",
+    "published": true,
+    "snapshot_digest": "sha256:5e607feeb7f08ce0287dd482ba92560399e02c7fb3901e82603f8fcfda76f48b",
+    "snapshot_id": "XAU.GAME.L1_L2_L3.V1@V1:62a492933bf94695"
+  },
+  "operator": {
+    "expires_at": "2026-12-09T03:40:36.450360+00:00",
+    "raw_token_stored": false,
+    "role": "RESEARCH_ADMIN",
+    "session_id": "6931d0ab96ed45d5ba556e59f53fdcbf",
+    "token_digest": "2032e4353cf0e6589b23f8e8271ab741acb7b2eeebd0efd222e12112b97cfecf",
+    "token_file": null,
+    "user_id": "baaa5a8efd98448d8acd00f9c7ea3c9e"
+  },
+  "readiness": {
+    "contract": "FORGE_APPLICATION_HTTP_V1",
+    "dependencies": {
+      "authentication": {
+        "dev_operator": false,
+        "required": true,
+        "source": "sqlite",
+        "status": "READY"
+      },
+      "corpus": {
+        "durable_generation_record": true,
+        "generation": "CGEN.384739e9035f87b1d45718ab",
+        "mode": "CANONICAL_LOCAL_RESEARCH",
+        "required": true,
+        "status": "READY"
+      },
+      "inference": {
+        "external_network_permitted": false,
+        "mode": "DETERMINISTIC_LOCAL",
+        "status": "READY"
+      },
+      "observations": {
+        "durable": true,
+        "status": "READY"
+      },
+      "persistence": {
+        "durable": true,
+        "required": true,
+        "schema": "OK",
+        "status": "READY"
+      },
+      "snapshots": {
+        "durable": true,
+        "status": "READY"
+      }
+    },
+    "profile": "PRIVATE_STAGING",
+    "request_id": "fg-42d8f6add935f0b4",
+    "status": "READY",
+    "status_code": 200
+  },
+  "readiness_after_restart": {
+    "contract": "FORGE_APPLICATION_HTTP_V1",
+    "dependencies": {
+      "authentication": {
+        "dev_operator": false,
+        "required": true,
+        "source": "sqlite",
+        "status": "READY"
+      },
+      "corpus": {
+        "durable_generation_record": true,
+        "generation": "CGEN.384739e9035f87b1d45718ab",
+        "mode": "CANONICAL_LOCAL_RESEARCH",
+        "required": true,
+        "status": "READY"
+      },
+      "inference": {
+        "external_network_permitted": false,
+        "mode": "DETERMINISTIC_LOCAL",
+        "status": "READY"
+      },
+      "observations": {
+        "durable": true,
+        "status": "READY"
+      },
+      "persistence": {
+        "durable": true,
+        "required": true,
+        "schema": "OK",
+        "status": "READY"
+      },
+      "snapshots": {
+        "durable": true,
+        "status": "READY"
+      }
+    },
+    "profile": "PRIVATE_STAGING",
+    "request_id": "fg-2a422c497a3b54e0",
+    "status": "READY",
+    "status_code": 200
+  },
+  "started_at": "2026-12-09T01:40:35.107239+00:00",
+  "steps": [
+    {
+      "exit_code": 1,
+      "stderr": "",
+      "stdout": "compatibility_before=BEHIND\noutcome=APPLIED compatibility_after=OK",
+      "step": "migrations"
+    },
+    {
+      "results": {
+        "/forge/v1/ask": {
+          "outcome": "REFUSAL",
+          "stage": "presentation",
+          "status_code": 200
+        },
+        "/forge/v1/ask/session/verify": {
+          "status_code": 200
+        },
+        "/forge/v1/markets": {
+          "code": null,
+          "status_code": 200
+        },
+        "/forge/v1/models": {
+          "code": null,
+          "status_code": 200
+        },
+        "/forge/v1/research": {
+          "code": null,
+          "status_code": 200
+        }
+      },
+      "step": "surfaces"
+    },
+    {
+      "resolution": "FOUND",
+      "status_code": 200,
+      "step": "historical_snapshot_lookup"
+    },
+    {
+      "code": "HISTORICAL_UNAVAILABLE",
+      "status_code": 404,
+      "step": "historical_before_first_snapshot"
+    },
+    {
+      "code": "NO_SNAPSHOT_FOR_INSTRUMENT",
+      "status_code": 404,
+      "step": "instrument_without_snapshot"
+    },
+    {
+      "status_code": 401,
+      "step": "unauthenticated_models"
+    },
+    {
+      "same_digest": true,
+      "same_snapshot_id": true,
+      "status_code": 200,
+      "step": "snapshot_after_restart"
+    },
+    {
+      "status_code": 200,
+      "step": "session_after_restart"
+    },
+    {
+      "status_code": 200,
+      "step": "session_revoked"
+    },
+    {
+      "results": {
+        "/forge/v1/ask": {
+          "outcome": "AUTHENTICATION_REQUIRED",
+          "stage": null,
+          "status_code": 401
+        },
+        "/forge/v1/ask/session/verify": {
+          "status_code": 401
+        },
+        "/forge/v1/markets": {
+          "code": "AUTHENTICATION_REQUIRED",
+          "status_code": 401
+        },
+        "/forge/v1/models": {
+          "code": "AUTHENTICATION_REQUIRED",
+          "status_code": 401
+        },
+        "/forge/v1/research": {
+          "code": "AUTHENTICATION_REQUIRED",
+          "status_code": 401
+        }
+      },
+      "step": "surfaces_after_revocation"
+    },
+    {
+      "results": {
+        "/forge/v1/ask": {
+          "outcome": "AUTHENTICATION_REQUIRED",
+          "stage": null,
+          "status_code": 401
+        },
+        "/forge/v1/ask/session/verify": {
+          "status_code": 401
+        },
+        "/forge/v1/markets": {
+          "code": "AUTHENTICATION_REQUIRED",
+          "status_code": 401
+        },
+        "/forge/v1/models": {
+          "code": "AUTHENTICATION_REQUIRED",
+          "status_code": 401
+        },
+        "/forge/v1/research": {
+          "code": "AUTHENTICATION_REQUIRED",
+          "status_code": 401
+        }
+      },
+      "step": "surfaces_after_revocation_and_restart"
+    }
+  ],
+  "verdicts": {
+    "absent_instrument_not_substituted": true,
+    "backup_restore_preserves_generation": true,
+    "backup_restore_preserves_revocation": true,
+    "backup_restore_preserves_snapshot": true,
+    "earlier_cutoff_refused": true,
+    "four_surfaces_authenticated": true,
+    "historical_snapshot_resolved": true,
+    "migrations_applied_explicitly": true,
+    "readiness_after_restart_ready": true,
+    "readiness_reports_ready": true,
+    "revocation_closes_all_surfaces": true,
+    "revocation_survives_restart": true,
+    "session_survives_restart": true,
+    "snapshot_survives_restart": true,
+    "unauthenticated_request_refused": true
+  }
+}

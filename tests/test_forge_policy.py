@@ -674,7 +674,10 @@ class TestScopeGuards:
         # any further migration fails here without its own authorization.
         # 004 authorized by the Build Agent #14 GAP-05 packet (plan+acceptance
         # committed first: closure_repair_gap05/).
-        assert [m.version for m in discover_migrations()] == [1, 2, 3, 4]
+        # 005/006/007 authorized by Build Agent #55 (private deployment
+        # qualification): durable corpus generation identity, durable model
+        # snapshots and durable market observations.
+        assert [m.version for m in discover_migrations()] == [1, 2, 3, 4, 5, 6, 7]
 
     def test_001_and_002_unchanged(self) -> None:
         import hashlib
@@ -696,6 +699,11 @@ class TestScopeGuards:
             # 004 authorized by the Build Agent #14 GAP-05 packet
             # (plan+acceptance committed first: closure_repair_gap05/).
             4: "004_audit_ledger",
+            # 005/006/007 authorized by Build Agent #55 (durable private
+            # deployment infrastructure).
+            5: "005_corpus_generation",
+            6: "006_model_snapshots",
+            7: "007_market_observations",
         }
 
     def test_no_policy_or_audit_tables(self) -> None:
@@ -741,6 +749,11 @@ class TestScopeGuards:
             "/forge/v1/research/statistics",
             "/forge/v1/research/{evidence_id}",
             "/forge/v1/ask/session/verify",
+            # BA-55: application readiness/profile and self-service session
+            # revocation (durable private deployment qualification).
+            "/forge/v1/application/readiness",
+            "/forge/v1/application/profile",
+            "/forge/v1/session/revoke",
         }
         for path in forge_paths:
             for marker in ("/users", "/sessions", "/admin", "/licenses", "/corpus", "/objects", "/entitlements"):

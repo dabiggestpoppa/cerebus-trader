@@ -14,8 +14,8 @@
         <span class="brand-dot"></span> CEREBUS
       </div>
     </div>
-    <h2>Local session</h2>
-    <p class="token-note">Paste the bearer token printed by the local FastAPI startup log:<br><em>FORGE ask development credential (local only): Bearer &lt;token&gt;</em></p>
+    <h2>Operator session</h2>
+    <p class="token-note">Paste the operator bearer token issued by your deployment:<br><em>Provisioned with scripts/ba55_provision_operator.py (development prints it at startup)</em></p>
     <div class="token-box">
       <input type="text" id="token-input" placeholder="Bearer fg-... or raw token" autocomplete="off" spellcheck="false">
       <button id="login-btn">Enter terminal</button>
@@ -23,7 +23,7 @@
     <div id="login-status" style="color:var(--red);font-size:0.75rem;margin-top:0.5rem;"></div>
     <div class="dev-badge">
       <span style="width:6px;height:6px;border-radius:50%;background:var(--gold);display:inline-block;"></span>
-      Development-only credential. Regenerated per process; never returned over HTTP.
+      The token stays in page memory only. It is never stored, logged or placed in a URL.
     </div>
   </div>
 </div>

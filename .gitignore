@@ -1,4 +1,6 @@
 .env
+.env.*
+!.env.private-staging.example
 __pycache__/
 *.pyc
 *.pyo

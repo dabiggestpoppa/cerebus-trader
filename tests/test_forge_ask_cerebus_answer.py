@@ -809,7 +809,16 @@ def test_a74_frozen_upstream_hashes_routes_and_migrations_unchanged():
     for relative, expected in FROZEN.items():
         actual = canonical_sha256(ROOT / relative)
         assert actual == expected, relative
-    assert [migration.version for migration in discover_migrations()] == [1, 2, 3, 4]
+    # BA-55 authorizes migrations 005-007 (durable deployment infrastructure).
+    assert [migration.version for migration in discover_migrations()] == [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+    ]
 
 
 def test_a75_answer_and_record_payloads_contain_no_secrets():

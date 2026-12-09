@@ -29,6 +29,27 @@ class SnapshotContext:
     session_id: str | None = None
     provider_configured: bool = False
     quality: str = "UNKNOWN"
+    # BA-55 §8: separate axes.  A snapshot existing is not proof that a
+    # provider is qualified, that the observation is current, that it is fresh,
+    # or that the state is admissible as a current-market answer.
+    provider_qualified: bool = False
+    observation_current: bool = False
+    observation_fresh: bool = False
+    snapshot_synthetic: bool = False
+    snapshot_provenance_class: str = "UNKNOWN"
+    snapshot_id: str = ""
+
+    @property
+    def current_admissible(self) -> bool:
+        """Whether this context may answer a CURRENT-market request."""
+
+        return bool(
+            self.provider_configured
+            and self.provider_qualified
+            and self.observation_current
+            and self.observation_fresh
+            and not self.snapshot_synthetic
+        )
 
 
 class SnapshotProviderPort(Protocol):
@@ -168,6 +189,37 @@ def route_intelligence(
         )
         out.refusals = (
             Refusal(RefusalCode.PROVIDER_NOT_CONFIGURED, "MARKET_DATA_NOT_CONFIGURED"),
+        )
+        return out
+
+    if isinstance(request, SnapshotRequest) and not context.current_admissible:
+        # BA-55 §8: a fixture, synthetic or unqualified observation never
+        # satisfies a real current-market request merely because it produced a
+        # valid runtime output.
+        out.refs = (
+            IntelligenceRef(
+                request_kind="CURRENT",
+                snapshot_id="",
+                snapshot_hash="",
+                view="UNAVAILABLE",
+                quality=context.quality,
+                model_id=context.model_id,
+                model_version=context.model_version,
+                refusal="CURRENT_MARKET_NOT_ADMISSIBLE",
+            ),
+        )
+        out.limitations = (
+            Limitation(
+                LimitationCode.PROVIDER_NOT_CONFIGURED,
+                plan.plan_id,
+                "CURRENT_MARKET_NOT_ADMISSIBLE",
+            ),
+        )
+        out.refusals = (
+            Refusal(
+                RefusalCode.PROVIDER_NOT_CONFIGURED,
+                "CURRENT_MARKET_NOT_ADMISSIBLE",
+            ),
         )
         return out
 

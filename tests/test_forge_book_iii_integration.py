@@ -797,7 +797,10 @@ def test_integration_nineteen_module_baselines():
 
 def test_integration_migrations_unchanged():
     sql = sorted((REPO / "app" / "forge" / "persistence" / "sql").glob("*.sql"))
-    assert [path.name[:3] for path in sql] == ["001", "002", "003", "004"]
+    # BA-55 authorizes the durable deployment migrations 005-007; the set stays exact.
+    assert [path.name[:3] for path in sql] == [
+        "001", "002", "003", "004", "005", "006", "007",
+    ]
 
 
 def test_integration_provider_seam_unchanged():

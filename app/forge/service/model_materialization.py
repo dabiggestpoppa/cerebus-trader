@@ -74,6 +74,44 @@ MATERIALIZABLE_MODELS: dict[str, tuple[str, str]] = {
     "XAUUSD": (XAU_MODEL_ID, XAU_MODEL_VERSION),
 }
 
+#: Observation provenance classes (BA-55 §6/§8).  A fixture replay is not
+#: interchangeable with a qualified live observation: nothing is promoted
+#: upward without an explicit authorization fact.
+PROVENANCE_FIXTURE_REPLAY = "FIXTURE_REPLAY"
+PROVENANCE_SYNTHETIC_FIXTURE = "SYNTHETIC_FIXTURE"
+PROVENANCE_QUALIFIED_LIVE = "QUALIFIED_LIVE"
+
+DECLARED_PROVENANCE_CLASSES: tuple[str, ...] = (
+    PROVENANCE_FIXTURE_REPLAY,
+    PROVENANCE_SYNTHETIC_FIXTURE,
+    PROVENANCE_QUALIFIED_LIVE,
+)
+
+_FIXTURE_PROVIDER_NAMES = frozenset(
+    {"fake_alpha", "replay", "fixture", "deterministic_fixture", "synthetic"}
+)
+
+
+def provenance_class_for(
+    source_provenance: str, *, qualified_live: bool = False
+) -> str:
+    """Classify a snapshot's observation provenance.
+
+    Nothing is inferred upward: a fixture provider stays a fixture, and only an
+    explicit ``qualified_live`` claim yields ``QUALIFIED_LIVE``.
+    """
+
+    if qualified_live:
+        return PROVENANCE_QUALIFIED_LIVE
+    names = {
+        part.strip().lower()
+        for part in str(source_provenance or "").split(",")
+        if part.strip()
+    }
+    if names and names <= _FIXTURE_PROVIDER_NAMES:
+        return PROVENANCE_FIXTURE_REPLAY
+    return PROVENANCE_SYNTHETIC_FIXTURE
+
 
 class MaterializationLimitation(str, Enum):
     """Bounded reasons a snapshot field is not available."""
@@ -115,6 +153,10 @@ class ModelSnapshot:
     source_provenance: str
     limitations: tuple[str, ...]
     seed: dict[str, Any] | None
+    #: BA-55 §6: fixture / synthetic / qualified-live separation.  Persisted
+    #: with the snapshot so a recorded replay can never satisfy a current
+    #: market request by looking like a live observation.
+    provenance_class: str = PROVENANCE_SYNTHETIC_FIXTURE
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -143,6 +185,7 @@ class ModelSnapshot:
             "source_provenance": self.source_provenance,
             "limitations": list(self.limitations),
             "seed": dict(self.seed) if self.seed else None,
+            "provenance_class": self.provenance_class,
         }
 
 
@@ -442,6 +485,9 @@ class XauGameMaterializer:
             ),
             limitations=tuple(limitations),
             seed=seed_payload,
+            provenance_class=provenance_class_for(
+                ",".join(sorted({bar.provider for bar in seed_bars}))
+            ),
         )
 
 

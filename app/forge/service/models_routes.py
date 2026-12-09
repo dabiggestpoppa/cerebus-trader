@@ -219,6 +219,10 @@ def create_models_router(*, composition: AppComposition) -> APIRouter:
     @router.get("/models/{model_id}/snapshot", response_model=None)
     def model_snapshot(
         model_id: str,
+        instrument_id: str | None = None,
+        as_of: str | None = None,
+        snapshot_id: str | None = None,
+        model_version: str | None = None,
         authorization: str | None = Header(default=None, alias="Authorization"),
         x_request_id: str | None = Header(default=None, alias="X-Request-Id"),
     ) -> JSONResponse:
@@ -240,20 +244,34 @@ def create_models_router(*, composition: AppComposition) -> APIRouter:
                 "CAPABILITY_REQUIRED",
                 "authenticated, but this session lacks the corpus.read.member capability",
             )
-        for instrument_id in composition.snapshots.instruments():
-            snapshot = composition.snapshots.latest(instrument_id)
-            if snapshot is not None and snapshot.model_id == model_id:
-                return _envelope(
-                    request_id,
-                    200,
-                    {"outcome": "OK", "snapshot": snapshot.to_dict()},
-                )
+        # BA-55 §7: an explicit, instrument-bearing lookup.  A historical
+        # cutoff resolves the requested checkpoint; it never falls back to the
+        # latest snapshot, and it never falls back to another instrument.
+        resolution = composition.snapshots.resolve(
+            instrument_id=instrument_id,
+            model_id=model_id,
+            model_version=model_version,
+            snapshot_id=snapshot_id,
+            as_of=as_of,
+            historical=as_of is not None,
+        )
+        if resolution.snapshot is not None:
+            return _envelope(
+                request_id,
+                200,
+                {
+                    "outcome": "OK",
+                    "resolution": resolution.code,
+                    "requested_as_of": as_of,
+                    "snapshot": resolution.snapshot.to_dict(),
+                },
+            )
         return _error(
             request_id,
             404,
             "SNAPSHOT_UNAVAILABLE",
-            "SNAPSHOT_UNAVAILABLE",
-            "no materialized snapshot exists for this model",
+            resolution.code,
+            "no governed snapshot matches this instrument, model, version and cutoff",
         )
 
     @router.get("/models/{model_id}", response_model=None)

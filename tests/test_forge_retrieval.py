@@ -1651,6 +1651,11 @@ class TestBoundaryIntegrity:
         "/forge/v1/research/statistics",
         "/forge/v1/research/{evidence_id}",
         "/forge/v1/ask/session/verify",
+        # BA-55: application readiness/profile and session revocation
+        # (durable private deployment qualification).
+        "/forge/v1/application/readiness",
+        "/forge/v1/application/profile",
+        "/forge/v1/session/revoke",
     }
 
     def test_no_route_is_added(self) -> None:
@@ -1696,7 +1701,10 @@ class TestBoundaryIntegrity:
 
         # Exact authorized set incl. operator-authorized 003 (closure repair)
         # and 004 (Build Agent #14 GAP-05 durable audit/event ledger packet).
-        assert [migration.version for migration in discover_migrations()] == [1, 2, 3, 4]
+        # 005/006/007 authorized by Build Agent #55 (durable private deployment).
+        assert [migration.version for migration in discover_migrations()] == [
+            1, 2, 3, 4, 5, 6, 7
+        ]
 
     def test_retrieval_package_has_no_credential_material(self) -> None:
         package = REPO_ROOT / "app" / "forge" / "retrieval"

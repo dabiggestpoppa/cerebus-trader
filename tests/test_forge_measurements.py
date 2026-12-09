@@ -3789,12 +3789,25 @@ class TestT12Boundaries:
         assert payload
 
     def test_discover_migrations_unchanged(self, env):
-        """P2: no new persistence migration."""
+        """P2: no unapproved persistence migration."""
         versions = [migration.version for migration in discover_migrations()]
-        assert versions == [1, 2, 3, 4]
-        assert not list(
-            (REPO_ROOT / "app" / "forge" / "persistence" / "sql").glob("005_*.sql")
+        # BA-55 authorizes the durable deployment migrations 005-007; the set stays exact.
+        assert versions == [1, 2, 3, 4, 5, 6, 7]
+        sql_files = sorted(
+            path.name
+            for path in (REPO_ROOT / "app" / "forge" / "persistence" / "sql").glob(
+                "*.sql"
+            )
         )
+        assert sql_files == [
+            "001_initial_schema.sql",
+            "002_identity_session.sql",
+            "003_vector_projection.sql",
+            "004_audit_ledger.sql",
+            "005_corpus_generation.sql",
+            "006_model_snapshots.sql",
+            "007_market_observations.sql",
+        ]
 
     def test_market_data_readiness_seam_unchanged(self, env):
         """P3: the container readiness disclosure is identical."""

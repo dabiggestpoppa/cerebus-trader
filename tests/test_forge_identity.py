@@ -716,6 +716,11 @@ class TestAuthenticationContract:
             "/forge/v1/research/statistics",
             "/forge/v1/research/{evidence_id}",
             "/forge/v1/ask/session/verify",
+            # BA-55 authorized additive operations surface (readiness, profile
+            # and self-revocation). Any other path still fails this equality.
+            "/forge/v1/application/readiness",
+            "/forge/v1/application/profile",
+            "/forge/v1/session/revoke",
         }
         forbidden = ("/users", "/sessions", "/admin", "/licenses", "/entitlements", "/plans")
         for path in paths:

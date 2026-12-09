@@ -1842,9 +1842,13 @@ class TestT12Boundaries:
     def test_no_persistence_migration_added(self):
         from app.forge.persistence.sql.migrations import discover_migrations
 
-        assert [migration.version for migration in discover_migrations()] == [1, 2, 3, 4]
+        # 005/006/007 authorized by Build Agent #55 (durable private
+        # deployment: corpus generations, snapshots, market observations).
+        assert [migration.version for migration in discover_migrations()] == [
+            1, 2, 3, 4, 5, 6, 7
+        ]
         assert not list(
-            (REPO_ROOT / "app/forge/persistence/sql").glob("005_*.sql")
+            (REPO_ROOT / "app/forge/persistence/sql").glob("008_*.sql")
         )
 
     def test_state_engine_version_recorded(self):

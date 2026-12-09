@@ -1361,7 +1361,19 @@ def test_book_iii_module_hashes_unchanged():
 
 def test_migration_set_unchanged():
     sql = sorted((REPO / "app/forge/persistence/sql").glob("*.sql"))
-    assert [path.name[:3] for path in sql] == ["001", "002", "003", "004"]
+    # BA-55 authorizes three additive migrations: 005 (corpus generation
+    # identity), 006 (durable model snapshots) and 007 (market observations).
+    # 001-004 stay byte-identical; the equality still fails on any unknown
+    # migration.
+    assert [path.name[:3] for path in sql] == [
+        "001",
+        "002",
+        "003",
+        "004",
+        "005",
+        "006",
+        "007",
+    ]
     assert _git_diff("app/forge/persistence/sql") == ""
 
 

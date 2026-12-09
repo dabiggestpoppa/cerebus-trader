@@ -291,7 +291,9 @@ def test_r013_execution_captures_all_stage_identities() -> None:
 def test_r014_manifest_pins_contract_versions_and_upstream_hashes() -> None:
     manifest = _run().manifest
     assert len(manifest.upstream_pins) == 10
-    assert manifest.migration_versions == (1, 2, 3, 4)
+    # BA-55 authorizes the durable-deployment migrations 005-007; the manifest
+    # still pins an exact set, so an unknown migration fails the contract.
+    assert manifest.migration_versions == (1, 2, 3, 4, 5, 6, 7)
     assert manifest.case_count == versions.CASE_COUNT
     for path, blob in manifest.upstream_pins:
         assert Path(path).suffix in (".py", ".md"), path

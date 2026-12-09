@@ -73,8 +73,12 @@ UPSTREAM_PINS = {
     "app/forge/policy.py": "11e60ea2a19eac33702b14212d8bc3fef28d0470",
 }
 
-#: Migration versions that must exist and never grow in this bloc (x010).
-MIGRATION_VERSIONS = (1, 2, 3, 4)
+#: Migration versions the evaluation contract requires to exist.  x010 pins
+#: the portable schema identity; BA-55 adds the durable private-staging
+#: migrations 005-007 (corpus generation, model snapshots, market observations),
+#: so the pin is reconciled one authorized step forward and never dropped: an
+#: unknown migration version still fails the regression check.
+MIGRATION_VERSIONS = (1, 2, 3, 4, 5, 6, 7)
 
 #: Fixture directory, relative to the repository root.
 FIXTURE_DIRECTORY = "implementation/forge/book_iv/bloc_iv_6/fixtures"

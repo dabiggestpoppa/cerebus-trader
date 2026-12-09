@@ -962,6 +962,32 @@ def test_only_authorized_frozen_files_changed():
         "app/forge/ask_cerebus/corpus_composition.py",
         "app/forge/ask_cerebus/retrieval/market_snapshot.py",
         "app/forge/market_data_ingest/registry.py",
+        # BA-55 authorized additions (durable application infrastructure and
+        # private deployment qualification): operating profiles, the durable
+        # composition root, operator provisioning, deployment security, the
+        # durable snapshot/observation/corpus-generation stores, the explicit
+        # migration CLI and migrations 005-007.  Additive only: the III.1
+        # market-data kernel this guard pins (market_data, market_data_ingest/
+        # symbols.py) is untouched.
+        "app/main.py",
+        "app/forge/persistence/unavailable.py",
+        "app/forge/persistence/sql/migrate.py",
+        "app/forge/persistence/sql/005_corpus_generation.sql",
+        "app/forge/persistence/sql/006_model_snapshots.sql",
+        "app/forge/persistence/sql/007_market_observations.sql",
+        "app/forge/research/corpus_generation.py",
+        "app/forge/service/application_routes.py",
+        "app/forge/service/database.py",
+        "app/forge/service/inference_boundary.py",
+        "app/forge/service/observation_store.py",
+        "app/forge/service/operating_profile.py",
+        "app/forge/service/operator.py",
+        "app/forge/service/security.py",
+        "app/forge/service/snapshot_persistence.py",
+        "app/forge/ask_cerebus/retrieval/intelligence.py",
+        # BA-55: the evaluation contract's migration pin is reconciled (not
+        # dropped) to the authorized durable-deployment migrations 005-007.
+        "app/forge/ask_cerebus/evaluation/versions.py",
     }
     changed = set(_git_diff_head("app/forge").splitlines()) if _git_diff_head("app/forge") else set()
     unexpected = changed - BA43_AUTHORIZED

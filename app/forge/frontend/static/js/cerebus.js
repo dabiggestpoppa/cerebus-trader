@@ -132,8 +132,11 @@ function clearToken() {
 async function handleLogin() {
   if (!state.sessionActive) return;
   const raw = els.tokenInput.value.trim();
+  // BA-55: the login screen shows its own outcome.  A transient toast is not
+  // feedback on the credential form.
+  if (els.loginStatus) els.loginStatus.textContent = "";
   if (!raw) {
-    showStatus("Paste the bearer token printed by the local FastAPI startup log.", "error");
+    showLoginStatus("Paste the operator bearer token before entering the terminal.");
     return;
   }
   const token = raw.startsWith("Bearer ") ? raw.slice(7).trim() : raw;
@@ -154,15 +157,22 @@ async function handleLogin() {
       }
     }
     if (res.status === 401) {
-      showStatus("Credential rejected by the server. Copy the full Bearer token from the local startup log.", "error");
+      showLoginStatus(
+        "Credential rejected by the server: it is missing, invalid, expired or revoked."
+      );
     } else {
-      showStatus(`Server returned ${res.status}. Is the local application running?`, "error");
+      showLoginStatus(`Server returned ${res.status}. Is the application running?`);
     }
   } catch (err) {
-    showStatus(`Unable to reach the local endpoint: ${err.message || err}`, "error");
+    showLoginStatus(`Unable to reach the local endpoint: ${err.message || err}`);
   } finally {
     setLoginBusy(false);
   }
+}
+
+function showLoginStatus(message) {
+  if (els.loginStatus) els.loginStatus.textContent = message || "";
+  if (message) showStatus(message, "error");
 }
 
 function setLoginBusy(busy) {

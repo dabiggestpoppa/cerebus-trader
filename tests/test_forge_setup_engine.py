@@ -1477,13 +1477,19 @@ class TestT12Boundaries:
     def test_migrations_unchanged(self):
         sql = _ROOT / "app/forge/persistence/sql"
         names = sorted(path.name for path in sql.glob("*.sql"))
+        # 005/006/007 authorized by Build Agent #55 (durable corpus
+        # generation, model snapshots, market observations).  A further
+        # migration still fails this pin.
         assert names == [
             "001_initial_schema.sql",
             "002_identity_session.sql",
             "003_vector_projection.sql",
             "004_audit_ledger.sql",
+            "005_corpus_generation.sql",
+            "006_model_snapshots.sql",
+            "007_market_observations.sql",
         ]
-        assert not list(sql.glob("005_*.sql"))
+        assert not list(sql.glob("008_*.sql"))
 
     def test_no_filesystem_or_clock_access(self):
         patterns = (

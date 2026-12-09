@@ -1,0 +1,102 @@
+{
+  "build": "BA-55",
+  "checks": [
+    {
+      "check": "full migration chain is blocked only by a named dependency",
+      "detail": "pgvector_available=False error=PersistenceUnavailable: persistence unavailable: NotSupportedError",
+      "passed": true
+    },
+    {
+      "check": "table present: forge_users",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "table present: forge_sessions",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "table present: forge_corpus_generations",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "table present: forge_corpus_sources",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "table present: forge_model_snapshots",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "table present: forge_market_observations",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "durable session authenticates on PostgreSQL",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "revoked session is refused on PostgreSQL",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "snapshot is durable across a new connection on PostgreSQL",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "corpus generation persists on PostgreSQL",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "observation persists and deduplicates on PostgreSQL",
+      "detail": "",
+      "passed": true
+    }
+  ],
+  "finished_at": "2026-12-09T01:08:43.190870+00:00",
+  "full_migration_chain": {
+    "applied": false,
+    "error": "PersistenceUnavailable: persistence unavailable: NotSupportedError"
+  },
+  "pgvector_available": false,
+  "probe_database_dropped": true,
+  "started_at": "2026-12-09T01:08:42.138395+00:00",
+  "tables": [
+    "artifacts",
+    "canonical_objects",
+    "canonical_references",
+    "external_identity_links",
+    "forge_audit_events",
+    "forge_corpus_generations",
+    "forge_corpus_sources",
+    "forge_market_observations",
+    "forge_model_snapshots",
+    "forge_schema_migrations",
+    "forge_sessions",
+    "forge_users",
+    "provenance_edges"
+  ],
+  "verdicts": {
+    "corpus generation persists on PostgreSQL": true,
+    "durable session authenticates on PostgreSQL": true,
+    "full migration chain is blocked only by a named dependency": true,
+    "observation persists and deduplicates on PostgreSQL": true,
+    "revoked session is refused on PostgreSQL": true,
+    "snapshot is durable across a new connection on PostgreSQL": true,
+    "table present: forge_corpus_generations": true,
+    "table present: forge_corpus_sources": true,
+    "table present: forge_market_observations": true,
+    "table present: forge_model_snapshots": true,
+    "table present: forge_sessions": true,
+    "table present: forge_users": true
+  }
+}

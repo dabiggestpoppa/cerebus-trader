@@ -1071,6 +1071,34 @@ def test_bv_auth_frozen_upstream_integrity() -> None:
             "app/forge/ask_cerebus/corpus_composition.py",
             "app/forge/ask_cerebus/retrieval/market_snapshot.py",
             "app/forge/market_data_ingest/registry.py",
+            # BA-55 authorized additions (durable application infrastructure and
+            # private deployment qualification): operating profiles, durable
+            # composition, operator provisioning, deployment security, the
+            # durable snapshot/observation/corpus-generation stores, the explicit
+            # migration CLI and migrations 005-007.  All additive; no Book I-IV
+            # frozen kernel file is modified, and no model, statistic or
+            # governance authority is added here.
+            "app/main.py",
+            "app/forge/persistence/unavailable.py",
+            "app/forge/persistence/sql/migrate.py",
+            "app/forge/persistence/sql/005_corpus_generation.sql",
+            "app/forge/persistence/sql/006_model_snapshots.sql",
+            "app/forge/persistence/sql/007_market_observations.sql",
+            "app/forge/research/corpus_generation.py",
+            "app/forge/service/application_routes.py",
+            "app/forge/service/database.py",
+            "app/forge/service/inference_boundary.py",
+            "app/forge/service/observation_store.py",
+            "app/forge/service/operating_profile.py",
+            "app/forge/service/operator.py",
+            "app/forge/service/security.py",
+            "app/forge/service/snapshot_persistence.py",
+            "app/forge/service/app_composition.py",
+            "app/forge/service/market_feed.py",
+            "app/forge/service/model_materialization.py",
+            "app/forge/service/snapshot_store.py",
+            "app/forge/ask_cerebus/composition.py",
+            "app/forge/ask_cerebus/retrieval/intelligence.py",
         }
 
     # No Book VI/VII/VIII implementation was introduced.

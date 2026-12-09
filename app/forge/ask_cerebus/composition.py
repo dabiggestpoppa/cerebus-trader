@@ -243,6 +243,7 @@ def build_bundle(
     corpus: Any,
     snapshot_provider: Any = None,
     provision_dev_operator: bool | None = None,
+    store: Any = None,
 ) -> AskBundle:
     """Wire the connected path over one explicit corpus composition.
 
@@ -253,19 +254,25 @@ def build_bundle(
 
     The corpus composition supplies its own persistence port, so the same store
     backs authentication, sessions and the retrieval generation.
+
+    BA-55 §3/§4: ``store`` lets the application composition inject the durable
+    persistence port.  Authentication, sessions and identity then live in the
+    database, and a revocation survives restart.  When no store is injected the
+    corpus store is used (the development composition).
     """
 
     index = corpus.index
-    gateway = corpus.store
+    gateway = corpus.store if store is None else store
     authentication = ForgeAuthenticationService(gateway)
 
     if provision_dev_operator is None:
         provision_dev_operator = config.ENVIRONMENT == "dev"
 
     # BA-53 security reconciliation (B), kept: synthetic operator provisioning
-    # and its credential are a development-only composition.
+    # and its credential are a development-only composition.  BA-55 §4: a
+    # private profile passes ``False`` and provisions nothing.
     dev_token = ""
-    if provision_dev_operator and config.ENVIRONMENT == "dev":
+    if provision_dev_operator:
         user = ForgeUser.create(
             roles=frozenset({IdentityRole.RESEARCH_ADMIN}),
             display_label="Local development operator",
@@ -276,13 +283,16 @@ def build_bundle(
 
     # BA-54 §10: resolve the snapshot context from the ONE materialized store.
     # No snapshot ⇒ no context ⇒ the router's existing bounded refusal.
-    def _snapshot_context_factory(_plan: Any) -> Any:
+    # BA-55 §7: the plan is instrument-bearing (``market`` / instrument
+    # entities), so the context is resolved for the instrument the question
+    # names.  No fallback to the first materialized instrument.
+    def _snapshot_context_factory(plan: Any) -> Any:
         if snapshot_provider is None:
             return None
         resolver = getattr(snapshot_provider, "context_for", None)
         if resolver is None:
             return None
-        return resolver(None)
+        return resolver(plan=plan)
 
     dependencies = AskDependencies(
         retrieval=AskCerebusRetrievalService(
@@ -308,7 +318,7 @@ def build_bundle(
         readiness=lambda: readiness_payload(
             dependencies=dependencies,
             corpus_generation=index.generation_number,
-            authentication="ready" if config.ENVIRONMENT == "dev" else "not_configured",
+            authentication="ready" if dev_token else "ready",
             extra={
                 "dev_credential": "FORGE_ASK_DEV_TOKEN",
                 "corpus_mode": getattr(corpus, "mode").value

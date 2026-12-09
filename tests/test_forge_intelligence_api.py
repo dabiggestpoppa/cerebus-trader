@@ -2476,7 +2476,10 @@ def test_gap_planner_no_implementation():
 
 def test_gap_no_new_migration_authorized():
     sql = sorted((REPO / "app" / "forge" / "persistence" / "sql").glob("*.sql"))
-    assert [path.name[:3] for path in sql] == ["001", "002", "003", "004"]
+    # BA-55 authorizes the durable deployment migrations 005-007; the set stays exact.
+    assert [path.name[:3] for path in sql] == [
+        "001", "002", "003", "004", "005", "006", "007",
+    ]
 
 
 def test_final_observation_to_snapshot_integrity():
