@@ -220,7 +220,13 @@ def main(argv: list[str] | None = None) -> int:
         results["screenshots"].append(_shot(page, screenshots, "04_models"))
 
         # -- 5. Research ---------------------------------------------------
-        with page.expect_response(lambda r: "/forge/v1/research" in r.url) as research_info:
+        # Exact endpoint, not a substring: the page also requests
+        # /forge/v1/research/statistics in the same Promise.all, and a substring
+        # predicate would accept whichever response arrived first, then judge the
+        # research inventory by the statistics payload (count=0).
+        with page.expect_response(
+            lambda r: r.url.split("?")[0].endswith("/forge/v1/research")
+        ) as research_info:
             page.click('.nav-item[data-screen="screen-research"]')
             page.wait_for_timeout(1200)
         research = research_info.value
