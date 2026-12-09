@@ -598,6 +598,9 @@ jobs:
             < /tmp/cerebus_acceptance_backup.sql
 
       - name: Lane D · verify restored identities match the source exactly
+        # The receipt for Lane D is THIS step's outcome: the cleanup step after
+        # it always runs, so it must not be the one that reports PASS.
+        id: lane_d_last
         run: |
           docker compose -f docker-compose.private-staging.yml exec -T app python - <<'PY' > "${{ runner.temp }}/BACKUP_RESTORE_RECEIPT.json"
           import json
@@ -607,11 +610,14 @@ jobs:
           with open("/tmp/backup_source_identities.json", encoding="utf-8") as handle:
               source = json.load(handle)
 
-          url = (
-              "postgresql+psycopg2://"
-              f"{os.environ['CEREBUS_DB_USER']}:{os.environ['CEREBUS_DB_PASSWORD']}"
-              "@postgres:5432/forge_acceptance_restore"
-          )
+          # This snippet runs INSIDE the app container, which carries only
+          # CEREBUS_DATABASE_URL (no CEREBUS_DB_* variables).  Derive the
+          # disposable restore database from the URL the container already has
+          # instead of inventing credentials that do not exist there.
+          from sqlalchemy.engine import make_url
+
+          source_url = make_url(os.environ["CEREBUS_DATABASE_URL"])
+          url = source_url.set(database="forge_acceptance_restore")
           engine = create_engine(url, future=True)
           connection = engine.connect()
           comparisons = {}
@@ -693,7 +699,6 @@ jobs:
           PY
 
       - name: Lane D · drop the disposable restore database and remove the dump
-        id: lane_d_last
         if: always()
         run: |
           docker compose -f docker-compose.private-staging.yml exec -T postgres \
