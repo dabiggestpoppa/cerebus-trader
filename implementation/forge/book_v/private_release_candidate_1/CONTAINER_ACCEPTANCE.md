@@ -35,7 +35,16 @@
   secrets via environment (URL/password from `.env.private-staging`, git-ignored,
   never in image layers).
 
-## Acceptance lane (not executed on this host)
+## Acceptance lane (executed in BA-56 R6)
+
+**BA-56 R6 status: EXECUTED AND PASSED.** Hosted run `48383989985`
+(commit `767197e`) executed every lane on a real container against real
+PostgreSQL 16 + pgvector; the receipt index recorded
+`A_migration=PASS, B_postgres_concurrency=PASS, C_container_rehearsal=PASS,
+D_backup_and_restoration=PASS, E_browser_acceptance=PASS,
+F_security_acceptance=PASS`.
+
+## Acceptance lane (R5 record: not executed on the R5 build host)
 
 The lane requires a container runtime (Docker/Compose) and is not available on
 this build host. The required execution, to be run on a host with Docker:

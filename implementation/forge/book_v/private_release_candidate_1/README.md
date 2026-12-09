@@ -2,27 +2,29 @@
 
 Repository: `dabiggestpoppa/cerebus-trader` · Branch: `forge`
 Required starting HEAD: `fdd5c442b196ab720676820f55759d1c3129c6fb`
-Final SHA: `50b85ec042b18a3abe3efeec3e3f0a7fc8397a78` + BA-56 regression/commit lane (see FINAL_RELEASE_DECISION.md)
-Regression baseline at final HEAD: 3,195 passed / 34 skipped / 6 failed (6 are pre-existing frozen-manifest failures, unchanged by this build)
+Verified code SHA: `767197e5c7a0488c37fbbcfc57a37dc264e4a304`
+Regression at that SHA: local 3,217 passed / 40 skipped / 0 failed;
+hosted `test` job 3,217 passed / 40 skipped; hosted `postgres` job 3,252 passed
+/ 5 skipped (full suite on live PostgreSQL).
 
 ## Overall verdict
 
-**`PRIVATE_RELEASE_CANDIDATE_PARTIAL_NAMED_DEPENDENCIES`**
+**`PRIVATE_RELEASE_CANDIDATE_QUALIFIED_AWAITING_HOST_AUTHORIZATION`**
 
-The CEREBUS application stack is repaired and locally qualified. It is not fully
-qualified for private hosting because three named dependencies could not be
-reached from this build host:
+BA-56 R6 executed the three dependencies that R5 could not reach, on disposable
+hosted infrastructure, and all of them passed:
 
-| Named dependency | Effect |
+| Named dependency | R6 result |
 |---|---|
-| `docker` / container runtime | not installed on this host; the image build and compose rehearsal were written but not executed |
-| `postgresql` 16 server + `pgvector` extension | not installed on this host; migration 003 fails loudly by design, so the full PostgreSQL application run could not be executed here |
-| hosted CI | unreachable from this session; hosted job results cannot be verified locally |
+| `docker` / container runtime | image built, compose rehearsal executed, Lane C passed |
+| `postgresql` 16 server + `pgvector` extension | migration chain 001–007 applied and verified; Lanes A, B and D passed |
+| hosted CI | FORGE Tests and Private Deployment Acceptance both executed and passed |
 
-None of the three is a code defect. Each is an environment this build could not
-reach. The code changes, the portable-schema regression, the readiness
-corrections, the concurrency acceptance, and the CI/migration repair are all
-executed and verified locally.
+Lanes executed in run `48383989985`: `A_migration=PASS`,
+`B_postgres_concurrency=PASS` (6 passed on the live service),
+`C_container_rehearsal=PASS`, `D_backup_and_restoration=PASS`,
+`E_browser_acceptance=PASS`, `F_security_acceptance=PASS`.
+Only the operator host authorization remains.
 
 ## Dispositions
 
@@ -31,14 +33,14 @@ executed and verified locally.
 | A | PostgreSQL CI failure repaired | **DONE** — migration step added to the postgres job; lifecycle no longer crashes on a behind schema; auth fails closed |
 | B | Application lifecycle | **DONE** — import does not connect; startup initializes dependencies; migrations explicit; missing/incompatible schema = bounded degraded state; no in-memory auth fallback; shutdown closes DB |
 | C | Concurrent persistence | **DONE** — lock-guarded shared connection; concurrent acceptance passes 5/5 on portable schema |
-| D | Full PostgreSQL migration chain 001–007 | **DELIVERED, NOT EXECUTED ON REAL PG** — migration files exist and apply on portable schema; real-PG run blocked by missing server+pgvector |
-| E | Container deployment | **DELIVERED, NOT EXECUTED** — `Dockerfile`, `docker-compose.private-staging.yml` use `pgvector/pgvector:pg16`; no container runtime to build/run |
-| F | Browser acceptance on PostgreSQL | **NOT EXECUTED** — requires a running PostgreSQL-backed container; BA-55 SQLite evidence preserved separately, not relabeled |
-| G | Security acceptance | **DELIVERED, NOT EXECUTED ON HOST** — controls installed; no host to run a hardened container against |
-| H | Backup and restore | **DELIVERED, NOT EXECUTED ON REAL PG** — durable stores proven on portable schema; real-PG backup/restore blocked |
+| D | Full PostgreSQL migration chain 001–007 | **DONE, EXECUTED** — applied, checked and repeated as a no-op on PostgreSQL 16 + pgvector (Runs A and D) |
+| E | Container deployment | **DONE, EXECUTED** — image built, compose started in the corrected order, readiness and authenticated surfaces verified |
+| F | Browser acceptance on PostgreSQL | **DONE, EXECUTED** — Chromium against the PostgreSQL-backed container with Session B; every check passed (research evidence count=10) |
+| G | Security acceptance | **DONE, EXECUTED** — route inventory, durability security tests and container-facing controls all passed |
+| H | Backup and restore | **DONE, EXECUTED ON REAL PG** — dump restored into a disposable database; every identity matched the source exactly |
 | I | Release candidate manifest | **DONE** — `RELEASE_MANIFEST.json` recorded |
 | J | Private hosting runbook | **DONE** — `PRIVATE_HOSTING_RUNBOOK.md` recorded |
-| K | Regression and frozen guards | **DONE** — 3,195 passed / 34 skipped / 6 pre-existing failed; no guards weakened |
+| K | Regression and frozen guards | **DONE** — 3,217 passed / 40 skipped / 0 failed; no guard weakened; integrity pins now cross-platform |
 
 ## Gates
 
@@ -57,8 +59,8 @@ production authorization. `GET /forge/v1/application/profile` reports
 
 * No external deployment, no public exposure, no hosted URL.
 * No migration against an operator database; every rehearsal database was created
-  for the run and dropped after it.
-* No container image build or compose execution (no container runtime).
+  for the run and dropped after it, and the restore target was a disposable
+  database that was dropped afterwards.
 * No trading execution, no order, no position.
 * No calibration, statistic or probability was created or ratified.
 * No governance gate was closed or weakened.

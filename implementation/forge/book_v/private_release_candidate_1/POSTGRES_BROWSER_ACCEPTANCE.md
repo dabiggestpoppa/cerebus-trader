@@ -1,11 +1,14 @@
-# Postgres browser acceptance — not executed
+# Postgres browser acceptance — executed
 
 ## Status
 
-**NOT EXECUTED on this host.** Browser acceptance against the actual
-PostgreSQL-backed (containerized) application requires a running PostgreSQL 16 +
-pgvector server, a container runtime, and a browser toolchain (Playwright). None
-are available on this build host.
+**EXECUTED in BA-56 R6.** Lane E ran Chromium (Playwright) against the
+PostgreSQL-backed private-staging container with an independent Session B
+credential and passed every check, including
+`research inventory carries evidence count=10`. Hosted run `48383989985`,
+commit `767197e`; receipt `E_browser_acceptance=PASS`.
+
+## R5 record (not executed on the R5 build host)
 
 ## What must be demonstrated (deferred to hosted container acceptance lane)
 

@@ -33,7 +33,22 @@ actually exercises the lock-guarded boundary instead of letting threads
 interleave on an unguarded shared connection. This strengthens, not weakens, the
 test; the assertions (exactly one winner/survivor) are unchanged.
 
-## Additional concurrency coverage required (not executed on real PostgreSQL)
+## Additional concurrency coverage (executed on real PostgreSQL in BA-56 R6)
+
+**BA-56 R6 status: EXECUTED AND PASSED.** Hosted run `48383989985`
+(commit `767197e`) executed every lane on a real container against real
+PostgreSQL 16 + pgvector; the receipt index recorded
+`A_migration=PASS, B_postgres_concurrency=PASS, C_container_rehearsal=PASS,
+D_backup_and_restoration=PASS, E_browser_acceptance=PASS,
+F_security_acceptance=PASS`.
+
+Lane B executed all six PostgreSQL concurrency tests on the live service and
+reported `6 passed`: duplicate creation, failed-transaction rollback,
+concurrent snapshot publication, concurrent session revocation and
+AutoCommit transaction ownership, plus concurrent status transitions.
+The hosted full-suite `postgres` job also ran them (`3252 passed`).
+
+## Additional concurrency coverage required (R5 record: not executed on real PostgreSQL)
 
 * Concurrent authenticated reads.
 * Concurrent snapshot publication (duplicate identity, conflicting digest).

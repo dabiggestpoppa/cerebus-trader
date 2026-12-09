@@ -2,8 +2,8 @@
   "build": "BA-56",
   "created_at": "2026-12-09T00:00:00+00:00",
   "engine": "sqlite (portable schema; real-PG receipt deferred)",
-  "receipt_status": "PORTABLE_SCHEMA_PROOF_ONLY",
-  "note": "Real PostgreSQL backup/restore not executed on this host (no PostgreSQL server, no Docker). The durable stores (snapshots, sessions, corpus generations, observations) are implemented over the same SQL connection and were proven on portable schema. Receipt below is the BA-55 portable-schema reference retained for continuity.",
+  "receipt_status": "EXECUTED_ON_REAL_POSTGRESQL_IN_BA56_R6",
+  "note": "BA-56 R6 executed the real-PostgreSQL backup/restore in Lane D of hosted run 48383989985 (commit 767197e): the acceptance database was dumped with pg_dump 16, restored into a disposable database, every identity compared equal to the source, and the disposable database was dropped. The BA-55 portable-schema receipt below is retained for continuity, not relabelled.",
   "integrity": {
     "corpus_generation_restored": "CGEN.384739e9035f87b1d45718ab",
     "session_id_restored": true,
@@ -16,6 +16,19 @@
   "rehearsal_database_retained": false,
   "restore_database": "cerebus_ba55_restore",
   "restore_database_dropped": true,
+  "ba56_r6_receipt": {
+    "hosted_run": "48383989985",
+    "source_sha": "767197e5c7a0488c37fbbcfc57a37dc264e4a304",
+    "result": "PASS",
+    "migration_chain": [1, 2, 3, 4, 5, 6, 7],
+    "comparisons": [
+      "canonical_record",
+      "revoked_session_state",
+      "corpus_generation_identity",
+      "model_snapshot",
+      "market_observation_identity"
+    ]
+  },
   "rows_written": {
     "artifacts": 0,
     "canonical_objects": 0,
