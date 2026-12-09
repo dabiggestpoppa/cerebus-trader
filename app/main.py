@@ -16,6 +16,7 @@ from app.forge.service.operating_profile import (
     profile_from_environment,
     rules_for,
 )
+from app.forge.service.security import install_error_envelopes, install_security
 from app.forge.service.routes import create_forge_router
 from app.forge.frontend.server import router as frontend_router, static_router as frontend_static_router
 from app.state_engine import get_engine, reset_engine
@@ -42,6 +43,13 @@ app = FastAPI(
     redoc_url="/redoc" if _PROFILE_RULES.debug_surfaces_enabled else None,
     openapi_url="/openapi.json" if _PROFILE_RULES.debug_surfaces_enabled else None,
 )
+
+# BA-55 §14 / BA-56 §8: security controls (admission, body bound, rate,
+# headers, safe envelopes) are installed at import time so middleware is
+# registered before the application starts.  Body and rate settings are
+# resolved lazily from the composition on each request.
+install_security(app)
+install_error_envelopes(app)
 
 
 def _build_audit_persistence(forge_config):
@@ -149,20 +157,12 @@ def _attach_connected_surfaces() -> None:
     from app.forge.service.ask_routes import create_ask_router
     from app.forge.service.market_routes import create_market_router
     from app.forge.service.models_routes import create_models_router
-    from app.forge.service.security import install_error_envelopes, install_security
-
     composition = build_app_composition(profile=_OPERATING_PROFILE)
     # One composition is the single authority for the whole application; it is
     # reachable from the app object so verification can prove that nothing else
     # builds a second identity or a second persistence port.
     app.state.forge_composition = composition
     app.state.forge_profile = composition.profile
-
-    # BA-55 §14: admission control for legacy surfaces, body/rate bounds,
-    # security headers and safe error envelopes.  All of it is profile-driven;
-    # DEVELOPMENT keeps the previous behaviour.
-    install_security(app, settings=composition.security)
-    install_error_envelopes(app)
 
     app.include_router(create_ask_router(bundle=composition.ask))
     app.include_router(
@@ -199,8 +199,9 @@ def _attach_connected_surfaces() -> None:
 
 # Attach FORGE service skeleton at application startup.
 _attach_forge_router()
-# BA-54: one composition, one authority, all connected surfaces.
-_attach_connected_surfaces()
+# BA-54 connected surfaces (Ask, Markets, Models, Research) are attached
+# on FastAPI startup, not at import: importing the application must not
+# connect to an operator database before its schema is ready.
 
 
 @app.on_event("startup")
@@ -209,6 +210,16 @@ async def startup():
     Path("logs/screenshots").mkdir(parents=True, exist_ok=True)
     get_engine()
     logger.info("CEREBUS Signal Guard started. Position: %s", get_engine().get_position())
+    # BA-54: build the single composition and its durable dependencies on
+    # startup so import stays free of operator-database connections.
+    _attach_connected_surfaces()
+
+@app.on_event("shutdown")
+async def shutdown():
+    composition = getattr(app.state, "forge_composition", None)
+    if composition is not None and composition.database is not None:
+        composition.database.close()
+    logger.info("CEREBUS Signal Guard shut down.")
 
 
 # ---------------------------------------------------------------------------

@@ -669,34 +669,37 @@ class TestScopeAndReproducibility:
     def test_no_new_public_corpus_route(self) -> None:
         from app.main import app as fastapi_app
 
-        route_paths = {getattr(r, "path", "") for r in fastapi_app.routes}
-        forbidden_prefixes = (
-            "/forge/v1/corpus",
-            "/forge/v1/claims",
-            "/forge/v1/evidence",
-            "/forge/v1/setups",
-            "/forge/v1/artifacts",
-            "/corpus",
-            "/claims",
-            "/evidence",
-            "/setups",
-            "/artifacts",
-        )
-        # This bloc creates truth, not product presentation: none of the
-        # forbidden public corpus surfaces may exist.
-        for path in route_paths:
-            for prefix in forbidden_prefixes:
-                assert not path.startswith(prefix), path
-        # BA-54 adds a models and a research surface.  They are not "public
-        # corpus routes": both are authenticated and capability-gated, so the
-        # governance property this test protects still holds.  Prove it rather
-        # than assume it.
+        # BA-56 §2: the connected surfaces (models, research) are registered
+        # at FastAPI startup, not at import, so the TestClient context must
+        # be entered to run startup before inspecting the route table.
         from fastapi.testclient import TestClient
 
-        client = TestClient(fastapi_app)
-        for path in ("/forge/v1/models", "/forge/v1/research"):
-            assert path in route_paths
-            assert client.get(path).status_code == 401, path
+        with TestClient(fastapi_app) as client:
+            route_paths = {getattr(r, "path", "") for r in fastapi_app.routes}
+            forbidden_prefixes = (
+                "/forge/v1/corpus",
+                "/forge/v1/claims",
+                "/forge/v1/evidence",
+                "/forge/v1/setups",
+                "/forge/v1/artifacts",
+                "/corpus",
+                "/claims",
+                "/evidence",
+                "/setups",
+                "/artifacts",
+            )
+            # This bloc creates truth, not product presentation: none of the
+            # forbidden public corpus surfaces may exist.
+            for path in route_paths:
+                for prefix in forbidden_prefixes:
+                    assert not path.startswith(prefix), path
+            # BA-54 adds a models and a research surface.  They are not "public
+            # corpus routes": both are authenticated and capability-gated, so the
+            # governance property this test protects still holds.  Prove it rather
+            # than assume it.
+            for path in ("/forge/v1/models", "/forge/v1/research"):
+                assert path in route_paths
+                assert client.get(path).status_code == 401, path
 
     def test_reproducible_from_clean_state(self) -> None:
         gateway_a = _fresh_gateway()

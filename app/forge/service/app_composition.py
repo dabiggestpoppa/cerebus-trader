@@ -455,11 +455,21 @@ def build_app_composition(
 
     # -- ask ---------------------------------------------------------------
     snapshot_provider = MaterializedSnapshotProvider(store=snapshot_store, feed=feed)
+    provision_dev_operator = rules.dev_operator_permitted
+    if (
+        rules.dev_operator_permitted
+        and rules.durable_persistence_required
+        and not durable_ready
+    ):
+        provision_dev_operator = False
+        notes.append(
+            "development operator not provisioned: durable persistence is not ready"
+        )
     ask = build_bundle(
         corpus=corpus,
         store=gateway,
         snapshot_provider=snapshot_provider,
-        provision_dev_operator=rules.dev_operator_permitted,
+        provision_dev_operator=provision_dev_operator,
     )
 
     # -- observations ------------------------------------------------------

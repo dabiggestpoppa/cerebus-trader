@@ -47,8 +47,12 @@ PROTECTED_PATHS = (
 @pytest.fixture(scope="module")
 def mounted():
     app = main_module.app
-    composition = app.state.forge_composition
-    return app, composition, TestClient(app)
+    # BA-56 §2: the composition is built at FastAPI startup, not at
+    # import, so the TestClient context must be entered to run startup
+    # before forge_composition is available on app.state.
+    with TestClient(app) as client:
+        composition = app.state.forge_composition
+        yield app, composition, client
 
 
 @pytest.fixture(scope="module")
