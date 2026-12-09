@@ -29,7 +29,7 @@ pins, raw hashes here bind the exact committed blobs as checked out).
 
 `app/forge/service/__init__.py` — `29dc73d4c683bb6acd95e913bd4fbe3ff8155e9ede32070d3ec70a1c3d2b5344`
 `app/forge/service/container.py` — `4fd691e7105c13feab5bf20e77a0448fe9da41bc0cad4b274738efb7f2306087`
-`app/forge/service/lifecycle.py` — `f45e31e960c4edaa9d6ddcb7ad3b0ac29014f35bd9e86580e02f673afbefcc11`
+`app/forge/service/lifecycle.py` — `16531c1f901417007b7341abcd8596b10ff9be11cedf40fc7ce787a7034b0797`
 `app/forge/service/routes.py` — `145757e0f2b19e76e2274018075c4b0fa7f0642498d4580e7e5fa8ec33d190af`
 `app/forge/service/health.py` — `eb0a2c7e8804d157584e01ce88fef5a25f8d4c35c1a52bc76fb6e04c840fe30c`
 `app/forge/service/errors.py` — `1fa98f0d4fee026d18dc43eba3754c7a103b5e786ac87916c6424b1dd6f6ef27`
@@ -44,7 +44,7 @@ pins, raw hashes here bind the exact committed blobs as checked out).
 `app/forge/persistence/records.py` — `3ace3ea2401a3b51275b85c13f2812420c49d05b3002be4f57b513b88a6a08a8`
 `app/forge/persistence/memory.py` — `5d52647fe763044f4079326039777f94f0353b428334cb775061fde7ea116937`
 `app/forge/persistence/sql/__init__.py` — `966334c74ff51b1ed87c468b73740b8fbad50ef4aae6122762530de2cc6f802e`
-`app/forge/persistence/sql/gateway.py` — `4e5b3cfbedf6ce919b59cf620df0722ed2894a681c558d83697d86c7c1406d72`
+`app/forge/persistence/sql/gateway.py` — `641217279a217bbfbefd798946b18696404722e70071aab5e0e24d3e5cfcda0e`
 `app/forge/persistence/sql/migrations.py` — `8d26bc026c47196e5713d4f3745b417e9580663bf3c12a473e8b99126d8339b9`
 `app/forge/persistence/sql/001_initial_schema.sql` — `d91c2ea2ec45de5f89f64b56acab80316339f68a53fd28a88c3c7ea0b7662f14`
 `app/forge/persistence/sql/002_identity_session.sql` — `c575f91d3fcb572cdc3b7744cbd97ba3b116401816f75d8764035cb0deaa194d`

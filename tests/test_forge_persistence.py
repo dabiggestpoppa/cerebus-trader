@@ -12,8 +12,14 @@ suite stays runnable in the repository's established CI environment.
 from __future__ import annotations
 
 import importlib.util
+import os
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
+
+from sqlalchemy import text
 
 from app.forge.canonical import (
     CanonicalId,
@@ -47,6 +53,8 @@ from app.forge.persistence.records import (
 from app.forge.provenance import Artifact, ArtifactClass, SourceState, classify_support
 
 SQLA_AVAILABLE = importlib.util.find_spec("sqlalchemy") is not None
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def _obj(
@@ -887,7 +895,322 @@ class TestMigrations:
 
 
 # ---------------------------------------------------------------------------
-# P — security
+# R — migration CLI exit-code acceptance
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.skipif(not SQLA_AVAILABLE, reason="SQLAlchemy not installed")
+class TestMigrationCLI:
+    """Exit-code acceptance for ``python -m app.forge.persistence.sql.migrate``.
+
+    Conventional semantics: 0 for a successful application and a verified
+    current schema (APPLIED or NOOP, both reported in the structured outcome
+    line); nonzero for failure or an incompatible schema.
+    """
+
+    CLI = [sys.executable, "-m", "app.forge.persistence.sql.migrate"]
+
+    def _run_cli(self, *args: str, url: str) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [*self.CLI, *args, "--url", url],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            env={**os.environ, "PYTHONPATH": "."},
+            timeout=120,
+        )
+
+    def _temp_sqlite_url(self, tmp_path) -> str:
+        return f"sqlite:///{tmp_path / 'forge.db'}"
+
+    def test_fresh_successful_migration(self, tmp_path) -> None:
+        url = self._temp_sqlite_url(tmp_path)
+        result = self._run_cli("--apply", url=url)
+        assert result.returncode == 0, result.stderr
+        assert "outcome=APPLIED" in result.stdout
+        assert "compatibility_after=OK" in result.stdout
+
+    def test_repeated_successful_noop(self, tmp_path) -> None:
+        url = self._temp_sqlite_url(tmp_path)
+        first = self._run_cli("--apply", url=url)
+        assert first.returncode == 0, first.stderr
+        assert "outcome=APPLIED" in first.stdout
+        second = self._run_cli("--apply", url=url)
+        assert second.returncode == 0, second.stderr
+        assert "outcome=CURRENT" in second.stdout
+        assert "compatibility_after=OK" in second.stdout
+
+    def test_incompatible_schema_reports_nonzero(self, tmp_path) -> None:
+        # Leave the schema deliberately BEHIND: apply only 001/002 through the
+        # gateway, then ask the CLI to check compatibility.
+        from sqlalchemy import create_engine
+
+        from app.forge.persistence.sql.gateway import SqlAlchemyPersistenceGateway
+        from app.forge.persistence.sql.migrations import split_sql_statements
+
+        url = self._temp_sqlite_url(tmp_path)
+        engine = create_engine(url)
+        connection = engine.connect()
+        gateway = SqlAlchemyPersistenceGateway(connection)
+        runner = gateway._runner
+        for migration in runner.applicable_migrations():
+            if migration.version <= 2:
+                for statement in split_sql_statements(migration.sql):
+                    connection.execute(text(statement))
+                connection.execute(
+                    text(
+                        "INSERT INTO forge_schema_migrations (version, identity) "
+                        "VALUES (:v, :i)"
+                    ),
+                    {"v": migration.version, "i": migration.identity},
+                )
+        connection.commit()
+        connection.close()
+        engine.dispose()
+
+        # --check on a BEHIND schema must report nonzero (2).
+        result = self._run_cli("--check", url=url)
+        assert result.returncode == 2, result.stdout + result.stderr
+        assert "compatibility_before=BEHIND" in result.stdout
+
+    def test_backend_unavailable_returns_nonzero(self) -> None:
+        # A PostgreSQL URL to an unreachable host is a backend error → exit 3.
+        result = self._run_cli(
+            "--apply",
+            url="postgresql+psycopg2://forge:forge@127.0.0.1:59999/forge_test",
+        )
+        assert result.returncode == 3, result.stdout + result.stderr
+
+    def test_failed_migration_returns_nonzero(self) -> None:
+        # A URL whose database cannot be opened is a backend error → exit 3.
+        result = self._run_cli("--apply", url="sqlite:////nonexistent-dir/forge.db")
+        assert result.returncode == 3, result.stdout + result.stderr
+
+
+# ---------------------------------------------------------------------------
+# S — transition_status compare-and-set acceptance
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.skipif(not SQLA_AVAILABLE, reason="SQLAlchemy not installed")
+class TestTransitionStatus:
+    """Acceptance for the repaired ``transition_status`` compare-and-set.
+
+    Reads the persisted version in every valid branch, performs an atomic
+    compare-and-set update, verifies the affected row count, and never lets a
+    stale concurrent writer report success.
+    """
+
+    def _gateway(self):
+        engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
+        connection = engine.connect()
+        lock = threading.RLock()
+        gw = SqlAlchemyPersistenceGateway(connection, lock=lock)
+        gw.apply_migrations()
+        return gw, engine
+
+    def test_transition_without_expected_version(self) -> None:
+        gw, engine = self._gateway()
+        try:
+            gw.create_object(_record(_obj(cid="MOD.TS.NOEXPECT.V1")))
+            result = gw.transition_status("MOD.TS.NOEXPECT.V1", "PARKED")
+            assert result.operation == "TRANSITION"
+            assert result.persisted_version == 2
+            stored = gw.get_object("MOD.TS.NOEXPECT.V1")
+            assert stored is not None
+            assert stored.status.value == "PARKED"
+        finally:
+            engine.dispose()
+
+    def test_transition_with_correct_version(self) -> None:
+        gw, engine = self._gateway()
+        try:
+            gw.create_object(_record(_obj(cid="MOD.TS.CORRECT.V1")))
+            current = gw._object_version("MOD.TS.CORRECT.V1")
+            result = gw.transition_status(
+                "MOD.TS.CORRECT.V1", "PARKED", expected_version=current
+            )
+            assert result.persisted_version == current + 1
+            stored = gw.get_object("MOD.TS.CORRECT.V1")
+            assert stored.status.value == "PARKED"
+        finally:
+            engine.dispose()
+
+    def test_transition_with_stale_expected_version(self) -> None:
+        gw, engine = self._gateway()
+        try:
+            gw.create_object(_record(_obj(cid="MOD.TS.STALE.V1")))
+            version = gw._object_version("MOD.TS.STALE.V1")
+            # A competing writer advances the version first (OBSERVED -> CANDIDATE).
+            gw.transition_status("MOD.TS.STALE.V1", "CANDIDATE")
+            # The stale writer's target (CANDIDATE -> VALIDATED) is legal from
+            # the current status, so it reaches the version check and loses.
+            with pytest.raises(StaleWriteConflict):
+                gw.transition_status(
+                    "MOD.TS.STALE.V1", "VALIDATED", expected_version=version
+                )
+        finally:
+            engine.dispose()
+
+    def test_transition_missing_object(self) -> None:
+        gw, engine = self._gateway()
+        try:
+            with pytest.raises(ObjectNotFound):
+                gw.transition_status("MOD.TS.MISSING.V1", "PARKED")
+        finally:
+            engine.dispose()
+
+    def test_transition_invalid_transition_rejected(self) -> None:
+        gw, engine = self._gateway()
+        try:
+            gw.create_object(
+                _record(_obj(cid="MOD.TS.INVALID.V1", status=EvidenceStatus.VALIDATED))
+            )
+            with pytest.raises(IllegalStatusTransition):
+                gw.transition_status("MOD.TS.INVALID.V1", "CANDIDATE")
+        finally:
+            engine.dispose()
+
+    def test_concurrent_conflicting_transition_one_winner(self) -> None:
+        gw, engine = self._gateway()
+        try:
+            cid = "MOD.TS.CONC.V1"
+            gw.create_object(_record(_obj(cid=cid, status=EvidenceStatus.OBSERVED)))
+            version = gw._object_version(cid)
+
+            # Every worker targets PARKED: legal from OBSERVED, and still legal
+            # (as a no-op) once another worker has parked the object, so each
+            # loser reaches the version check rather than being rejected by
+            # transition validation.
+            results = []
+            errors = []
+
+            def worker() -> None:
+                try:
+                    r = gw.transition_status(cid, "PARKED", expected_version=version)
+                    results.append(r.persisted_version)
+                except Exception as exc:  # StaleWriteConflict for losers
+                    errors.append(exc)
+
+            threads = [threading.Thread(target=worker) for _ in range(3)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+
+            # Exactly one winner; the other two stale writers lose.
+            assert len(results) == 1, f"expected exactly one winner, got {results}"
+            assert len(errors) == 2, f"expected exactly two losers, got {errors}"
+            assert all(isinstance(e, StaleWriteConflict) for e in errors)
+
+            # Committed state matches the winner exactly.
+            stored = gw.get_object(cid)
+            assert stored is not None
+            assert stored.status.value == "PARKED"
+            assert gw._object_version(cid) == results[0]
+        finally:
+            engine.dispose()
+
+
+# ---------------------------------------------------------------------------
+# T — PostgreSQL-backed concurrency acceptance (runs in CI Lane B only)
+# ---------------------------------------------------------------------------
+
+
+PG_URL = os.getenv("FORGE_TEST_DATABASE_URL", "")
+
+
+@pytest.mark.skipif(
+    not SQLA_AVAILABLE or not PG_URL,
+    reason="PostgreSQL concurrency acceptance requires SQLAlchemy and FORGE_TEST_DATABASE_URL",
+)
+class TestSqlConcurrencyPostgres:
+    """Genuinely PostgreSQL-backed concurrent acceptance (CI Lane B).
+
+    Each writer uses its own connection against the live PostgreSQL service.
+    The acceptance receipt asserts the observed engine is postgresql.
+    SQLite is never substituted for this lane.
+    """
+
+    def _gateway(self):
+        from sqlalchemy import create_engine
+
+        from app.forge.persistence.sql.gateway import SqlAlchemyPersistenceGateway
+
+        engine = create_engine(PG_URL, isolation_level="AUTOCOMMIT")
+        connection = engine.connect()
+        gw = SqlAlchemyPersistenceGateway(connection)
+        gw.apply_migrations()
+        connection.commit()
+        return gw, engine
+
+    def _assert_postgres_engine(self, gw) -> None:
+        dialect = getattr(getattr(gw._connection, "dialect", None), "name", None)
+        assert dialect == "postgresql", f"expected postgresql engine, got {dialect!r}"
+
+    def test_postgres_concurrent_transitions_exactly_one_winner(self) -> None:
+        gw, engine = self._gateway()
+        try:
+            self._assert_postgres_engine(gw)
+            cid = "MOD.PGCONC.V1"
+            gw.create_object(_record(_obj(cid=cid, status=EvidenceStatus.OBSERVED)))
+            connection = gw._connection
+            row = connection.execute(
+                text("SELECT persisted_version FROM canonical_objects WHERE canonical_id = :cid"),
+                {"cid": cid},
+            ).first()
+            version = int(row[0])
+
+            results = []
+            errors = []
+
+            def worker() -> None:
+                # Each worker checks out its OWN connection from the pool so
+                # this is real PostgreSQL concurrency, not a shared lock.
+                from sqlalchemy import create_engine as _ce
+
+                eng = _ce(PG_URL, isolation_level="AUTOCOMMIT")
+                conn = eng.connect()
+                try:
+                    worker_gw = SqlAlchemyPersistenceGateway(conn)
+                    r = worker_gw.transition_status(
+                        cid, "PARKED", expected_version=version
+                    )
+                    results.append(r.persisted_version)
+                except Exception as exc:  # StaleWriteConflict for losers
+                    errors.append(exc)
+                finally:
+                    conn.close()
+                    eng.dispose()
+
+            threads = [threading.Thread(target=worker) for _ in range(4)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+
+            assert len(results) == 1, f"expected exactly one winner, got {results}"
+            assert len(errors) == 3, f"expected exactly three losers, got {errors}"
+            assert all(isinstance(e, StaleWriteConflict) for e in errors)
+
+            stored = gw.get_object(cid)
+            assert stored is not None
+            assert stored.status.value == "PARKED"
+
+            # Independent connection verification after commit.
+            eng2 = create_engine(PG_URL)
+            conn2 = eng2.connect()
+            try:
+                gw2 = SqlAlchemyPersistenceGateway(conn2)
+                verified = gw2.get_object(cid)
+                assert verified is not None
+                assert verified.status.value == "PARKED"
+                assert gw2._object_version(cid) == results[0]
+            finally:
+                conn2.close()
+                eng2.dispose()
+        finally:
+            engine.dispose()
 # ---------------------------------------------------------------------------
 
 
@@ -969,42 +1292,46 @@ class TestSecurity:
 
         from app.main import app
 
-        client = TestClient(app)
-        routes = {getattr(route, "path", "") for route in app.routes}
-        forge_routes = {p for p in routes if str(p).startswith("/forge/")}
-        assert forge_routes == {
-            "/forge/v1/health",
-            "/forge/v1/ready",
-            "/forge/v1/meta",
-            # BA-51 admission (connected_ask_api_1 ADMISSION_AMENDMENT.md
-            # §3 A-51.1). The /ask surface exposes no object, artifact, SQL or
-            # corpus route; those are asserted absent below.
-            "/forge/v1/ask",
-            "/forge/v1/ask/readiness",
-            "/forge/v1/markets",
-            "/forge/v1/markets/{instrument_id}",
-            "/forge/v1/markets/{instrument_id}/bars",
-            "/forge/v1/markets/readiness",
-            # BA-54: models + canonical research surfaces (authenticated,
-            # capability-gated; readiness is the only anonymous path).
-            "/forge/v1/models",
-            "/forge/v1/models/readiness",
-            "/forge/v1/models/{model_id}",
-            "/forge/v1/models/{model_id}/snapshot",
-            "/forge/v1/research",
-            "/forge/v1/research/statistics",
-            "/forge/v1/research/{evidence_id}",
-            "/forge/v1/ask/session/verify",
-            # BA-55 authorized additive operations surface (readiness, profile
-            # and self-revocation). Any other path still fails this equality.
-            "/forge/v1/application/readiness",
-            "/forge/v1/application/profile",
-            "/forge/v1/session/revoke",
-        }
-        # A few representative forbidden routes must not exist.
-        for forbidden in ("/forge/v1/objects", "/forge/v1/artifacts", "/forge/v1/sql", "/forge/v1/corpus"):
-            assert forbidden not in routes
-            assert client.get(forbidden).status_code == 404
+        # Explicitly establish the application lifespan: enter the TestClient
+        # context so startup attaches the connected surfaces (ask, markets,
+        # models, research, application).  Reading app.routes before startup
+        # would observe only the import-time FORGE skeleton routes.
+        with TestClient(app) as client:
+            routes = {getattr(route, "path", "") for route in app.routes}
+            forge_routes = {p for p in routes if str(p).startswith("/forge/")}
+            assert forge_routes == {
+                "/forge/v1/health",
+                "/forge/v1/ready",
+                "/forge/v1/meta",
+                # BA-51 admission (connected_ask_api_1 ADMISSION_AMENDMENT.md
+                # §3 A-51.1). The /ask surface exposes no object, artifact, SQL or
+                # corpus route; those are asserted absent below.
+                "/forge/v1/ask",
+                "/forge/v1/ask/readiness",
+                "/forge/v1/markets",
+                "/forge/v1/markets/{instrument_id}",
+                "/forge/v1/markets/{instrument_id}/bars",
+                "/forge/v1/markets/readiness",
+                # BA-54: models + canonical research surfaces (authenticated,
+                # capability-gated; readiness is the only anonymous path).
+                "/forge/v1/models",
+                "/forge/v1/models/readiness",
+                "/forge/v1/models/{model_id}",
+                "/forge/v1/models/{model_id}/snapshot",
+                "/forge/v1/research",
+                "/forge/v1/research/statistics",
+                "/forge/v1/research/{evidence_id}",
+                "/forge/v1/ask/session/verify",
+                # BA-55 authorized additive operations surface (readiness, profile
+                # and self-revocation). Any other path still fails this equality.
+                "/forge/v1/application/readiness",
+                "/forge/v1/application/profile",
+                "/forge/v1/session/revoke",
+            }
+            # A few representative forbidden routes must not exist.
+            for forbidden in ("/forge/v1/objects", "/forge/v1/artifacts", "/forge/v1/sql", "/forge/v1/corpus"):
+                assert forbidden not in routes
+                assert client.get(forbidden).status_code == 404
 
     def test_meta_does_not_leak_db_url(self) -> None:
         from fastapi.testclient import TestClient

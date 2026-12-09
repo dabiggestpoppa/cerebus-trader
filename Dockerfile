@@ -38,6 +38,8 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
     CMD curl -fsS http://127.0.0.1:8000/forge/v1/application/readiness || exit 1
 
-# Loopback-only application binding: the service is reachable only through
-# the loopback-published compose port, never on all interfaces.
-CMD ["uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000"]
+# Container-interface application binding: Docker port forwarding publishes
+# the loopback-mapped compose port (127.0.0.1:8443:8000) on the host, so the
+# application must listen on the container interface (0.0.0.0) for the
+# forwarder to reach it.  This is not public exposure.
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

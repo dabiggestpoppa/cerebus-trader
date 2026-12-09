@@ -358,18 +358,32 @@ class SqlAlchemyPersistenceGateway:
                 raise IllegalStatusTransition(
                     canonical_id, record_status_value, target_status
                 ) from exc
-            if expected_version is not None:
-                current = int(row["persisted_version"])
-                if expected_version != current:
-                    raise StaleWriteConflict(canonical_id, expected_version)
+            # Read the persisted version in EVERY valid branch (not only when
+            # an expected version is supplied) so the UnboundLocalError on
+            # current is gone and the compare-and-set is always grounded in
+            # the observed version.
+            current = int(row["persisted_version"])
+            if expected_version is not None and expected_version != current:
+                raise StaleWriteConflict(canonical_id, expected_version)
             new_version = current + 1
-            self._exec_locked(
+            result = self._exec_locked(
                 text(
                     "UPDATE canonical_objects SET status = :status, persisted_version = :pv,"
                     " updated_at = CURRENT_TIMESTAMP WHERE canonical_id = :cid"
+                    " AND persisted_version = :current"
                 ),
-                {"status": target.value, "pv": new_version, "cid": canonical_id},
+                {
+                    "status": target.value,
+                    "pv": new_version,
+                    "cid": canonical_id,
+                    "current": current,
+                },
             )
+            # Atomic compare-and-set: a stale concurrent writer that already
+            # advanced persisted_version matches no row, so it must not report
+            # success.  Verify the affected row count.
+            if getattr(result, "rowcount", 0) == 0:
+                raise StaleWriteConflict(canonical_id, expected_version or current)
             return WriteResult("TRANSITION", canonical_id, new_version)
         finally:
             if self._lock is not None:

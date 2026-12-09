@@ -63,6 +63,15 @@ class AutoCommitPersistenceGateway:
         except Exception as exc:
             raise PersistenceUnavailable(type(exc).__name__) from None
 
+    def _rollback(self) -> None:
+        connection = getattr(self._inner, "_connection", None)
+        if connection is None:  # pragma: no cover - non-SQL implementation
+            return
+        try:
+            connection.rollback()
+        except Exception as exc:
+            raise PersistenceUnavailable(type(exc).__name__) from None
+
     def _deferring(self) -> bool:
         return bool(getattr(self._inner, "_in_transaction", False))
 
@@ -74,10 +83,27 @@ class AutoCommitPersistenceGateway:
             return attribute
 
         def _call(*args: Any, **kwargs: Any) -> Any:
-            result = attribute(*args, **kwargs)
+            lock = getattr(self._inner, "_lock", None)
             if name in WRITE_METHODS and not self._deferring():
-                self._commit()
-            return result
+                # Hold the lock across the write AND its commit so one
+                # request cannot commit another request's work, and so a
+                # failed write leaves the connection in a clean rolled-back
+                # state instead of a poisoned transaction.
+                if lock is not None:
+                    lock.acquire()
+                try:
+                    result = attribute(*args, **kwargs)
+                    self._commit()
+                    return result
+                except Exception:
+                    # A failed write poisons the connection; roll it back so
+                    # the connection stays usable for later requests.
+                    self._rollback()
+                    raise
+                finally:
+                    if lock is not None:
+                        lock.release()
+            return attribute(*args, **kwargs)
 
         return _call
 

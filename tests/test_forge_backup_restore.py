@@ -329,7 +329,7 @@ class TestBackupRestoreSmoke:
                 assert EXPECTED_TABLES <= restored["tables"]
                 assert restored["counts"] == source_before["counts"]
                 assert restored["hashes"] == source_before["hashes"]
-                assert restored["head"] == [1, 2, 3, 4]
+                assert restored["head"] == [1, 2, 3, 4, 5, 6, 7]
                 assert restored["vectors"] == source_before["vectors"]
 
                 # projection <-> canonical reconciliation in the restored DB

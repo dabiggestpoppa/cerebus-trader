@@ -69,7 +69,14 @@ def main(argv: list[str] | None = None) -> int:
         connection.commit()
         after = gateway.check_compatibility()
         print(f"outcome={outcome} compatibility_after={after}")
-        return 1 if outcome == "APPLIED" else (0 if after == "OK" else 2)
+        # Conventional exit semantics: 0 for a successful application and a
+        # verified-current schema (APPLIED or NOOP, both reported in the
+        # structured outcome line above); nonzero for failure or an
+        # incompatible schema.  APPLIED versus NOOP stays visible in the
+        # printed outcome identity.
+        if after != "OK":
+            return 2
+        return 0
     except SystemExit:
         raise
     except Exception as exc:  # redacted: class name only

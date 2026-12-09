@@ -10,12 +10,17 @@ on:
 # infrastructure. Synthetic acceptance data and authorized repository fixtures
 # only. No proprietary corpus transmitted. No external registry publish.
 # This lane is declared qualified only when it actually passes.
+#
+# Required CEREBUS_DB_* variables are provided below so Compose interpolation
+# (${CEREBUS_DB_USER}, ${CEREBUS_DB_PASSWORD}, ${CEREBUS_DB_NAME},
+# ${CEREBUS_PORT}) resolves without failing.
 
 jobs:
   private-deployment-acceptance:
     runs-on: ubuntu-latest
     services:
       postgres:
+        # Shared PostgreSQL service for Lanes A, B and D (localhost:5432).
         image: pgvector/pgvector:pg16
         env:
           POSTGRES_USER: forge
@@ -31,28 +36,42 @@ jobs:
     env:
       CEREBUS_PROFILE: PRIVATE_STAGING
       FORGE_ENVIRONMENT: staging
+      # Compose interpolation variables (private-staging compose file).
+      CEREBUS_DB_USER: forge
+      CEREBUS_DB_PASSWORD: forge_acceptance_password
+      CEREBUS_DB_NAME: forge_acceptance
+      CEREBUS_PORT: 8443
+      # Application / test database URLs (localhost:5432 job-level service).
       CEREBUS_DATABASE_URL: postgresql+psycopg2://forge:forge_acceptance_password@localhost:5432/forge_acceptance
       FORGE_DATABASE_URL: postgresql+psycopg2://forge:forge_acceptance_password@localhost:5432/forge_acceptance
-      CEREBUS_PORT: 8443
+      FORGE_TEST_DATABASE_URL: postgresql+psycopg2://forge:forge_acceptance_password@localhost:5432/forge_acceptance
+      FORGE_MIGRATION_COMPATIBILITY_REQUIRED: "1"
       CEREBUS_RATE_LIMIT_PER_MINUTE: "240"
       CEREBUS_MAX_BODY_BYTES: "1048576"
       CEREBUS_INFERENCE_MODE: DETERMINISTIC_LOCAL
     steps:
       # ------------------------------------------------------------------
-      # Lane A — migration (001-007 applied explicitly, no-op repeat)
+      # Common
       # ------------------------------------------------------------------
-      - name: Lane A · checkout
+      - name: checkout
         uses: actions/checkout@v4
-      - name: Lane A · setup python
+
+      - name: setup python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Lane A · install dependencies
+
+      - name: install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
+
+      # ------------------------------------------------------------------
+      # Lane A — migration (001-007 applied explicitly, compatibility, no-op)
+      # ------------------------------------------------------------------
       - name: Lane A · apply migrations 001-007
         run: python -m app.forge.persistence.sql.migrate --apply --url "${CEREBUS_DATABASE_URL}"
+
       - name: Lane A · verify compatibility (current) and repeat no-op
         run: |
           python -m app.forge.persistence.sql.migrate --check --url "${CEREBUS_DATABASE_URL}"
@@ -60,32 +79,35 @@ jobs:
           python -m app.forge.persistence.sql.migrate --check --url "${CEREBUS_DATABASE_URL}"
 
       # ------------------------------------------------------------------
-      # Lane B — concurrency (synthetic threads against the lock-guarded
-      #            SQL gateway over the live PostgreSQL service)
+      # Lane B — PostgreSQL concurrency (genuinely PostgreSQL-backed)
       # ------------------------------------------------------------------
-      - name: Lane B · concurrency acceptance
+      - name: Lane B · PostgreSQL concurrency acceptance
         run: |
-          python -m pytest -q -p no:cacheprovider tests/test_forge_persistence.py::TestSqlConcurrency
+          python -m pytest -q -p no:cacheprovider \
+            tests/test_forge_persistence.py::TestSqlConcurrencyPostgres
 
       # ------------------------------------------------------------------
-      # Lane C — container rehearsal (build image; one-shot migrate; start
-      #            app; readiness; restart; revocation persistence)
+      # Lane C — container rehearsal (build, migrate, start, exercise,
+      #            restart, revoke, persistence across restart)
       # ------------------------------------------------------------------
       - name: Lane C · build application image
-        run: |
-          docker build -t cerebus-private-staging:acceptance .
+        run: docker build -t cerebus-private-staging:acceptance .
 
-      - name: Lane C · apply migrations via one-shot migrate service
-        run: |
-          docker compose -f docker-compose.private-staging.yml --profile migrations run --rm migrate --apply
+      - name: Lane C · start Compose stack (postgres + app)
+        run: docker compose -f docker-compose.private-staging.yml up -d postgres app
 
-      - name: Lane C · verify schema compatibility
+      - name: Lane C · apply migrations explicitly via the predefined migrate service
         run: |
-          docker compose -f docker-compose.private-staging.yml --profile migrations run --rm migrate --check
+          # The `migrate` service command is predefined
+          # (python -m app.forge.persistence.sql.migrate --apply).  Run it as
+          # authored; do NOT replace it with a standalone --apply argument.
+          docker compose -f docker-compose.private-staging.yml --profile migrations run --rm migrate
 
-      - name: Lane C · start private-staging app
+      - name: Lane C · verify schema compatibility (no-op repeat)
         run: |
-          docker compose -f docker-compose.private-staging.yml up -d app
+          # Re-running the predefined migrate service is a no-op (exit 0,
+          # outcome=CURRENT, compatibility_after=OK) once the chain is applied.
+          docker compose -f docker-compose.private-staging.yml --profile migrations run --rm migrate
 
       - name: Lane C · verify operational readiness
         run: |
@@ -98,7 +120,46 @@ jobs:
           echo "readiness never became healthy" >&2
           exit 1
 
-      - name: Lane C · restart and verify session/snapshot continuity
+      - name: Lane C · provision operator (raw bearer token to /tmp/op.token)
+        run: |
+          # Provision inside the app container so it uses the container's own
+          # CEREBUS_DATABASE_URL (compose-internal postgres) and the app code.
+          # The raw bearer token is written to /tmp/op.token inside the
+          # container and read back in the next step.
+          docker compose -f docker-compose.private-staging.yml exec -T app \
+            python -m scripts.ba55_provision_operator provision \
+            --email op@example.invalid --role RESEARCH_ADMIN --ttl-minutes 120 \
+            --token-out /tmp/op.token
+
+      - name: Lane C · capture bearer token into environment
+        run: |
+          TOKEN="$(docker compose -f docker-compose.private-staging.yml exec -T app cat /tmp/op.token)"
+          if [ -z "$TOKEN" ]; then
+            echo "ERROR: failed to read operator bearer token" >&2
+            exit 1
+          fi
+          echo "TOKEN=$TOKEN" >> "$GITHUB_ENV"
+
+      - name: Lane C · exercise authenticated surfaces (Ask, Markets, Models, Research)
+        run: |
+          AUTH="-H Authorization: Bearer $TOKEN"
+          BASE="http://127.0.0.1:8443"
+          for path in /forge/v1/ask/session/verify /forge/v1/markets /forge/v1/models /forge/v1/research; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" $AUTH "$BASE$path")
+            echo "$path -> $code"
+            [ "$code" = "200" ] || { echo "ERROR: $path returned $code" >&2; exit 1; }
+          done
+          # Publish a fixture snapshot via Ask and record identity + digest.
+          ASK="$(curl -s -X POST $AUTH -H "Content-Type: application/json" \
+            -d '{"query":"What structural levels are defined by the gold game model on XAUUSD?"}' \
+            "$BASE/forge/v1/ask")"
+          SNAPSHOT_ID="$(echo "$ASK" | python -c "import json,sys; print(json.load(sys.stdin).get('snapshot_id',''))")"
+          SNAPSHOT_DIGEST="$(echo "$ASK" | python -c "import json,sys; print(json.load(sys.stdin).get('snapshot_digest',''))")"
+          echo "snapshot_id=$SNAPSHOT_ID" >> "$GITHUB_ENV"
+          echo "snapshot_digest=$SNAPSHOT_DIGEST" >> "$GITHUB_ENV"
+          echo "Lane C snapshot: $SNAPSHOT_ID / $SNAPSHOT_DIGEST"
+
+      - name: Lane C · restart and verify session + snapshot continuity
         run: |
           docker compose -f docker-compose.private-staging.yml restart app
           for i in $(seq 1 30); do
@@ -109,33 +170,96 @@ jobs:
           done
           echo "readiness never became healthy after restart" >&2
           exit 1
-
-      # ------------------------------------------------------------------
-      # Lane D — backup and restore (dump, restore, verify digests)
-      # ------------------------------------------------------------------
-      - name: Lane D · backup and restore
+      - name: Lane C · verify session and snapshot survive restart
         run: |
-          CONTAINER_ID=$(docker ps --filter "ancestor=pgvector/pgvector:pg16" --format "{{.ID}}" | head -1)
-          docker exec "$CONTAINER_ID" pg_dump -U forge -d forge_acceptance > /tmp/cerebus_acceptance_backup.sql
-          docker exec -i "$CONTAINER_ID" psql -U forge -d forge_acceptance < /tmp/cerebus_acceptance_backup.sql
+          AUTH="-H Authorization: Bearer $TOKEN"
+          BASE="http://127.0.0.1:8443"
+          code=$(curl -s -o /dev/null -w "%{http_code}" $AUTH "$BASE/forge/v1/ask/session/verify")
+          [ "$code" = "200" ] || { echo "ERROR: session not valid after restart ($code)" >&2; exit 1; }
+          if [ -n "$SNAPSHOT_ID" ]; then
+            after="$(curl -s $AUTH "$BASE/forge/v1/models/${SNAPSHOT_ID}/snapshot" \
+              -H "Content-Type: application/json")"
+            again_digest="$(echo "$after" | python -c "import json,sys; print(json.load(sys.stdin).get('snapshot_digest',''))")"
+            [ "$again_digest" = "$SNAPSHOT_DIGEST" ] || { echo "ERROR: snapshot digest changed after restart" >&2; exit 1; }
+            echo "snapshot digest stable across restart: $SNAPSHOT_DIGEST"
+          fi
+
+      - name: Lane C · revoke session and verify revocation persists across restart
+        run: |
+          AUTH="-H Authorization: Bearer $TOKEN"
+          BASE="http://127.0.0.1:8443"
+          revoke=$(curl -s -o /dev/null -w "%{http_code}" -X POST $AUTH "$BASE/forge/v1/session/revoke")
+          [ "$revoke" = "200" ] || { echo "ERROR: revoke returned $revoke" >&2; exit 1; }
           docker compose -f docker-compose.private-staging.yml restart app
-          curl -fsS http://127.0.0.1:8443/forge/v1/application/readiness
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8443/forge/v1/application/readiness >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          code=$(curl -s -o /dev/null -w "%{http_code}" $AUTH "$BASE/forge/v1/ask/session/verify")
+          [ "$code" = "401" ] || { echo "ERROR: revoked credential still valid after restart ($code)" >&2; exit 1; }
+          echo "revoked credential remains invalid after restart"
 
       # ------------------------------------------------------------------
-      # Lane E — browser acceptance (synthetic acceptance data; authorized
-      #            fixtures only; sanitized screenshots)
+      # Lane D — backup and restoration (actual Compose service identity)
       # ------------------------------------------------------------------
-      - name: Lane E · browser acceptance
+      - name: Lane D · dump and restore the acceptance database
         run: |
-          echo "Browser acceptance requires a running PostgreSQL-backed container "
-               "and a browser toolchain; deferred to the execution host." >&2
-          exit 0
+          # Use the actual Compose service identity (`postgres`), not an
+          # ambiguous image-name filter.
+          docker compose -f docker-compose.private-staging.yml exec -T postgres \
+            pg_dump -U forge -d forge_acceptance > /tmp/cerebus_acceptance_backup.sql
+          [ -s /tmp/cerebus_acceptance_backup.sql ] || { echo "ERROR: empty backup" >&2; exit 1; }
+          # Restore into an isolated target database on the shared service.
+          PGPASSWORD=forge_acceptance_password psql -h localhost -p 5432 -U forge -d postgres \
+            -c 'DROP DATABASE IF EXISTS forge_acceptance_restore;' \
+            -c 'CREATE DATABASE forge_acceptance_restore;'
+          PGPASSWORD=forge_acceptance_password psql -h localhost -p 5432 -U forge -d forge_acceptance_restore \
+            < /tmp/cerebus_acceptance_backup.sql
+          # Verify migration chain + snapshot + session on the restored DB.
+          python -m app.forge.persistence.sql.migrate --check \
+            --url "postgresql+psycopg2://forge:forge_acceptance_password@localhost:5432/forge_acceptance_restore"
+          python - <<'PY'
+          from sqlalchemy import create_engine, text
+          url = "postgresql+psycopg2://forge:forge_acceptance_password@localhost:5432/forge_acceptance_restore"
+          eng = create_engine(url)
+          conn = eng.connect()
+          try:
+            cur = conn.execute(text("SELECT count(*) FROM forge_schema_migrations")).scalar()
+            print("restored migration rows:", cur)
+            assert cur >= 7, "restored DB must carry migration chain 001-007"
+            n = conn.execute(text("SELECT count(*) FROM canonical_objects")).scalar()
+            print("restored canonical_objects:", n)
+          finally:
+            conn.close()
+            eng.dispose()
+          PY
+          # Clean up the isolated restore target (never over the source).
+          PGPASSWORD=forge_acceptance_password psql -h localhost -p 5432 -U forge -d postgres \
+            -c 'DROP DATABASE IF EXISTS forge_acceptance_restore;'
 
       # ------------------------------------------------------------------
-      # Lane F — security acceptance (spoofing, body limit, headers)
+      # Lane E — browser acceptance (Playwright + Chromium against PG app)
+      # ------------------------------------------------------------------
+      - name: Lane E · install Playwright and Chromium
+        run: |
+          python -m pip install playwright
+          playwright install chromium --with-deps
+
+      - name: Lane E · browser acceptance
+        env:
+          CEREBUS_BASE_URL: http://127.0.0.1:8443
+          CEREBUS_OPERATOR_TOKEN: ${{ env.TOKEN }}
+        run: |
+          TOKEN_FILE="$(mktemp)"
+          printf '%s' "$CEREBUS_OPERATOR_TOKEN" > "$TOKEN_FILE"
+          python scripts/ba55_browser_acceptance.py \
+            --base-url "$CEREBUS_BASE_URL" \
+            --token-file "$TOKEN_FILE" \
+            --results-file "$RUNNER_TEMP/BROWSER_ACCEPTANCE.json"
+
+      # ------------------------------------------------------------------
+      # Lane F — security acceptance (real tests, no placeholder)
       # ------------------------------------------------------------------
       - name: Lane F · security acceptance
         run: |
-          echo "Security acceptance requires the hardened container running "
-               "against live PostgreSQL; deferred to the execution host." >&2
-          exit 0
+          python -m pytest -q -p no:cacheprovider tests/test_forge_persistence.py::TestSecurity
