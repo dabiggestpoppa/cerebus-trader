@@ -55,11 +55,22 @@ def _row_to_snapshot(row: Any) -> ModelSnapshot:
 
 
 class SqlGovernedSnapshotStore:
-    """Durable snapshot store over one injected SQLAlchemy connection."""
+    """Durable snapshot store over one injected SQLAlchemy connection.
 
-    def __init__(self, connection: Any, *, max_history: int = 32) -> None:
+    All access is guarded by an optional re-entrant lock so concurrent
+    request threads cannot interleave on the shared connection.
+    """
+
+    def __init__(
+        self,
+        connection: Any,
+        *,
+        max_history: int = 32,
+        lock: Any | None = None,
+    ) -> None:
         self._connection = connection
         self.max_history = max_history
+        self._lock = lock
         self._migrated = False
 
     # -- schema / infrastructure ------------------------------------------
@@ -67,6 +78,8 @@ class SqlGovernedSnapshotStore:
     def _result(self, statement: str, params: dict[str, Any] | None = None) -> Any:
         from sqlalchemy import text
 
+        if self._lock is not None:
+            self._lock.acquire()
         try:
             return self._connection.execute(text(statement), params or {})
         except Exception as exc:  # table missing / backend down
@@ -75,6 +88,9 @@ class SqlGovernedSnapshotStore:
                 f"snapshot store unavailable ({type(exc).__name__}); "
                 "apply migration 006_model_snapshots"
             ) from None
+        finally:
+            if self._lock is not None:
+                self._lock.release()
 
     def verify_ready(self) -> None:
         """Fail loudly when the snapshot table is absent."""
@@ -85,11 +101,18 @@ class SqlGovernedSnapshotStore:
     def _commit(self) -> None:
         """A published snapshot is durable before it is reported as published."""
 
+        if self._lock is not None:
+            self._lock.acquire()
         try:
             if getattr(self._connection, "in_transaction", True):
                 self._connection.commit()
         except Exception as exc:
+            if self._lock is not None:
+                self._lock.release()
             raise SnapshotStoreUnavailable(type(exc).__name__) from None
+        finally:
+            if self._lock is not None:
+                self._lock.release()
 
     # -- publication -------------------------------------------------------
 

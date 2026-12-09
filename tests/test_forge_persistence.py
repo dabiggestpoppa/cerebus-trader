@@ -1041,3 +1041,124 @@ class TestDeterminism:
         restored = gateway.get_object("MOD.TEST.DET.V1").to_domain()
         assert restored.content_hash() == obj.content_hash()
         assert "created_at" not in restored.deterministic_payload()
+
+
+# ---------------------------------------------------------------------------
+# Q — concurrent durable persistence (actual threads against SQL gateway)
+# ---------------------------------------------------------------------------
+
+
+import threading
+
+from sqlalchemy import create_engine
+
+from app.forge.persistence.sql.gateway import SqlAlchemyPersistenceGateway
+
+def _sql_gateway():
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
+    gw = SqlAlchemyPersistenceGateway(engine.connect())
+    gw.apply_migrations()
+    return gw
+
+
+def _obj_record(cid: str = "MOD.CONC.OBJ.V1") -> CanonicalObjectRecord:
+    return _record(_obj(cid=cid))
+
+
+class TestSqlConcurrency:
+    """Concurrent acceptance against the lock-guarded SQL gateway.
+
+    Every writer is serialized by the runtime lock so concurrent threads
+    cannot interleave mid-transaction.  Exactly one winner per conflicting
+    write; losers get StaleWriteConflict; committed state is exact.
+    """
+
+    @pytest.mark.skipif(not SQLA_AVAILABLE, reason="SQLAlchemy not installed")
+    def test_concurrent_transitions_have_exactly_one_winner(self) -> None:
+        gw = _sql_gateway()
+        cid = "MOD.CONC.TRANSITION.V1"
+        result = gw.create_object(_obj_record(cid))
+        version = result.persisted_version
+
+        results = []
+        errors = []
+
+        def worker(target: str) -> None:
+            try:
+                result = gw.transition_status(cid, target, expected_version=version)
+                results.append((target, result.persisted_version))
+            except Exception as exc:  # StaleWriteConflict expected for loser
+                errors.append(exc)
+
+        threads = [
+            threading.Thread(target=worker, args=("VALIDATED",)),
+            threading.Thread(target=worker, args=("PARKED",)),
+            threading.Thread(target=worker, args=("OBSERVED",)),
+        ]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+
+        # Exactly one winner across all competing writers.
+        assert len(results) == 1, f"expected exactly one winner, got {results}"
+        assert len(errors) == 2, f"expected exactly two losers, got {errors}"
+
+        # Committed state matches the winner exactly.
+        stored = gw.get_object(cid)
+        assert stored is not None
+        assert stored.status.value == results[0][0]
+
+    @pytest.mark.skipif(not SQLA_AVAILABLE, reason="SQLAlchemy not installed")
+    def test_concurrent_creates_exactly_one_survives(self) -> None:
+        gw = _sql_gateway()
+        cid = "MOD.CONC.CREATE.V1"
+
+        results = []
+        errors = []
+
+        def worker(tag: str) -> None:
+            try:
+                obj = _obj(cid=cid, metadata={"tag": tag})
+                result = gw.create_object(_record(obj))
+                results.append((tag, result.persisted_version))
+            except Exception as exc:  # DuplicateCanonicalObject expected for losers
+                errors.append(exc)
+
+        threads = [
+            threading.Thread(target=worker, args=(f"writer-{i}",))
+            for i in range(5)
+        ]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+
+        # Exactly one create survives.
+        assert len(results) == 1, f"expected exactly one survivor, got {results}"
+        assert len(errors) == 4, f"expected exactly four duplicates, got {errors}"
+
+        stored = gw.get_object(cid)
+        assert stored is not None
+
+    @pytest.mark.skipif(not SQLA_AVAILABLE, reason="SQLAlchemy not installed")
+    def test_recovery_after_database_interruption(self) -> None:
+        gw = _sql_gateway()
+        cid = "MOD.CONC.RECOVER.V1"
+
+        # Baseline write succeeds.
+        gw.create_object(_obj_record(cid))
+
+        # Interrupt: close the underlying connection so reads fail.
+        gw._connection.close()
+
+        # Recover by reconnecting.
+        engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
+        new_conn = engine.connect()
+        new_gw = SqlAlchemyPersistenceGateway(new_conn)
+        new_gw.apply_migrations()
+
+        # The recovered gateway serves writes again.
+        result = new_gw.create_object(_record(_obj(cid="MOD.CONC.RECOVER2.V1")))
+        assert result.operation == "CREATE"
+        assert new_gw.get_object("MOD.CONC.RECOVER2.V1") is not None

@@ -381,7 +381,7 @@ def build_app_composition(
     generation = None
     generation_outcome: dict[str, Any] | None = None
     if durable_ready:
-        generation_store = SqlCorpusGenerationStore(runtime.connection)
+        generation_store = SqlCorpusGenerationStore(runtime.connection, lock=runtime.lock)
     else:
         generation_store = InMemoryCorpusGenerationStore()
         if rules.durable_persistence_required:
@@ -422,7 +422,7 @@ def build_app_composition(
         snapshot_store = snapshots
         snapshots_durable = isinstance(snapshot_store, SqlGovernedSnapshotStore)
     elif durable_ready:
-        snapshot_store = SqlGovernedSnapshotStore(runtime.connection)
+        snapshot_store = SqlGovernedSnapshotStore(runtime.connection, lock=runtime.lock)
         try:
             snapshot_store.verify_ready()
             snapshots_durable = True
@@ -474,7 +474,7 @@ def build_app_composition(
 
     # -- observations ------------------------------------------------------
     if durable_ready:
-        observations = SqlObservationStore(runtime.connection)
+        observations = SqlObservationStore(runtime.connection, lock=runtime.lock)
     else:
         observations = (
             InMemoryObservationStore()

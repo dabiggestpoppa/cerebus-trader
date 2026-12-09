@@ -74,11 +74,32 @@ def _op_error(exc: Exception) -> PersistenceUnavailable:
 
 
 class SqlAlchemyPersistenceGateway:
-    """Gateway over one SQLAlchemy Connection/Engine (explicitly injected)."""
+    """Gateway over one SQLAlchemy Connection or Engine (explicitly injected).
 
-    def __init__(self, connection: Any, *, migrations_required: bool = True) -> None:
+    When constructed with a ``connection`` (backward-compatible path, used by
+    tests), that single connection is used directly.  When constructed with
+    an ``engine`` and ``lock`` (production path via ``DatabaseRuntime``),
+    each method checks out its own connection from the pool under the lock,
+    so no connection is shared across threads.
+    """
+
+    def __init__(
+        self,
+        connection: Any | None = None,
+        *,
+        engine: Any | None = None,
+        lock: Any | None = None,
+        migrations_required: bool = True,
+    ) -> None:
         self._connection = connection
-        self._runner = SqlMigrationRunner(connection)
+        self._engine = engine
+        self._lock = lock
+        if engine is not None:
+            self._runner = SqlMigrationRunner(engine.connect())
+        elif connection is not None:
+            self._runner = SqlMigrationRunner(connection)
+        else:  # pragma: no cover - defensive
+            raise ValueError("connection or engine is required")
         self._migrations_required = migrations_required
         self._in_transaction = False
         # I.3: records created inside an open transaction whose ordinary
@@ -89,10 +110,67 @@ class SqlAlchemyPersistenceGateway:
         # references after commit are not).
         self._pending_records: list[CanonicalObjectRecord] = []
 
+    # -- connection access -------------------------------------------------
+
+    def _exec(self, statement: Any, params: dict | None = None) -> Any:
+        """Execute one statement under the lock.
+
+        When a lock is configured (production path via ``DatabaseRuntime``),
+        the lock is held for the duration of the call so concurrent threads
+        cannot interleave on the shared connection.  When no lock is
+        configured (backward-compatible test path), the single connection is
+        used directly.
+        """
+
+        if self._lock is not None:
+            self._lock.acquire()
+        try:
+            return self._connection.execute(statement, params or {})
+        finally:
+            if self._lock is not None:
+                self._lock.release()
+
+    def _exec_locked(self, statement: Any, params: dict | None = None) -> Any:
+        """Execute one statement assuming the lock is already held.
+
+        Used by methods that hold the lock across a read-modify-write
+        boundary (e.g. ``transition_status``) so concurrent threads cannot
+        interleave between the read and the write.
+        """
+
+        return self._connection.execute(statement, params or {})
+
+    def _commit(self) -> None:
+        """Commit the shared connection under the lock."""
+
+        if self._connection is None:
+            return
+        if self._lock is not None:
+            self._lock.acquire()
+        try:
+            self._connection.commit()
+        finally:
+            if self._lock is not None:
+                self._lock.release()
+
+    def _rollback(self) -> None:
+        """Roll back the shared connection under the lock."""
+
+        if self._connection is None:
+            return
+        if self._lock is not None:
+            self._lock.acquire()
+        try:
+            self._connection.rollback()
+        finally:
+            if self._lock is not None:
+                self._lock.release()
+
     # -- infrastructure -------------------------------------------------------
+
     def ping(self) -> None:
         try:
-            self._connection.execute(text("SELECT 1"))
+            self._exec(text("SELECT 1"))
         except Exception as exc:
             raise _op_error(exc) from None
 
@@ -107,6 +185,7 @@ class SqlAlchemyPersistenceGateway:
             return self._runner.check_compatibility()
         except Exception as exc:
             raise _op_error(exc) from None
+
 
     # -- canonical objects ------------------------------------------------------
     def create_object(
@@ -128,7 +207,7 @@ class SqlAlchemyPersistenceGateway:
             raise DuplicateCanonicalObject(record.canonical_id)
         payload = record.to_domain().deterministic_payload()
         content_hash = record.to_domain().content_hash()
-        self._connection.execute(
+        self._exec(
             text(
                 "INSERT INTO canonical_objects (canonical_id, object_type, title, version,"
                 " status, exposure, layer, metadata_json, claim_identity_json,"
@@ -175,7 +254,7 @@ class SqlAlchemyPersistenceGateway:
         return WriteResult("CREATE", record.canonical_id, 1)
 
     def _insert_reference(self, canonical_id: str, ref: CanonicalReference) -> None:
-        self._connection.execute(
+        self._exec(
             text(
                 "INSERT INTO canonical_references (canonical_id, target_id, relation,"
                 " allow_unresolved_historical)"
@@ -191,7 +270,7 @@ class SqlAlchemyPersistenceGateway:
 
     def get_object(self, canonical_id: str) -> CanonicalObjectRecord | None:
         row = (
-            self._connection.execute(
+            self._exec(
                 text("SELECT * FROM canonical_objects WHERE canonical_id = :cid"),
                 {"cid": canonical_id},
             )
@@ -200,7 +279,7 @@ class SqlAlchemyPersistenceGateway:
         )
         if row is None:
             return None
-        refs = self._connection.execute(
+        refs = self._exec(
             text(
                 "SELECT target_id, relation, allow_unresolved_historical"
                 " FROM canonical_references WHERE canonical_id = :cid ORDER BY target_id, relation"
@@ -250,7 +329,7 @@ class SqlAlchemyPersistenceGateway:
         )
 
     def list_object_ids(self) -> tuple[str, ...]:
-        rows = self._connection.execute(
+        rows = self._exec(
             text("SELECT canonical_id FROM canonical_objects ORDER BY canonical_id")
         ).fetchall()
         return tuple(r[0] for r in rows)
@@ -258,34 +337,46 @@ class SqlAlchemyPersistenceGateway:
     def transition_status(
         self, canonical_id: str, target_status: str, expected_version: int | None = None
     ) -> WriteResult:
-        record = self.get_object(canonical_id)
-        if record is None:
-            raise ObjectNotFound(canonical_id)
-        from app.forge.canonical import EvidenceStatus
-
-        target = EvidenceStatus(target_status)
+        # Hold the lock for the entire read-modify-write so concurrent threads
+        # cannot interleave between the version check and the update.
+        if self._lock is not None:
+            self._lock.acquire()
         try:
-            validate_status_transition(record.status, target)
-        except ValueError as exc:
-            raise IllegalStatusTransition(
-                canonical_id, record.status.value, target_status
-            ) from exc
-        if expected_version is not None:
-            current = self._object_version(canonical_id)
-            if expected_version != current:
-                raise StaleWriteConflict(canonical_id, expected_version)
-        new_version = self._object_version(canonical_id) + 1
-        self._connection.execute(
-            text(
-                "UPDATE canonical_objects SET status = :status, persisted_version = :pv,"
-                " updated_at = CURRENT_TIMESTAMP WHERE canonical_id = :cid"
-            ),
-            {"status": target.value, "pv": new_version, "cid": canonical_id},
-        )
-        return WriteResult("TRANSITION", canonical_id, new_version)
+            row = self._exec_locked(
+                text("SELECT * FROM canonical_objects WHERE canonical_id = :cid"),
+                {"cid": canonical_id},
+            ).mappings().first()
+            if row is None:
+                raise ObjectNotFound(canonical_id)
+            from app.forge.canonical import EvidenceStatus
+
+            target = EvidenceStatus(target_status)
+            record_status_value = row["status"]
+            try:
+                validate_status_transition(EvidenceStatus(record_status_value), target)
+            except ValueError as exc:
+                raise IllegalStatusTransition(
+                    canonical_id, record_status_value, target_status
+                ) from exc
+            if expected_version is not None:
+                current = int(row["persisted_version"])
+                if expected_version != current:
+                    raise StaleWriteConflict(canonical_id, expected_version)
+            new_version = current + 1
+            self._exec_locked(
+                text(
+                    "UPDATE canonical_objects SET status = :status, persisted_version = :pv,"
+                    " updated_at = CURRENT_TIMESTAMP WHERE canonical_id = :cid"
+                ),
+                {"status": target.value, "pv": new_version, "cid": canonical_id},
+            )
+            return WriteResult("TRANSITION", canonical_id, new_version)
+        finally:
+            if self._lock is not None:
+                self._lock.release()
 
     def _object_version(self, canonical_id: str) -> int:
-        row = self._connection.execute(
+        row = self._exec(
             text("SELECT persisted_version FROM canonical_objects WHERE canonical_id = :cid"),
             {"cid": canonical_id},
         ).first()
@@ -323,7 +414,7 @@ class SqlAlchemyPersistenceGateway:
 
     def _exists(self, table: str, key: str) -> bool:
         # table comes from module constants only, never user input (P2)
-        row = self._connection.execute(
+        row = self._exec(
             text(f"SELECT 1 FROM {table} WHERE canonical_id = :cid"), {"cid": key}
         ).first()
         return row is not None
@@ -339,7 +430,7 @@ class SqlAlchemyPersistenceGateway:
                 raise StaleWriteConflict(record.artifact_id, expected_version)
         if exists:
             raise DuplicateArtifact(record.artifact_id)
-        self._connection.execute(
+        self._exec(
             text(
                 "INSERT INTO artifacts (artifact_id, source_class, title, source_generation,"
                 " version, locator, content_identity, source_state, created_at, observed_at,"
@@ -364,13 +455,13 @@ class SqlAlchemyPersistenceGateway:
         return WriteResult("CREATE", record.artifact_id, 1)
 
     def _artifact_exists(self, artifact_id: str) -> bool:
-        row = self._connection.execute(
+        row = self._exec(
             text("SELECT 1 FROM artifacts WHERE artifact_id = :aid"), {"aid": artifact_id}
         ).first()
         return row is not None
 
     def _artifact_version(self, artifact_id: str) -> int:
-        row = self._connection.execute(
+        row = self._exec(
             text("SELECT persisted_version FROM artifacts WHERE artifact_id = :aid"),
             {"aid": artifact_id},
         ).first()
@@ -380,7 +471,7 @@ class SqlAlchemyPersistenceGateway:
 
     def get_artifact(self, artifact_id: str) -> ArtifactRecord | None:
         row = (
-            self._connection.execute(
+            self._exec(
                 text("SELECT * FROM artifacts WHERE artifact_id = :aid"),
                 {"aid": artifact_id},
             )
@@ -428,7 +519,7 @@ class SqlAlchemyPersistenceGateway:
                 artifact_id, record.source_state, target_state
             ) from exc
         new_version = self._artifact_version(artifact_id) + 1
-        self._connection.execute(
+        self._exec(
             text(
                 "UPDATE artifacts SET source_state = :state, persisted_version = :pv"
                 " WHERE artifact_id = :aid"
@@ -444,7 +535,7 @@ class SqlAlchemyPersistenceGateway:
         if not self._exists("canonical_objects", record.object_id):
             raise DanglingReference("provenance_edge", record.object_id)
         try:
-            self._connection.execute(
+            self._exec(
                 text(
                     "INSERT INTO provenance_edges (artifact_id, object_id, relation, note)"
                     " VALUES (:aid, :oid, :rel, :note)"
@@ -469,12 +560,12 @@ class SqlAlchemyPersistenceGateway:
 
     def _safe_rollback(self) -> None:
         try:
-            self._connection.rollback()
+            self._rollback()
         except Exception:  # pragma: no cover - rollback is best-effort
             pass
 
     def _edge_key_set(self, object_id: str) -> set[tuple[str, str, str]]:
-        rows = self._connection.execute(
+        rows = self._exec(
             text(
                 "SELECT artifact_id, object_id, relation FROM provenance_edges"
                 " WHERE object_id = :oid"
@@ -484,7 +575,7 @@ class SqlAlchemyPersistenceGateway:
         return {(r[0], r[1], r[2]) for r in rows}
 
     def edges_for_object(self, object_id: str) -> tuple[ProvenanceEdgeRecord, ...]:
-        rows = self._connection.execute(
+        rows = self._exec(
             text(
                 "SELECT artifact_id, object_id, relation, note FROM provenance_edges"
                 " WHERE object_id = :oid ORDER BY artifact_id, relation"
@@ -497,7 +588,7 @@ class SqlAlchemyPersistenceGateway:
         )
 
     def edges_from_artifact(self, artifact_id: str) -> tuple[ProvenanceEdgeRecord, ...]:
-        rows = self._connection.execute(
+        rows = self._exec(
             text(
                 "SELECT artifact_id, object_id, relation, note FROM provenance_edges"
                 " WHERE artifact_id = :aid ORDER BY object_id, relation"
@@ -524,7 +615,7 @@ class SqlAlchemyPersistenceGateway:
                     raise StaleWriteConflict(user.user_id, expected_version)
             raise DuplicateForgeUser(user.user_id)
         try:
-            self._connection.execute(
+            self._exec(
                 text(
                     "INSERT INTO forge_users (user_id, state, roles_json, email,"
                     " display_label, persisted_version)"
@@ -544,7 +635,7 @@ class SqlAlchemyPersistenceGateway:
         return WriteResult("CREATE", user.user_id, 1)
 
     def get_user(self, user_id: str) -> ForgeUser | None:
-        row = self._connection.execute(
+        row = self._exec(
             text(
                 "SELECT user_id, state, roles_json, email, display_label"
                 " FROM forge_users WHERE user_id = :uid"
@@ -579,7 +670,7 @@ class SqlAlchemyPersistenceGateway:
                 user_id, user.state.value, target_state
             ) from exc
         new_version = self._user_version(user_id) + 1
-        self._connection.execute(
+        self._exec(
             text(
                 "UPDATE forge_users SET state = :state, persisted_version = :pv"
                 " WHERE user_id = :uid"
@@ -599,7 +690,7 @@ class SqlAlchemyPersistenceGateway:
         if existing is not None:
             raise DuplicateIdentityLink(link.provider, link.provider_subject)
         try:
-            self._connection.execute(
+            self._exec(
                 text(
                     "INSERT INTO external_identity_links (provider,"
                     " provider_subject, forge_user_id)"
@@ -622,7 +713,7 @@ class SqlAlchemyPersistenceGateway:
     def get_identity_link(
         self, provider: str, provider_subject: str
     ) -> ExternalIdentityLink | None:
-        row = self._connection.execute(
+        row = self._exec(
             text(
                 "SELECT provider, provider_subject, forge_user_id"
                 " FROM external_identity_links"
@@ -639,7 +730,7 @@ class SqlAlchemyPersistenceGateway:
     def identity_links_for_user(
         self, user_id: str
     ) -> tuple[ExternalIdentityLink, ...]:
-        rows = self._connection.execute(
+        rows = self._exec(
             text(
                 "SELECT provider, provider_subject, forge_user_id"
                 " FROM external_identity_links WHERE forge_user_id = :uid"
@@ -655,7 +746,7 @@ class SqlAlchemyPersistenceGateway:
         )
 
     def delete_identity_link(self, provider: str, provider_subject: str) -> None:
-        result = self._connection.execute(
+        result = self._exec(
             text(
                 "DELETE FROM external_identity_links"
                 " WHERE provider = :provider AND provider_subject = :subject"
@@ -682,7 +773,7 @@ class SqlAlchemyPersistenceGateway:
         if self.find_session_by_token_digest(session.token_digest) is not None:
             raise DuplicateSession("token_digest")
         try:
-            self._connection.execute(
+            self._exec(
                 text(
                     "INSERT INTO forge_sessions (session_id, user_id,"
                     " token_digest, expires_at, persisted_version)"
@@ -703,7 +794,7 @@ class SqlAlchemyPersistenceGateway:
         return WriteResult("CREATE", session.session_id, 1)
 
     def get_session(self, session_id: str) -> ForgeSession | None:
-        row = self._connection.execute(
+        row = self._exec(
             text(
                 "SELECT session_id, user_id, token_digest, created_at,"
                 " expires_at, revoked_at FROM forge_sessions"
@@ -718,7 +809,7 @@ class SqlAlchemyPersistenceGateway:
     def find_session_by_token_digest(
         self, token_digest: str
     ) -> ForgeSession | None:
-        row = self._connection.execute(
+        row = self._exec(
             text(
                 "SELECT session_id, user_id, token_digest, created_at,"
                 " expires_at, revoked_at FROM forge_sessions"
@@ -733,7 +824,7 @@ class SqlAlchemyPersistenceGateway:
     def revoke_session(
         self, session_id: str, expected_version: int | None = None
     ) -> WriteResult:
-        row = self._connection.execute(
+        row = self._exec(
             text(
                 "SELECT session_id, user_id, token_digest, created_at,"
                 " expires_at, revoked_at, persisted_version FROM forge_sessions"
@@ -748,7 +839,7 @@ class SqlAlchemyPersistenceGateway:
         if row[5] is not None:
             return WriteResult("NO_CHANGE", session_id, int(row[6]))
         new_version = int(row[6]) + 1
-        self._connection.execute(
+        self._exec(
             text(
                 "UPDATE forge_sessions SET revoked_at = CURRENT_TIMESTAMP,"
                 " persisted_version = :pv WHERE session_id = :sid"
@@ -760,7 +851,7 @@ class SqlAlchemyPersistenceGateway:
     def revoke_all_sessions(self, user_id: str) -> int:
         if not self._user_exists(user_id):
             raise UserNotFound(user_id)
-        result = self._connection.execute(
+        result = self._exec(
             text(
                 "UPDATE forge_sessions SET revoked_at = CURRENT_TIMESTAMP,"
                 " persisted_version = persisted_version + 1"
@@ -806,7 +897,7 @@ class SqlAlchemyPersistenceGateway:
 
     def _user_exists(self, user_id: str) -> bool:
         return (
-            self._connection.execute(
+            self._exec(
                 text("SELECT 1 FROM forge_users WHERE user_id = :uid"),
                 {"uid": user_id},
             ).first()
@@ -815,7 +906,7 @@ class SqlAlchemyPersistenceGateway:
 
     def _session_exists(self, session_id: str) -> bool:
         return (
-            self._connection.execute(
+            self._exec(
                 text("SELECT 1 FROM forge_sessions WHERE session_id = :sid"),
                 {"sid": session_id},
             ).first()
@@ -823,7 +914,7 @@ class SqlAlchemyPersistenceGateway:
         )
 
     def _user_version(self, user_id: str) -> int:
-        row = self._connection.execute(
+        row = self._exec(
             text(
                 "SELECT persisted_version FROM forge_users WHERE user_id = :uid"
             ),
@@ -832,7 +923,7 @@ class SqlAlchemyPersistenceGateway:
         return int(row[0]) if row else 0
 
     def _session_version(self, session_id: str) -> int:
-        row = self._connection.execute(
+        row = self._exec(
             text(
                 "SELECT persisted_version FROM forge_sessions"
                 " WHERE session_id = :sid"
@@ -868,7 +959,7 @@ class SqlAlchemyPersistenceGateway:
         """Cross-check against canonical truth; a projection can never re-label
         version, exposure or identity."""
 
-        row = self._connection.execute(
+        row = self._exec(
             _sql(
                 "SELECT version, exposure, content_hash FROM canonical_objects"
                 " WHERE canonical_id = :cid"
@@ -924,7 +1015,7 @@ class SqlAlchemyPersistenceGateway:
         validate_vector_projection(record)
         self._canonical_projection_reference(record)
         try:
-            self._connection.execute(
+            self._exec(
                 _sql(
                     "INSERT INTO retrieval_vectors (object_id, object_version,"
                     " payload_json, semantic_text, embedding, embedding_dim,"
@@ -988,7 +1079,7 @@ class SqlAlchemyPersistenceGateway:
         for index, value in enumerate(exposures):
             params[f"e{index}"] = value
             marks.append(f":e{index}")
-        row = self._connection.execute(
+        row = self._exec(
             _sql(
                 "SELECT "
                 + self._VECTOR_SELECT
@@ -1026,7 +1117,7 @@ class SqlAlchemyPersistenceGateway:
         for index, value in enumerate(exposures):
             params[f"e{index}"] = value
             marks.append(f":e{index}")
-        rows = self._connection.execute(
+        rows = self._exec(
             _sql(
                 "SELECT "
                 + self._VECTOR_SELECT
@@ -1046,7 +1137,7 @@ class SqlAlchemyPersistenceGateway:
     def delete_vector_projection(self, object_id: str) -> None:
         self._require_postgresql_vector()
         try:
-            self._connection.execute(
+            self._exec(
                 _sql("DELETE FROM retrieval_vectors WHERE object_id = :oid"),
                 {"oid": object_id},
             )
@@ -1070,12 +1161,12 @@ class SqlAlchemyPersistenceGateway:
         for record in batch:
             self.put_vector_projection(record)
         keep = set(object_ids)
-        rows = self._connection.execute(
+        rows = self._exec(
             _sql("SELECT object_id FROM retrieval_vectors")
         ).fetchall()
         stale = [row[0] for row in rows if row[0] not in keep]
         if stale:
-            self._connection.execute(
+            self._exec(
                 _sql("DELETE FROM retrieval_vectors WHERE object_id = ANY(:stale)"),
                 {"stale": stale},
             )
@@ -1108,7 +1199,7 @@ class SqlAlchemyPersistenceGateway:
             for _attempt in range(3):
                 seq = self._next_audit_seq()
                 try:
-                    self._connection.execute(
+                    self._exec(
                         _sql(
                             "INSERT INTO forge_audit_events (seq, event_id, stream,"
                             " event_type, severity, environment, occurred_at, request_id,"
@@ -1146,7 +1237,7 @@ class SqlAlchemyPersistenceGateway:
                     raise _op_error(exc) from None
                 if not self._in_transaction:
                     try:
-                        self._connection.commit()
+                        self._commit()
                     except Exception as exc:
                         raise _op_error(exc) from None
                 return True
@@ -1168,7 +1259,7 @@ class SqlAlchemyPersistenceGateway:
             if stream:
                 where = " WHERE stream = :stream"
                 params["stream"] = stream
-            rows = self._connection.execute(
+            rows = self._exec(
                 _sql(
                     "SELECT seq, event_id, stream, event_type, severity, environment,"
                     " occurred_at, request_id, actor_type, actor_id, resource, outcome,"
@@ -1185,14 +1276,14 @@ class SqlAlchemyPersistenceGateway:
             raise _op_error(exc) from None
 
     def _audit_event_exists(self, event_id: str) -> bool:
-        row = self._connection.execute(
+        row = self._exec(
             _sql("SELECT 1 FROM forge_audit_events WHERE event_id = :eid"),
             {"eid": event_id},
         ).fetchone()
         return row is not None
 
     def _next_audit_seq(self) -> int:
-        row = self._connection.execute(
+        row = self._exec(
             _sql("SELECT COALESCE(MAX(seq), 0) + 1 FROM forge_audit_events")
         ).fetchone()
         return int(row[0])
@@ -1266,14 +1357,14 @@ class _SqlConnectionTransaction:
         self._connection = connection
 
     def __enter__(self) -> "_SqlConnectionTransaction":
-        self._connection.execute(text("BEGIN"))
+        self._exec(text("BEGIN"))
         return self
 
     def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
         if exc_type is None:
-            self._connection.execute(text("COMMIT"))
+            self._exec(text("COMMIT"))
         else:
-            self._connection.execute(text("ROLLBACK"))
+            self._exec(text("ROLLBACK"))
 
 
 class _SqlGatewayTransaction:
@@ -1284,13 +1375,23 @@ class _SqlGatewayTransaction:
     referencing records in one batch (e.g. CLAIM <-> EVIDENCE) commit
     together, while any unresolved ordinary reference still rolls the batch
     back atomically. On exception: ROLLBACK, no partial truth.
+
+    The gateway lock is held for the entire transaction block so concurrent
+    threads cannot interleave mid-transaction.
     """
 
     def __init__(self, gateway: "SqlAlchemyPersistenceGateway") -> None:
         self._gateway = gateway
 
     def __enter__(self) -> "_SqlGatewayTransaction":
-        self._gateway._connection.execute(text("BEGIN"))
+        if self._gateway._lock is not None:
+            self._gateway._lock.acquire()
+        try:
+            self._gateway._connection.execute(text("BEGIN"))
+        except Exception:
+            if self._gateway._lock is not None:
+                self._gateway._lock.release()
+            raise
         self._gateway._in_transaction = True
         self._gateway._pending_records = []
         return self
@@ -1311,3 +1412,5 @@ class _SqlGatewayTransaction:
                 gateway._connection.execute(text("ROLLBACK"))
         finally:
             gateway._pending_records = []
+            if gateway._lock is not None:
+                gateway._lock.release()

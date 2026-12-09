@@ -328,14 +328,26 @@ class SqlCorpusGenerationStoreUnavailable(RuntimeError):
 
 
 class SqlCorpusGenerationStore:
-    """Durable generation store over one injected SQLAlchemy connection."""
+    """Durable generation store over one injected SQLAlchemy connection.
 
-    def __init__(self, connection: Any) -> None:
+    All access is guarded by an optional re-entrant lock so concurrent
+    request threads cannot interleave on the shared connection.
+    """
+
+    def __init__(
+        self,
+        connection: Any,
+        *,
+        lock: Any | None = None,
+    ) -> None:
         self._connection = connection
+        self._lock = lock
 
     def _execute(self, statement: str, params: dict[str, Any] | None = None) -> Any:
         from sqlalchemy import text
 
+        if self._lock is not None:
+            self._lock.acquire()
         try:
             return self._connection.execute(text(statement), params or {})
         except Exception as exc:
@@ -343,15 +355,25 @@ class SqlCorpusGenerationStore:
                 f"corpus generation store unavailable ({type(exc).__name__}); "
                 "apply migration 005_corpus_generation"
             ) from None
+        finally:
+            if self._lock is not None:
+                self._lock.release()
 
     def _commit(self) -> None:
         """A recorded generation is durable before it is reported as published."""
 
+        if self._lock is not None:
+            self._lock.acquire()
         try:
             if getattr(self._connection, "in_transaction", True):
                 self._connection.commit()
         except Exception as exc:
+            if self._lock is not None:
+                self._lock.release()
             raise SqlCorpusGenerationStoreUnavailable(type(exc).__name__) from None
+        finally:
+            if self._lock is not None:
+                self._lock.release()
 
     def record(
         self, generation: CorpusGeneration, sources: Sequence[CorpusSource]
