@@ -13,9 +13,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# curl is used only by the container health check.
+# curl is used by the container health check; postgresql-client provides
+# psql/pg_dump for backup and restoration against the internal database.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl \
+    && apt-get install -y --no-install-recommends curl postgresql-client \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt ./
@@ -37,4 +38,6 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
     CMD curl -fsS http://127.0.0.1:8000/forge/v1/application/readiness || exit 1
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Loopback-only application binding: the service is reachable only through
+# the loopback-published compose port, never on all interfaces.
+CMD ["uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000"]

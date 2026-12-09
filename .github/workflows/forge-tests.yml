@@ -82,6 +82,11 @@ jobs:
           [ "$SERVER_MAJOR" = "16" ] || { echo "ERROR: PostgreSQL server major version is $SERVER_MAJOR, expected 16" >&2; exit 1; }
           [ "$DUMP_MAJOR" = "16" ] || { echo "ERROR: pg_dump major version is $DUMP_MAJOR, expected 16" >&2; exit 1; }
           [ "$RESTORE_MAJOR" = "16" ] || { echo "ERROR: pg_restore major version is $RESTORE_MAJOR, expected 16" >&2; exit 1; }
+      - name: Apply FORGE migrations 001-007 explicitly
+        # Migrations are NEVER applied by application startup. The operator
+        # (CI here) applies them explicitly before the application starts so
+        # the schema is current when the composition checks compatibility.
+        run: python -m app.forge.persistence.sql.migrate --apply --url "${FORGE_DATABASE_URL}"
       - name: Full suite against live PostgreSQL
         run: python -m pytest -q
       - name: PostgreSQL integration evidence

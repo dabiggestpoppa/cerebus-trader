@@ -209,6 +209,7 @@ class AppComposition:
             else True
         )
         corpus_ready = self.corpus.status == "READY"
+        feed_status = self.feed.readiness()["status"]
         return {
             "status": "READY" if (persistence_ready and corpus_ready) else "DEGRADED",
             "profile": self.profile.value,
@@ -246,12 +247,19 @@ class AppComposition:
                         self.generation_store, SqlCorpusGenerationStore
                     ),
                 },
+                "market_data": {
+                    "status": feed_status,
+                    "required": False,
+                    "instruments": list(self.feed.configured_instruments()),
+                    "note": "observed market-feed state; NOT_CONFIGURED until an operator provisions a licensed feed",
+                },
                 "snapshots": {
-                    "status": "READY" if self.feed.readiness()["status"] else "DEGRADED",
+                    "status": "READY" if self.snapshots_durable else "DEGRADED",
                     "durable": self.snapshots_durable,
+                    "qualified": feed_status == "READY",
                 },
                 "observations": {
-                    "status": "READY" if self.observations is not None else "NOT_CONFIGURED",
+                    "status": "READY" if self.observations_durable else "DEGRADED",
                     "durable": self.observations_durable,
                 },
                 "inference": {
@@ -456,11 +464,11 @@ def build_app_composition(
     # -- ask ---------------------------------------------------------------
     snapshot_provider = MaterializedSnapshotProvider(store=snapshot_store, feed=feed)
     provision_dev_operator = rules.dev_operator_permitted
-    if (
-        rules.dev_operator_permitted
-        and rules.durable_persistence_required
-        and not durable_ready
-    ):
+    if runtime is not None and not durable_ready:
+        # A database was configured but is not ready (unreachable, or its
+        # schema is behind/incompatible).  Authentication fails closed: do not
+        # provision (or authenticate through) an unavailable gateway, and do
+        # not crash startup.  Readiness reports the bounded unavailable state.
         provision_dev_operator = False
         notes.append(
             "development operator not provisioned: durable persistence is not ready"

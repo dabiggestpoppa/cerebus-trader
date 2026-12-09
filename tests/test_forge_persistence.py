@@ -1055,8 +1055,15 @@ from sqlalchemy import create_engine
 from app.forge.persistence.sql.gateway import SqlAlchemyPersistenceGateway
 
 def _sql_gateway():
+    # The production path (DatabaseRuntime) guards every gateway call with a
+    # re-entrant lock so concurrent request threads cannot interleave on the
+    # shared connection.  Mirror that here so this concurrency acceptance
+    # actually exercises the lock-guarded transaction boundary instead of
+    # letting threads interleave on an unguarded shared connection.
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
-    gw = SqlAlchemyPersistenceGateway(engine.connect())
+    connection = engine.connect()
+    lock = threading.RLock()
+    gw = SqlAlchemyPersistenceGateway(connection, lock=lock)
     gw.apply_migrations()
     return gw
 

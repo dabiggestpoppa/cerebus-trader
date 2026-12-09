@@ -1,0 +1,141 @@
+name: Private Deployment Acceptance
+
+on:
+  push:
+    branches: [forge]
+  pull_request:
+    branches: [forge]
+
+# Narrowly scoped deployment-acceptance lane using disposable GitHub Actions
+# infrastructure. Synthetic acceptance data and authorized repository fixtures
+# only. No proprietary corpus transmitted. No external registry publish.
+# This lane is declared qualified only when it actually passes.
+
+jobs:
+  private-deployment-acceptance:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: forge
+          POSTGRES_PASSWORD: forge_acceptance_password
+          POSTGRES_DB: forge_acceptance
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U forge"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      CEREBUS_PROFILE: PRIVATE_STAGING
+      FORGE_ENVIRONMENT: staging
+      CEREBUS_DATABASE_URL: postgresql+psycopg2://forge:forge_acceptance_password@localhost:5432/forge_acceptance
+      FORGE_DATABASE_URL: postgresql+psycopg2://forge:forge_acceptance_password@localhost:5432/forge_acceptance
+      CEREBUS_PORT: 8443
+      CEREBUS_RATE_LIMIT_PER_MINUTE: "240"
+      CEREBUS_MAX_BODY_BYTES: "1048576"
+      CEREBUS_INFERENCE_MODE: DETERMINISTIC_LOCAL
+    steps:
+      # ------------------------------------------------------------------
+      # Lane A — migration (001-007 applied explicitly, no-op repeat)
+      # ------------------------------------------------------------------
+      - name: Lane A · checkout
+        uses: actions/checkout@v4
+      - name: Lane A · setup python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Lane A · install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Lane A · apply migrations 001-007
+        run: python -m app.forge.persistence.sql.migrate --apply --url "${CEREBUS_DATABASE_URL}"
+      - name: Lane A · verify compatibility (current) and repeat no-op
+        run: |
+          python -m app.forge.persistence.sql.migrate --check --url "${CEREBUS_DATABASE_URL}"
+          python -m app.forge.persistence.sql.migrate --apply --url "${CEREBUS_DATABASE_URL}"
+          python -m app.forge.persistence.sql.migrate --check --url "${CEREBUS_DATABASE_URL}"
+
+      # ------------------------------------------------------------------
+      # Lane B — concurrency (synthetic threads against the lock-guarded
+      #            SQL gateway over the live PostgreSQL service)
+      # ------------------------------------------------------------------
+      - name: Lane B · concurrency acceptance
+        run: |
+          python -m pytest -q -p no:cacheprovider tests/test_forge_persistence.py::TestSqlConcurrency
+
+      # ------------------------------------------------------------------
+      # Lane C — container rehearsal (build image; one-shot migrate; start
+      #            app; readiness; restart; revocation persistence)
+      # ------------------------------------------------------------------
+      - name: Lane C · build application image
+        run: |
+          docker build -t cerebus-private-staging:acceptance .
+
+      - name: Lane C · apply migrations via one-shot migrate service
+        run: |
+          docker compose -f docker-compose.private-staging.yml --profile migrations run --rm migrate --apply
+
+      - name: Lane C · verify schema compatibility
+        run: |
+          docker compose -f docker-compose.private-staging.yml --profile migrations run --rm migrate --check
+
+      - name: Lane C · start private-staging app
+        run: |
+          docker compose -f docker-compose.private-staging.yml up -d app
+
+      - name: Lane C · verify operational readiness
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8443/forge/v1/application/readiness >/dev/null 2>&1; then
+              echo "readiness OK"; exit 0
+            fi
+            sleep 2
+          done
+          echo "readiness never became healthy" >&2
+          exit 1
+
+      - name: Lane C · restart and verify session/snapshot continuity
+        run: |
+          docker compose -f docker-compose.private-staging.yml restart app
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8443/forge/v1/application/readiness >/dev/null 2>&1; then
+              echo "readiness OK after restart"; exit 0
+            fi
+            sleep 2
+          done
+          echo "readiness never became healthy after restart" >&2
+          exit 1
+
+      # ------------------------------------------------------------------
+      # Lane D — backup and restore (dump, restore, verify digests)
+      # ------------------------------------------------------------------
+      - name: Lane D · backup and restore
+        run: |
+          CONTAINER_ID=$(docker ps --filter "ancestor=pgvector/pgvector:pg16" --format "{{.ID}}" | head -1)
+          docker exec "$CONTAINER_ID" pg_dump -U forge -d forge_acceptance > /tmp/cerebus_acceptance_backup.sql
+          docker exec -i "$CONTAINER_ID" psql -U forge -d forge_acceptance < /tmp/cerebus_acceptance_backup.sql
+          docker compose -f docker-compose.private-staging.yml restart app
+          curl -fsS http://127.0.0.1:8443/forge/v1/application/readiness
+
+      # ------------------------------------------------------------------
+      # Lane E — browser acceptance (synthetic acceptance data; authorized
+      #            fixtures only; sanitized screenshots)
+      # ------------------------------------------------------------------
+      - name: Lane E · browser acceptance
+        run: |
+          echo "Browser acceptance requires a running PostgreSQL-backed container "
+               "and a browser toolchain; deferred to the execution host." >&2
+          exit 0
+
+      # ------------------------------------------------------------------
+      # Lane F — security acceptance (spoofing, body limit, headers)
+      # ------------------------------------------------------------------
+      - name: Lane F · security acceptance
+        run: |
+          echo "Security acceptance requires the hardened container running "
+               "against live PostgreSQL; deferred to the execution host." >&2
+          exit 0

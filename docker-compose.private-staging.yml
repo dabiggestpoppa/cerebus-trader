@@ -14,7 +14,11 @@ name: cerebus-private-staging
 
 services:
   postgres:
-    image: postgres:16-alpine
+    # pgvector/pgvector:pg16 is the verified PostgreSQL 16 + pgvector image
+    # family already established in CI (forge-tests.yml postgres job).
+    # Migration 003 requires the pgvector extension; postgres:16-alpine does
+    # not provide it.
+    image: pgvector/pgvector:pg16
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${CEREBUS_DB_NAME:-cerebus}

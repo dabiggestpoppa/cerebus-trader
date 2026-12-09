@@ -206,17 +206,24 @@ class TestPostgresIdentitySession:
 
     def test_identity_migration_chain_and_noop(self, gateway) -> None:
         self._gw = gateway
-        # 001 + 002 + 003 are all recorded on Postgres+pgvector; compatibility
-        # is OK, re-run is a no-op
+        # 001 + 002 + 003 + 004 ... 007 are all recorded on Postgres+pgvector;
+        # compatibility is OK, re-run is a no-op.
         from app.forge.persistence.sql.migrations import discover_migrations
 
         versions = [m.version for m in discover_migrations()]
-        # 004 = GAP-05 durable audit/event ledger (Build Agent #14 packet).
-        assert versions == [1, 2, 3, 4]
+        assert versions == [1, 2, 3, 4, 5, 6, 7]
         migrations = {m.version: m for m in discover_migrations()}
         assert migrations[3].identity == "003_vector_projection"
         assert migrations[4].identity == "004_audit_ledger"
+        assert migrations[5].identity == "005_corpus_generation"
+        assert migrations[6].identity == "006_model_snapshots"
+        assert migrations[7].identity == "007_market_observations"
         assert migrations[4].postgresql_only is False
+        assert migrations[5].postgresql_only is False
+        assert migrations[6].postgresql_only is False
+        assert migrations[7].postgresql_only is False
+        # 003 is the one migration that requires the pgvector extension.
+        assert migrations[2].postgresql_only is True
         assert gateway.check_compatibility() == "OK"
         assert gateway.apply_migrations() == "CURRENT"
 

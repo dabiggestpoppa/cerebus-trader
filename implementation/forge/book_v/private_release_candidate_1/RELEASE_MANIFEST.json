@@ -1,0 +1,75 @@
+{
+  "release_identity": "CEREBUS PRIVATE ALPHA v0.1.0-rc1",
+  "operating_profile": "PRIVATE_STAGING",
+  "source_commit": "50b85ec042b18a3abe3efeec3e3f0a7fc8397a78",
+  "branch": "forge",
+  "required_starting_head": "fdd5c442b196ab720676820f55759d1c3129c6fb",
+  "application_version": "1.0.0",
+  "database_schema_version": "007",
+  "database_migrations": [1, 2, 3, 4, 5, 6, 7],
+  "corpus_mode": "CANONICAL_LOCAL_RESEARCH",
+  "corpus_generation": "not executed on real PostgreSQL (portable schema proof only)",
+  "dependency_manifest": {
+    "fastapi": ">=0.110.0,<0.137",
+    "uvicorn[standard]": ">=0.29.0",
+    "pydantic": ">=2.0.0",
+    "python-dotenv": ">=1.0.0",
+    "pyyaml": ">=6.0",
+    "pytest": ">=8.0.0",
+    "httpx": ">=0.27.0",
+    "SQLAlchemy": ">=2.0,<2.1",
+    "psycopg2-binary": ">=2.9"
+  },
+  "container_image_identity": "built locally from `cerebus-trader` Dockerfile (not built; no container runtime on this host)",
+  "container_base_image": "python:3.11-slim",
+  "database_image": "pgvector/pgvector:pg16",
+  "supported_functionality": [
+    "Ask CEREBUS (deterministic local inference)",
+    "Markets inventory (offline replay, not qualified live)",
+    "Models inventory (frozen registry, XAUUSD materializable)",
+    "Research inventory (canonical evidence, unratified statistics)",
+    "Durable operator provisioning, bounded sessions, revocation",
+    "Durable snapshots, corpus generation, market observations",
+    "Application readiness/profile/session-revocation surface",
+    "Security controls: body limit, rate limit, headers, CSP, legacy-surface isolation"
+  ],
+  "unsupported_functionality": [
+    "Qualified live market feed (no licensed provider)",
+    "Gold structural projection (coordinate projection not applied)",
+    "External inference (no paid provider, no live Nemotron calls)",
+    "Production deployment (EV-GATE-01/07/09 OPEN, BG-C BLOCKED)",
+    "Public internet exposure"
+  ],
+  "intelligence_limitations": [
+    "No qualified live market feed",
+    "No completed Gold structural projection",
+    "No unverified session convention",
+    "No invented directional state",
+    "No unratified statistic represented as approved",
+    "No unsupported setup eligibility",
+    "No historical fixture represented as current market intelligence"
+  ],
+  "acceptance_evidence": {
+    "local_regression": "3195 passed / 34 skipped / 6 failed (6 pre-existing frozen-manifest failures, unchanged by this build)",
+    "concurrency_persistence": "3/3 TestSqlConcurrency tests pass, 5 consecutive runs",
+    "readiness": "honest dependency states; no secrets leaked",
+    "security_controls": "installed (body, rate, headers, CSP, legacy isolation)",
+    "migration_chain": "001-007 defined; portable-schema apply/no-op verified; real-PG run deferred",
+    "container_deployment": "config delivered; build/run not executed (no Docker on host)",
+    "browser_acceptance_postgres": "not executed; BA-55 SQLite evidence preserved separately",
+    "backup_restore_real_pg": "not executed; portable-schema receipt retained"
+  },
+  "rollback_procedure": "Revert to previous image/commit; re-apply migrations if needed; restart. Do not roll back migrations (forward-only).",
+  "gates": {
+    "EV-GATE-01": "OPEN",
+    "EV-GATE-07": "OPEN",
+    "EV-GATE-09": "OPEN",
+    "BG-C": "BLOCKED"
+  },
+  "verdict": "PRIVATE_RELEASE_CANDIDATE_PARTIAL_NAMED_DEPENDENCIES",
+  "named_dependencies": [
+    "docker container runtime (not installed on build host)",
+    "PostgreSQL 16 server + pgvector extension (not installed on build host)",
+    "hosted CI (unreachable from this session)"
+  ]
+}
