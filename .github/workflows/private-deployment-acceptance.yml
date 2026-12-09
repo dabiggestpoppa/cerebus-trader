@@ -207,6 +207,35 @@ jobs:
           docker compose -f docker-compose.private-staging.yml logs app >&2 || true
           exit 1
 
+      - name: Lane C · canonical corpus composition (the research evidence source)
+        run: |
+          # The research surface can only carry evidence if the container really
+          # sees the mounted canonical corpus.  Prove it inside the container
+          # instead of assuming it, and fail with the reason if it does not.
+          docker compose -f docker-compose.private-staging.yml exec -T app python - <<'PY'
+          import os
+          from pathlib import Path
+
+          from app.forge.ask_cerebus.corpus_composition import compose_canonical_corpus
+
+          root = Path("/app")
+          evidence_dir = root / "corpus" / "canonical" / "evidence"
+          print("cwd:", os.getcwd())
+          print("corpus root exists:", (root / "corpus").is_dir())
+          print("corpus entries:", sorted(os.listdir(root / "corpus"))[:8])
+          print("evidence cards on disk:", len(list(evidence_dir.glob("*.md"))))
+          composition = compose_canonical_corpus(root)
+          print("status:", composition.status)
+          print("unavailable_reason:", composition.unavailable_reason)
+          print(
+              "evidence:",
+              len(composition.research.evidence) if composition.research else None,
+          )
+          print("notes:", composition.notes)
+          assert composition.status == "READY", composition.unavailable_reason
+          assert composition.research is not None and composition.research.evidence
+          PY
+
       - name: Lane C · provision operator Session A (durability + revocation)
         run: |
           TOKEN_FILE_A="$(mktemp)"
