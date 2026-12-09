@@ -926,6 +926,10 @@ BA56_AMENDMENT_MANIFEST = (
 )
 BA56_BOOK_II_HISTORICAL_TREE = "70414b60e75f32e633288d36c538392c92d3a8b6"
 BA56_BOOK_II_AMENDED_TREE = "5221f2b8eb0a533e20a468a41377ccbeefc000c3"
+#: Pre-amendment commit (4e9b66d): carries the historical Book II tree
+#: identity.  Referenced by SHA (not HEAD-relative depth) so the guard is
+#: robust to commits stacked on top of this release-closure branch.
+BA56_PRE_AMENDMENT_COMMIT = "4e9b66d6c0b665a70a5766a67a445851eece9695"
 BA56_HISTORICAL_LIFECYCLE_SHA256 = (
     "f45e31e960c4edaa9d6ddcb7ad3b0ac29014f35bd9e86580e02f673afbefcc11"
 )
@@ -1008,12 +1012,13 @@ def test_bv_auth_frozen_upstream_integrity() -> None:
         assert _tree_id("HEAD", path) == expected, path
 
     # The pre-amendment commit still carries the historical Book II tree
-    # identity: the amendment (c4c4324, now HEAD~1) moved the tree forward;
-    # it did not rewrite the historical evidence. The pre-amendment commit is
-    # HEAD~2 (4e9b66d), which still carries the historical tree identity.
-    if _history_available("HEAD~2"):
+    # identity: the amendment (c4c4324) moved the tree forward; it did not
+    # rewrite the historical evidence. 4e9b66d (the commit immediately before
+    # the amendment) still carries the historical tree identity.
+    if _history_available(BA56_PRE_AMENDMENT_COMMIT):
         assert (
-            _tree_id("HEAD~2", "implementation/forge/book_ii")
+            _tree_id(BA56_PRE_AMENDMENT_COMMIT,
+                     "implementation/forge/book_ii")
             == BA56_BOOK_II_HISTORICAL_TREE
         )
 
