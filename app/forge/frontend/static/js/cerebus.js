@@ -1,168 +1,194 @@
 /* ========================================================================
-   CEREBUS — Intelligence Terminal (BA-52 / BA-53)
-   Browser frontend connected to the governed Ask CEREBUS and market
-   intelligence endpoints. Same-origin FastAPI-served static script. No
-   build step, no framework.
+   CEREBUS — Intelligence Terminal (BA-58)
+   Operator-facing workstation over the governed FORGE surfaces.
+   Same-origin static script. No build step, no framework, no CDN.
 
-   Security (BA-53 reconciliation):
-   * Credentials live in page memory only (never sessionStorage / localStorage
-     / URLs). A reload clears the token and the operator signs in again.
-   * Session validity is revalidated against the authenticated
-     /forge/v1/ask/session/verify endpoint on restore and on each poll.
-   * Logout aborts pending requests so they cannot repopulate state.
+   Security:
+   * credentials live in page memory only (never storage, never a URL);
+   * session validity is revalidated against /forge/v1/ask/session/verify;
+   * logout aborts in-flight requests so they cannot repopulate state;
+   * every rendered string is escaped.
    ======================================================================== */
 
 "use strict";
 
-/* ----- configuration ----- */
 const CONFIG = {
   base: window.location.origin,
   askPath: "/forge/v1/ask",
   verifyPath: "/forge/v1/ask/session/verify",
   readinessPath: "/forge/v1/ask/readiness",
+  appReadinessPath: "/forge/v1/application/readiness",
   marketsPath: "/forge/v1/markets",
-  marketPath: (instrument) => `/forge/v1/markets/${instrument}`,
-  barsPath: (instrument) => `/forge/v1/markets/${instrument}/bars`,
+  marketPath: (i) => `/forge/v1/markets/${encodeURIComponent(i)}`,
+  barsPath: (i, tf) => `/forge/v1/markets/${encodeURIComponent(i)}/bars?timeframe=${encodeURIComponent(tf)}&limit=500`,
   modelsPath: "/forge/v1/models",
+  modelPath: (id) => `/forge/v1/models/${encodeURIComponent(id)}`,
+  snapshotPath: (id) => `/forge/v1/models/${encodeURIComponent(id)}/snapshot`,
   researchPath: "/forge/v1/research",
+  researchDetailPath: (id) => `/forge/v1/research/${encodeURIComponent(id)}`,
   statisticsPath: "/forge/v1/research/statistics",
-  devNote:
-    "Development-only: bearer token from the local FastAPI process startup log.",
-  admission: {
-    timeframes: ["M5", "H1"],
-    maxBars: 500,
-  },
 };
 
-/* ----- state ----- */
 const state = {
-  token: null,                // memory-only; never persisted to disk
-  depth: "OPERATOR",
-  history: [],                // array of {id, query, response, ts}
-  currentId: null,
+  token: null,
+  sessionActive: true,
+  history: [],
   isAsking: false,
-  sessionActive: false,       // false after logout; gates state repopulation
-  markets: {},                // instrument_id -> MarketView
-  marketLoading: new Set(),
-  models: null,               // governed model inventory from /forge/v1/models
-  research: null,             // governed research inventory
-  statistics: null,           // source-backed statistic registry
+  abortController: null,
+  markets: {},
+  models: null,
   modelsError: null,
+  research: null,
   researchError: null,
-  abortController: null,      // bounds the current ask request
+  statistics: null,
+  selectedModel: null,
+  modelDetail: null,
+  modelSnapshot: null,
+  selectedEvidence: null,
+  marketIndex: null,
+  intel: { instrument: "XAUUSD", model: null, market: null, snapshot: null, error: null },
+  chart: { instrument: "XAUUSD", timeframe: "M5", bars: [], offset: 0, span: 60, hover: null, error: null, market: null, snapshot: null },
+  readiness: null,
 };
 
-/* ----- DOM refs ----- */
-const els = {
-  loginScreen: document.getElementById("login-screen"),
-  appShell: document.getElementById("app-shell"),
-  tokenInput: document.getElementById("token-input"),
-  loginBtn: document.getElementById("login-btn"),
-  loginStatus: document.getElementById("login-status"),
-  logoutBtn: document.getElementById("logout-btn"),
-  userLabel: document.getElementById("user-label"),
-  navItems: document.querySelectorAll(".nav-item"),
-  screens: document.querySelectorAll(".screen"),
-  screenAsk: document.getElementById("screen-ask"),
-  screenIntel: document.getElementById("screen-intel"),
-  screenModels: document.getElementById("screen-models"),
-  screenResearch: document.getElementById("screen-research"),
-  screenSystem: document.getElementById("screen-system"),
-  screenMarkets: document.getElementById("screen-markets"),
-  questionInput: document.getElementById("question-input"),
-  askBtn: document.getElementById("ask-btn"),
-  askSpinner: document.getElementById("ask-spinner"),
-  askStatus: document.getElementById("ask-status"),
-  answerArea: document.getElementById("answer-area"),
-  answerBody: document.getElementById("answer-body"),
-  historyList: document.getElementById("history-list"),
-  readinessBody: document.getElementById("readiness-body"),
-  marketBody: document.getElementById("market-body"),
-  modelsBody: document.getElementById("models-body"),
-  researchBody: document.getElementById("research-body"),
-  toast: document.getElementById("toast"),
-  toastMessage: document.getElementById("toast-message"),
-};
-
-/* ----- initialization ----- */
-function bindMobileMenu() {
-  const toggle = document.getElementById("menu-toggle");
-  const app = document.getElementById("app-shell");
-  const sidebar = document.querySelector("aside.sidebar");
-  if (!toggle || !app || !sidebar) return;
-  toggle.addEventListener("click", () => {
-    const open = !app.classList.contains("sidebar-open");
-    app.classList.toggle("sidebar-open", open);
-    sidebar.classList.toggle("open", open);
-    toggle.setAttribute("aria-expanded", String(open));
+const els = {};
+document.addEventListener("DOMContentLoaded", () => {
+  [
+    "login-screen","app-shell","token-input","login-btn","login-status","logout-btn","user-label",
+    "menu-toggle","question-form","question-input","ask-btn","ask-spinner","ask-status","answer-body",
+    "history-list","current-depth","ask-mode","provider-badge","corpus-foot","toast","toast-message",
+    "intel-instrument","intel-model","intel-asof","intel-load","intel-body",
+    "chart-instrument","chart-timeframe","chart-canvas","chart-tip","chart-status","chart-inspect",
+    "chart-overlays","chart-replay-back","chart-reset","chart-reload",
+    "model-search","model-instrument","model-layer","models-reload","models-list","model-detail",
+    "research-search","research-instrument","research-reload","research-list","research-detail",
+    "readiness-body","system-body","system-reload",
+  ].forEach((id) => {
+    const node = document.getElementById(id);
+    els[id] = node;          // hyphenated ids are the keys used throughout
+    els[camel(id)] = node;   // camel aliases kept for readability
   });
+  init();
+});
+
+function camel(id) {
+  return id.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
 }
+
+/* ---------------------------------------------------------------- helpers */
+
+function escapeHtml(text) {
+  if (text == null) return "";
+  return String(text)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
+}
+
+function api(path, options = {}) {
+  const headers = Object.assign(
+    { "Cache-Control": "no-store" },
+    state.token ? { Authorization: `Bearer ${state.token}` } : {},
+    options.headers || {}
+  );
+  return fetch(`${CONFIG.base}${path}`, Object.assign({}, options, { headers }));
+}
+
+function setHtml(target, html) {
+  const node = typeof target === "string" ? document.getElementById(target) : target;
+  if (node) node.innerHTML = html;
+}
+
+function chip(label, kind) {
+  return `<span class="chip ${kind || "chip-muted"}">${escapeHtml(label)}</span>`;
+}
+
+function showStatus(message, kind) {
+  if (!els.toast) return;
+  els.toastMessage.textContent = message;
+  els.toast.className = "toast show" + (kind === "error" ? " error" : "");
+  setTimeout(() => { els.toast.className = "toast"; }, 5000);
+}
+
+function emptyState(text, kind) {
+  return `<div class="empty-state ${kind || ""}">${escapeHtml(text)}</div>`;
+}
+
+function fmtTime(iso) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso);
+  return d.toISOString().replace("T", " ").replace(".000Z", "Z").replace("Z", " UTC");
+}
+
+/* ------------------------------------------------------------ bootstrap */
 
 function init() {
-  // Memory-only credentials: nothing is restored from storage. The operator
-  // must sign in each time the page is (re)loaded.
   state.token = null;
-  state.sessionActive = true;
-  bindNavigation();
-  bindAsk();
-  bindLogout();
-  bindMobileMenu();
+  els.loginBtn.addEventListener("click", handleLogin);
+  els["token-input"].addEventListener("keydown", (e) => { if (e.key === "Enter") handleLogin(); });
+  els["logout-btn"].addEventListener("click", handleLogout);
+  els["question-form"].addEventListener("submit", handleAskSubmit);
+  els["menu-toggle"].addEventListener("click", toggleSidebar);
+  document.querySelectorAll(".nav-item").forEach((item) => {
+    item.addEventListener("click", () => selectScreen(item.dataset.screen, item));
+  });
+  els["intel-load"].addEventListener("click", loadIntelligence);
+  els["intel-instrument"].addEventListener("change", loadIntelligence);
+  els["intel-model"].addEventListener("change", loadIntelligence);
+  els["chart-reload"].addEventListener("click", () => loadChart(true));
+  els["chart-instrument"].addEventListener("change", () => { state.chart.offset = 0; loadChart(true); });
+  els["chart-timeframe"].addEventListener("change", () => { state.chart.offset = 0; loadChart(true); });
+  els["chart-reset"].addEventListener("click", () => { state.chart.offset = 0; state.chart.span = 60; drawChart(); });
+  els["chart-replay-back"].addEventListener("click", replayBack);
+  els["model-search"].addEventListener("input", renderModels);
+  els["model-instrument"].addEventListener("change", renderModels);
+  els["model-layer"].addEventListener("change", renderModels);
+  els["models-reload"].addEventListener("click", () => loadModels(true));
+  els["research-search"].addEventListener("input", renderResearch);
+  els["research-instrument"].addEventListener("change", renderResearch);
+  els["research-reload"].addEventListener("click", () => loadResearch(true));
+  els["system-reload"].addEventListener("click", () => { loadReadiness(); renderSystem(); });
+  bindChartInteraction();
   showScreen("login-screen");
-  pollSession();
   pollReadiness();
   setInterval(() => { pollSession(); pollReadiness(); }, 30000);
-
-  // Close the mobile sidebar when navigating away from it.
-  const originalShow = showScreen;
-  showScreen = function (id) {
-    originalShow(id);
-    const app = document.getElementById("app-shell");
-    if (app) app.classList.remove("sidebar-open");
-    const sidebar = document.querySelector("aside.sidebar");
-    if (sidebar) sidebar.classList.remove("open");
-  };
 }
 
-/* ----- authentication (session-local, memory-only, development only) ----- */
+/* --------------------------------------------------------- authentication */
 
-function clearToken() {
-  state.token = null;
+function showLoginStatus(message) {
+  if (els["login-status"]) els["login-status"].textContent = message || "";
+}
+
+function setLoginBusy(busy) {
+  els["login-btn"].disabled = busy;
+  els["login-btn"].textContent = busy ? "Verifying…" : "Enter terminal";
+  els["token-input"].disabled = busy;
 }
 
 async function handleLogin() {
-  if (!state.sessionActive) return;
-  const raw = els.tokenInput.value.trim();
-  // BA-55: the login screen shows its own outcome.  A transient toast is not
-  // feedback on the credential form.
-  if (els.loginStatus) els.loginStatus.textContent = "";
-  if (!raw) {
-    showLoginStatus("Paste the operator bearer token before entering the terminal.");
-    return;
-  }
-  const token = raw.startsWith("Bearer ") ? raw.slice(7).trim() : raw;
+  const raw = (els["token-input"].value || "").trim();
+  showLoginStatus("");
+  if (!raw) { showLoginStatus("Paste the operator bearer token before entering the terminal."); return; }
+  const token = raw.toLowerCase().startsWith("bearer ") ? raw.slice(7).trim() : raw;
   setLoginBusy(true);
   try {
-    // Revalidate through the authenticated session-verify endpoint, not the
-    // unauthenticated readiness probe. An arbitrary nonempty token is refused.
     const res = await fetch(`${CONFIG.base}${CONFIG.verifyPath}`, {
       headers: { Authorization: `Bearer ${token}`, "Cache-Control": "no-store" },
     });
-    if (!state.sessionActive) return;
     if (res.ok) {
       const body = await res.json().catch(() => ({}));
       if (body.outcome === "SESSION_VALID") {
         state.token = token;
+        state.sessionActive = true;
+        els["token-input"].value = "";
         enterApp();
         return;
       }
     }
-    if (res.status === 401) {
-      showLoginStatus(
-        "Credential rejected by the server: it is missing, invalid, expired or revoked."
-      );
-    } else {
-      showLoginStatus(`Server returned ${res.status}. Is the application running?`);
-    }
+    showLoginStatus(res.status === 401
+      ? "Credential rejected by the server: it is missing, invalid, expired or revoked."
+      : `Server returned ${res.status}. Is the application running?`);
   } catch (err) {
     showLoginStatus(`Unable to reach the local endpoint: ${err.message || err}`);
   } finally {
@@ -170,143 +196,111 @@ async function handleLogin() {
   }
 }
 
-function showLoginStatus(message) {
-  if (els.loginStatus) els.loginStatus.textContent = message || "";
-  if (message) showStatus(message, "error");
-}
-
-function setLoginBusy(busy) {
-  els.loginBtn.disabled = busy;
-  els.loginBtn.textContent = busy ? "Verifying…" : "Enter terminal";
-  els.tokenInput.disabled = busy;
-}
-
 function enterApp() {
-  if (!state.sessionActive) return;
-  els.loginScreen.style.display = "none";
-  els.appShell.style.display = "grid";
-  els.userLabel.textContent = "local operator";
+  els["login-screen"].style.display = "none";
+  els["app-shell"].style.display = "grid";
+  els["user-label"].textContent = "local operator";
   showScreen("screen-ask");
-  refreshHistory();
-  pollSession();
+  renderAnswer(null);
+  renderHistory();
   pollReadiness();
-  pollMarkets();
-  pollModels();
-  pollResearch();
-}
-
-function bindLogout() {
-  els.logoutBtn.addEventListener("click", handleLogout);
+  loadModels();
+  loadResearch();
+  loadChart(true);
+  loadIntelligence();
 }
 
 function handleLogout() {
-  // Mark the session inactive first so any in-flight request cannot
-  // repopulate state once it resolves.
   state.sessionActive = false;
   state.token = null;
-  if (state.abortController) {
-    try { state.abortController.abort(); } catch (_) {}
-    state.abortController = null;
-  }
-  els.appShell.style.display = "none";
-  els.loginScreen.style.display = "flex";
-  els.tokenInput.value = "";
-  els.loginStatus.textContent = "";
+  if (state.abortController) { try { state.abortController.abort(); } catch (_) {} state.abortController = null; }
   state.history = [];
-  state.currentId = null;
-  state.markets = {};
-  // BA-54: clearing the session also clears every governed inventory so no
-  // model or research view survives a logout.
   state.models = null;
   state.research = null;
   state.statistics = null;
-  state.modelsError = null;
-  state.researchError = null;
-  refreshHistory();
+  state.selectedModel = null;
+  state.modelDetail = null;
+  state.modelSnapshot = null;
+  state.selectedEvidence = null;
+  state.markets = {};
+  state.marketIndex = null;
+  state.chart.bars = [];
+  state.chart.market = null;
+  state.chart.snapshot = null;
+  state.intel.market = null;
+  state.intel.snapshot = null;
+  els["app-shell"].style.display = "none";
+  els["login-screen"].style.display = "flex";
+  els["token-input"].value = "";
+  showLoginStatus("");
   renderAnswer(null);
-  renderMarketDashboard();
+  renderHistory();
   renderModels();
   renderResearch();
+  drawChart();
+  setHtml("intel-body", emptyState("Sign in to load instrument intelligence."));
 }
-
-/* ----- session revalidation (authenticated) ----- */
 
 async function pollSession() {
   if (!state.sessionActive || !state.token) return;
   try {
-    const res = await fetch(`${CONFIG.base}${CONFIG.verifyPath}`, {
-      headers: { Authorization: `Bearer ${state.token}`, "Cache-Control": "no-store" },
-    });
-    if (res.status === 401 || res.status === 403) {
-      // Session expired or revoked: clear memory-only credential and return
-      // to the login screen. No state is persisted.
-      handleLogout();
-      return;
-    }
-    if (!res.ok) {
-      handleLogout();
-      return;
-    }
-  } catch (_) {
-    // Network failure: keep the current token but do not silently upgrade
-    // state; the next poll will revalidate.
-  }
+    const res = await api(CONFIG.verifyPath);
+    if (res.status === 401 || res.status === 403 || !res.ok) { handleLogout(); }
+  } catch (_) { /* network failure: revalidate on the next poll */ }
 }
 
-/* ----- navigation ----- */
-function bindNavigation() {
-  els.navItems.forEach((item) => {
-    item.addEventListener("click", () => {
-      const target = item.dataset.screen;
-      if (!target) return;
-      els.navItems.forEach((i) => i.classList.remove("active"));
-      item.classList.add("active");
-      showScreen(target);
-      if (target === "screen-system") { renderSystem(); pollReadiness(); }
-      if (target === "screen-markets") { renderMarketDashboard(); pollMarkets(); }
-      if (target === "screen-models") { renderModels(); pollModels(); }
-      if (target === "screen-research") { renderResearch(); pollResearch(); }
-      if (target === "screen-ask") refreshHistory();
-    });
-  });
-}
+/* ------------------------------------------------------------- navigation */
 
 function showScreen(id) {
-  els.screens.forEach((s) => {
-    s.classList.toggle("active", s.id === id);
-  });
+  document.querySelectorAll(".screen").forEach((s) => s.classList.toggle("active", s.id === id));
 }
 
-/* ----- ask flow ----- */
-function bindAsk() {
-  els.askBtn.addEventListener("click", () => askQuestion());
-  els.questionInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      askQuestion();
-    }
-  });
+function selectScreen(id, item) {
+  if (!id) return;
+  document.querySelectorAll(".nav-item").forEach((i) => i.classList.toggle("active", i === item));
+  showScreen(id);
+  if (id === "screen-system") { loadReadiness(); renderSystem(); }
+  if (id === "screen-models") { renderModels(); if (state.selectedModel) openModel(state.selectedModel); }
+  if (id === "screen-research") renderResearch();
+  if (id === "screen-intel") loadIntelligence();
+  if (id === "screen-chart") loadChart(false);
+  if (id === "screen-ask") renderHistory();
+  closeSidebar();
+}
+
+function toggleSidebar() {
+  const open = !els["app-shell"].classList.contains("sidebar-open");
+  els["app-shell"].classList.toggle("sidebar-open", open);
+  const sidebar = document.querySelector("aside.sidebar");
+  if (sidebar) sidebar.classList.toggle("open", open);
+  els["menu-toggle"].setAttribute("aria-expanded", String(open));
+}
+
+function closeSidebar() {
+  els["app-shell"].classList.remove("sidebar-open");
+  const sidebar = document.querySelector("aside.sidebar");
+  if (sidebar) sidebar.classList.remove("open");
+  els["menu-toggle"].setAttribute("aria-expanded", "false");
+}
+
+/* ------------------------------------------------------------- ask flow */
+
+function handleAskSubmit(event) {
+  event.preventDefault();
+  askQuestion();
 }
 
 async function askQuestion() {
-  const query = els.questionInput.value.trim();
+  const query = (els["question-input"].value || "").trim();
   if (!query || state.isAsking) return;
-  if (!state.token || !state.sessionActive) {
-    showStatus("No session credential. Sign in first.", "error");
-    return;
-  }
+  if (!state.token) { showStatus("No session credential. Sign in first.", "error"); return; }
 
-  // Abort any previous ask so it cannot repopulate state.
-  if (state.abortController) {
-    try { state.abortController.abort(); } catch (_) {}
-  }
+  if (state.abortController) { try { state.abortController.abort(); } catch (_) {} }
   state.abortController = new AbortController();
 
   setAsking(true);
-  els.questionInput.disabled = true;
-  renderAnswer(null);
-  const id = Date.now().toString();
-  state.currentId = id;
+  renderAnswer(null, "Governing the question…");
+  const id = String(Date.now());
 
   try {
     const res = await fetch(`${CONFIG.base}${CONFIG.askPath}`, {
@@ -320,19 +314,12 @@ async function askQuestion() {
       body: JSON.stringify({ query, detail: null }),
       signal: state.abortController.signal,
     });
-
     const body = await res.json().catch(() => ({}));
-    const entry = { id, query, status: res.status, body, ts: new Date().toISOString() };
-    if (state.sessionActive) {
-      state.history.unshift(entry);
-      if (state.history.length > 50) state.history.pop();
-      refreshHistory();
-    }
-
-    if (!res.ok) {
-      renderHttpError(res.status, body);
-      return;
-    }
+    if (!state.sessionActive) return;
+    state.history.unshift({ id, query, status: res.status, body, ts: new Date().toISOString() });
+    if (state.history.length > 50) state.history.pop();
+    renderHistory();
+    if (!res.ok) { renderHttpError(res.status, body); return; }
     renderAnswer(body);
   } catch (err) {
     if (err.name === "AbortError") return;
@@ -343,667 +330,1057 @@ async function askQuestion() {
       outcome: "INTERNAL_ERROR",
       stage: "client",
       code: "NETWORK_ERROR",
-      data: { outcome: "CONNECTION_FAILED", detail: err.message || String(err), plan_id: "", package_id: "", route_id: "" },
+      data: { detail: err.message || String(err), claims: [], citations: [], numbers: [], sections: [], limitations: [] },
     });
   } finally {
     state.abortController = null;
     setAsking(false);
-    els.questionInput.disabled = false;
-    els.questionInput.focus();
   }
 }
 
 function setAsking(asking) {
   state.isAsking = asking;
-  els.askBtn.disabled = asking;
-  els.askSpinner.style.display = asking ? "inline-block" : "none";
-  els.askBtn.textContent = asking ? "Governing…" : "Ask CEREBUS";
-  els.askStatus.textContent = asking ? "governing query…" : "";
+  els["ask-btn"].disabled = asking;
+  els["ask-btn"].textContent = asking ? "Governing…" : "Ask";
+  els["ask-spinner"].style.display = asking ? "inline-block" : "none";
+  els["ask-status"].textContent = asking ? "governing query…" : "";
+  els["question-input"].disabled = asking;
+  if (!asking) els["question-input"].focus();
 }
 
 function renderHttpError(status, body) {
   const map = {
-    401: { outcome: "AUTHENTICATION_REQUIRED", detail: "Session credential is missing, invalid, expired or revoked. Sign in again.", code: "AUTHENTICATION_REQUIRED" },
-    403: { outcome: "CAPABILITY_REQUIRED", detail: "Authenticated, but this session lacks the corpus.read.member capability.", code: (body && body.required_capability) || "CAPABILITY_REQUIRED" },
-    422: { outcome: "MALFORMED_REQUEST", detail: "The request could not be validated. Check the query and try again.", code: "MALFORMED_REQUEST" },
-    502: { outcome: "PROVIDER_REFUSAL", detail: "The governed gateway refused before an answer existed. No partial answer is issued.", code: (body && body.code) || "PROVIDER_REFUSAL" },
-    500: { outcome: "INTERNAL_ERROR", detail: "An internal failure occurred. Note the request_id and retry.", code: "INTERNAL_ERROR" },
+    401: ["AUTHENTICATION_REQUIRED", "Session credential is missing, invalid, expired or revoked. Sign in again."],
+    403: ["CAPABILITY_REQUIRED", "Authenticated, but this session lacks the corpus.read.member capability."],
+    422: ["MALFORMED_REQUEST", "The request could not be validated. Check the query and try again."],
+    502: ["PROVIDER_REFUSAL", "The governed gateway refused before an answer existed. No partial answer is issued."],
+    500: ["INTERNAL_ERROR", "An internal failure occurred. Note the request_id and retry."],
   };
-  const m = map[status] || { outcome: "REQUEST_FAILED", detail: `HTTP ${status}`, code: "REQUEST_FAILED" };
+  const [code, detail] = map[status] || ["REQUEST_FAILED", `HTTP ${status}`];
   renderAnswer({
     contract: "FORGE_ASK_CEREBUS_HTTP_V1",
     request_id: body && body.request_id,
-    outcome: m.outcome,
+    outcome: code,
+    code,
     stage: "http",
-    code: m.code,
     http_status: status,
-    data: {
-      outcome: m.outcome,
-      code: m.code,
-      detail: m.detail,
-      plan_id: "",
-      package_id: "",
-      route_id: "",
-      depth: "OPERATOR",
-      sections: [],
-      claims: [],
-      citations: [],
-      numbers: [],
-      limitations: [],
-      findings: [],
-    },
+    data: { detail, claims: [], citations: [], numbers: [], sections: [], limitations: [] },
   });
 }
 
-/* ----- rendering ----- */
-function renderAnswer(envelope) {
-  const container = els.answerBody;
+function renderAnswer(envelope, placeholder) {
+  const container = els["answer-body"];
+  if (!container) return;
   container.innerHTML = "";
-
   if (!envelope) {
-    container.appendChild(emptyState("Ask a governed question to see the answer here."));
+    container.innerHTML = emptyState(placeholder || "Ask a governed question. Answers cite the authorized corpus; unsupported questions return a governed refusal.");
     return;
   }
-
   const data = envelope.data || {};
-  const isRefusal = envelope.outcome === "REFUSAL" || data.outcome === "GOVERNED_REFUSAL" || envelope.outcome === "PROVIDER_REFUSAL" || envelope.outcome === "AUTHENTICATION_REQUIRED" || envelope.outcome === "CAPABILITY_REQUIRED" || envelope.outcome === "MALFORMED_REQUEST" || envelope.outcome === "INTERNAL_ERROR" || envelope.outcome === "RETRIEVAL_REFUSAL" || envelope.outcome === "SESSION_INVALID";
-  const depth = data.depth || "OPERATOR";
+  const outcome = envelope.outcome || data.outcome || "";
+  const answered = outcome === "ANSWER" || data.outcome_service === "ANSWER";
+  const mode = data.inference_mode || envelope.inference_mode || "";
 
   const strip = document.createElement("div");
   strip.className = "answer-strip";
-  strip.style.cssText = "display:flex;align-items:center;gap:0.75rem;margin-bottom:0.75rem;padding-bottom:0.5rem;border-bottom:1px solid var(--border);flex-wrap:wrap;";
-  const outcomeLabel = document.createElement("span");
-  outcomeLabel.className = "outcome-label";
-  outcomeLabel.style.cssText = "font-size:0.7rem;text-transform:uppercase;letter-spacing:0.08em;font-weight:700;color:" + (isRefusal ? "var(--red)" : "var(--green)") + ";";
-  outcomeLabel.textContent = isRefusal ? "GOVERNED REFUSAL / ERROR" : "VALIDATED ANSWER";
-  strip.appendChild(outcomeLabel);
-  const badge = document.createElement("span");
-  badge.className = `depth-badge ${depth.toLowerCase()}`;
-  badge.textContent = `Depth: ${depth}`;
-  strip.appendChild(badge);
-  if (envelope.request_id) {
-    const rid = document.createElement("span");
-    rid.style.cssText = "font-size:0.7rem;color:var(--text-dim);margin-left:auto;";
-    rid.textContent = `request_id: ${envelope.request_id}`;
-    strip.appendChild(rid);
-  }
+  strip.innerHTML = `
+    <span class="outcome-label ${answered ? "ok" : "bad"}">${answered ? "VALIDATED SOURCE-BACKED ANSWER" : "GOVERNED REFUSAL / ERROR"}</span>
+    ${mode ? chip(`inference: ${mode}`, "chip-gold") : ""}
+    ${data.plan_id ? chip(`plan: ${String(data.plan_id).slice(0, 18)}…`) : ""}
+    ${envelope.request_id ? `<span class="req-id">request_id: ${escapeHtml(envelope.request_id)}</span>` : ""}
+  `;
   container.appendChild(strip);
 
-  if (isRefusal) {
-    renderRefusal(container, envelope, data);
+  if (!answered) {
+    const card = document.createElement("div");
+    card.className = "refusal";
+    card.innerHTML = `
+      <div class="refusal-code">${escapeHtml(data.code || envelope.code || "REFUSAL")}</div>
+      <div class="refusal-detail">${escapeHtml(data.detail || "No answer was issued.")}</div>
+      ${(data.findings || []).length ? `<ul class="bullets">${data.findings.map((f) => `<li>${escapeHtml(f)}</li>`).join("")}</ul>` : ""}
+      ${(data.limitations || []).length ? `<div class="sub-head">Inherited limitations</div><ul class="bullets">${data.limitations.map((l) => `<li>${escapeHtml(l)}</li>`).join("")}</ul>` : ""}
+    `;
+    container.appendChild(card);
     return;
   }
 
-  const answerId = document.createElement("div");
-  answerId.style.cssText = "font-size:0.7rem;color:var(--text-dim);margin-bottom:0.75rem;";
-  answerId.textContent = `answer_id: ${data.answer_id || "—"}`;
-  container.appendChild(answerId);
+  // The presentation compiler emits a fixed placeholder for a field the
+  // authorized package does not carry. Showing those as answer content adds
+  // no information, so they are removed here; a section that only held
+  // placeholders is dropped rather than rendered empty. No text is invented.
+  const PLACEHOLDER = /not encoded in the authorized context/i;
+  const sections = (data.sections || [])
+    .map((s) => Object.assign({}, s, {
+      bullets: (s.bullets || []).filter((b) => !PLACEHOLDER.test(String(b))),
+    }))
+    .filter((s) => s.bullets.length);
 
-  if (data.sections && data.sections.length) {
-    const sectionsEl = document.createElement("div");
-    sectionsEl.className = "sections";
-    sectionsEl.innerHTML = renderAnswerSections(data.sections);
-    container.appendChild(sectionsEl);
+  if (sections.length) {
+    const box = document.createElement("div");
+    box.className = "answer-sections";
+    box.innerHTML = sections.map((s) => `
+      <div class="answer-section">
+        <div class="section-head">${escapeHtml(s.heading || "")}</div>
+        <ul class="bullets">${(s.bullets || []).map((b) => `<li>${escapeHtml(b)}</li>`).join("")}</ul>
+      </div>`).join("");
+    container.appendChild(box);
   }
 
-  if (data.claims && data.claims.length) {
-    const claimsEl = document.createElement("div");
-    claimsEl.className = "claims";
-    claimsEl.innerHTML = data.claims.map(renderClaim).join("");
-    container.appendChild(claimsEl);
+  if ((data.claims || []).length) {
+    const box = document.createElement("div");
+    box.className = "claims";
+    box.innerHTML = `<div class="sub-head">Claims</div>` + data.claims.map((c) => `
+      <div class="claim">
+        <div class="claim-head">
+          <span class="claim-label">${escapeHtml(c.epistemic_label || "")}</span>
+          ${c.layer ? chip(`L:${c.layer}`) : ""}
+          ${(c.source_refs || []).map((r) => chip(r, "chip-gold")).join("")}
+        </div>
+        <div class="claim-text">${escapeHtml(c.text || "")}</div>
+      </div>`).join("");
+    container.appendChild(box);
   }
 
-  if (data.citations && data.citations.length) {
-    const citationsEl = document.createElement("div");
-    citationsEl.className = "citations";
-    citationsEl.innerHTML = renderCitations(data.citations, depth);
-    container.appendChild(citationsEl);
+  if ((data.numbers || []).length) {
+    const box = document.createElement("div");
+    box.className = "numbers";
+    box.innerHTML = `<div class="sub-head">Numbers (verbatim from source)</div>` + data.numbers.map((n) => `
+      <div class="number"><strong>${escapeHtml(n.value_text || "")}</strong>
+      ${n.unit ? `<span class="muted">${escapeHtml(n.unit)}</span>` : ""}
+      <span class="muted-small">${escapeHtml(n.source_ref_id || "")}</span></div>`).join("");
+    container.appendChild(box);
   }
 
-  if (data.numbers && data.numbers.length) {
-    const numbersEl = document.createElement("div");
-    numbersEl.className = "numbers";
-    numbersEl.innerHTML = data.numbers.map(renderNumber).join("");
-    container.appendChild(numbersEl);
+  if ((data.citations || []).length) {
+    const box = document.createElement("div");
+    box.className = "citations";
+    box.innerHTML = `<div class="sub-head">Citations</div>` + data.citations.map((c) => `
+      <div class="citation">
+        <span class="citation-id">${escapeHtml(c.source_ref_id || "")}</span>
+        ${c.source_ref_type ? chip(c.source_ref_type) : ""}
+        ${c.source_status ? chip(c.source_status) : ""}
+        ${c.generation ? `<span class="muted-small">${escapeHtml(c.generation)}</span>` : ""}
+      </div>`).join("");
+    container.appendChild(box);
   }
 
-  if (data.limitations && data.limitations.length) {
-    const limitationsEl = document.createElement("div");
-    limitationsEl.className = "limitations";
-    limitationsEl.innerHTML = "<strong>Inherited limitations:</strong><ul>" + data.limitations.map((l) => `<li>${escapeHtml(l)}</li>`).join("") + "</ul>";
-    container.appendChild(limitationsEl);
+  if ((data.limitations || []).length) {
+    const box = document.createElement("div");
+    box.className = "limitations";
+    box.innerHTML = `<div class="sub-head">Inherited limitations</div><ul class="bullets">${data.limitations.map((l) => `<li>${escapeHtml(l)}</li>`).join("")}</ul>`;
+    container.appendChild(box);
   }
 
   if (data.as_of) {
-    const asOf = document.createElement("div");
-    asOf.style.cssText = "font-size:0.7rem;color:var(--text-dim);margin-top:1rem;border-top:1px solid var(--border);padding-top:0.5rem;";
-    asOf.textContent = `As of: ${escapeHtml(data.as_of)}`;
-    container.appendChild(asOf);
+    const foot = document.createElement("div");
+    foot.className = "answer-foot";
+    foot.textContent = `as of ${fmtTime(data.as_of)}`;
+    container.appendChild(foot);
   }
 }
 
-function renderRefusal(container, envelope, data) {
-  const card = document.createElement("div");
-  card.className = "refusal";
-  card.innerHTML = `
-    <div class="refusal-code">${escapeHtml(data.code || envelope.code || "REFUSAL")}</div>
-    <div class="refusal-detail">${escapeHtml(data.detail || envelope.detail || "No answer was issued.")}</div>
-    ${data.findings && data.findings.length ? `<div class="refusal-findings"><ul>${data.findings.map((f) => `<li>${escapeHtml(f)}</li>`).join("")}</ul></div>` : ""}
-    <div class="refusal-limitations"><ul>
-      ${(data.limitations && data.limitations.length ? data.limitations : ["(no inherited limitations)"]).map((l) => `<li>${escapeHtml(l)}</li>`).join("")}
-    </ul></div>
-  `;
-  container.appendChild(card);
-}
-
-function renderAnswerSections(sections) {
-  return sections.map((s) => `
-    <div class="answer-section">
-      <h3>${escapeHtml(s.heading)}</h3>
-      <ul>${(s.bullets || []).map((b) => `<li>${escapeHtml(b)}</li>`).join("")}</ul>
-    </div>
-  `).join("");
-}
-
-function renderClaim(c) {
-  return `
-    <div class="claim">
-      <div style="display:flex;gap:0.5rem;align-items:flex-start;">
-        <span class="claim-epistemic-label">${escapeHtml(c.epistemic_label || "")}</span>
-        <span class="claim-layer">L:${escapeHtml(c.layer || "")}</span>
-        <span class="claim-generation">${escapeHtml(c.generation || "")}</span>
-      </div>
-      <div class="claim-text">${escapeHtml(c.text || "")}</div>
-    </div>
-  `;
-}
-
-function renderCitations(citations, depth) {
-  return citations.map((c) => {
-    const lines = [
-      `<span class="citation-ref-id">${escapeHtml(c.source_ref_id || "")}</span>`,
-    ];
-    if (depth === "OPERATOR" || depth === "RESEARCHER") {
-      lines.push(`<span class="citation-type">${escapeHtml(c.source_ref_type || "")}</span>`);
-      lines.push(`<span class="citation-status">${escapeHtml(c.source_status || "")}</span>`);
-    }
-    lines.push(`<span class="citation-generation">${escapeHtml(c.generation || "")}</span>`);
-    if (depth === "RESEARCHER") {
-      if (c.provenance_refs && c.provenance_refs.length) {
-        lines.push(`<span class="citation-provenance-refs">${c.provenance_refs.map((r) => `<span class="provenance-ref">${escapeHtml(r)}</span>`).join("")}</span>`);
-      }
-      if (c.evidence_refs && c.evidence_refs.length) {
-        lines.push(`<span class="citation-evidence-refs">${c.evidence_refs.map((r) => `<span class="evidence-ref">${escapeHtml(r)}</span>`).join("")}</span>`);
-      }
-      if (c.supporting_evidence_refs && c.supporting_evidence_refs.length) {
-        lines.push(`<span class="citation-supporting-evidence">${c.supporting_evidence_refs.map((r) => `<span class="supporting-evidence-ref">${escapeHtml(r)}</span>`).join("")}</span>`);
-      }
-      if (c.provenance_status) {
-        const cls = c.provenance_status === "COMPLETE" ? "citation-provenance-complete" : c.provenance_status === "UNAVAILABLE" ? "citation-provenance-unavailable" : "citation-provenance-incomplete";
-        const label = c.provenance_status === "COMPLETE" ? "expanded provenance verified" : c.provenance_status === "UNAVAILABLE" ? "no expanded provenance available" : "expanded provenance incomplete";
-        lines.push(`<span class="${cls}">${label}</span>`);
-      }
-    }
-    return `<div class="citation citation-depth-${(depth || "beginner").toLowerCase()}">${lines.join("")}</div>`;
-  }).join("");
-}
-
-function renderNumber(n) {
-  return `
-    <div class="number">
-      <span class="number-value">${escapeHtml(n.value_text || "")}</span>
-      ${n.unit ? `<span class="number-unit">${escapeHtml(n.unit)}</span>` : ""}
-      <span class="number-source">${escapeHtml(n.source_ref_id || "")}</span>
-    </div>
-  `;
-}
-
-function emptyState(text) {
-  const el = document.createElement("div");
-  el.className = "empty-state";
-  el.textContent = text;
-  return el;
-}
-
-function escapeHtml(text) {
-  if (text == null) return "";
-  return String(text)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#x27;");
-}
-
-/* ----- conversation history ----- */
-function refreshHistory() {
-  els.historyList.innerHTML = "";
-  state.history.slice(0, 20).forEach((entry) => {
-    const item = document.createElement("div");
-    item.className = "history-item";
-    item.onclick = () => renderAnswer(entry.body);
-    item.innerHTML = `
-      <div class="history-q">${escapeHtml(entry.query)}</div>
-      <div class="history-meta">${entry.status} • ${new Date(entry.ts).toLocaleTimeString()}</div>
-    `;
-    els.historyList.appendChild(item);
+function renderHistory() {
+  const list = els["history-list"];
+  if (!list) return;
+  if (!state.history.length) { list.innerHTML = emptyState("No questions this session."); return; }
+  list.innerHTML = state.history.map((entry, index) => `
+    <button class="history-item" data-index="${index}">
+      <span class="history-q">${escapeHtml(entry.query)}</span>
+      <span class="history-meta">${entry.status} · ${new Date(entry.ts).toLocaleTimeString()}</span>
+    </button>`).join("");
+  list.querySelectorAll(".history-item").forEach((node) => {
+    node.addEventListener("click", () => {
+      const entry = state.history[Number(node.dataset.index)];
+      if (entry) renderAnswer(entry.body);
+    });
   });
 }
 
-/* ----- readiness dashboard (observed backend dependency state) ----- */
+/* -------------------------------------------------------- readiness/badges */
+
 async function pollReadiness() {
-  if (!state.sessionActive) return;
   try {
-    const headers = state.token ? { Authorization: `Bearer ${state.token}`, "Cache-Control": "no-store" } : { "Cache-Control": "no-store" };
-    const res = await fetch(`${CONFIG.base}${CONFIG.readinessPath}`, { headers });
-    if (!res.ok) {
-      els.readinessBody.innerHTML = `<div class="empty-state">Readiness unavailable (${res.status}).</div>`;
-      return;
-    }
+    const res = await api(CONFIG.readinessPath);
+    if (!res.ok) return;
     const body = await res.json();
     if (!state.sessionActive) return;
-    renderReadiness(body);
-  } catch (err) {
-    if (!state.sessionActive) return;
-    els.readinessBody.innerHTML = `<div class="empty-state">Unable to reach readiness endpoint.</div>`;
+    state.readiness = body;
+    renderBadges(body);
+  } catch (_) { /* leave the last known badge */ }
+}
+
+function renderBadges(body) {
+  const provider = body.provider || {};
+  const mode = body.inference_mode || "—";
+  const selected = provider.selected || "offline";
+  const available = provider.available === true;
+  const label = `inference: ${mode} · ${selected}${available ? "" : " (not configured)"}`;
+  if (els["provider-badge"]) {
+    els["provider-badge"].textContent = label;
+    els["provider-badge"].className = `chip ${available ? "chip-ok" : "chip-warn"}`;
+    els["provider-badge"].title = (provider.missing_requirements || []).length
+      ? `Missing: ${provider.missing_requirements.join(", ")}`
+      : `provider ${selected}`;
+  }
+  if (els["ask-mode"]) els["ask-mode"].textContent = `mode: ${mode}`;
+  if (els["corpus-foot"]) {
+    const status = body.corpus_status || "—";
+    els["corpus-foot"].textContent = `corpus: ${body.corpus_mode || "—"} · ${status}`;
   }
 }
 
-function renderReadiness(body) {
-  const deps = body.dependencies || {};
-  const rows = [
-    { key: "corpus_index", label: "Corpus index", sub: `generation ${deps.corpus_index ? deps.corpus_index.generation : "—"}` },
-    { key: "retrieval", label: "Retrieval", sub: deps.retrieval ? deps.retrieval.service : "—" },
-    { key: "context", label: "Context assembly", sub: deps.context ? deps.context.service : "—" },
-    { key: "gateway", label: "Gateway / provider", sub: deps.gateway ? deps.gateway.provider_mode : "—" },
-    { key: "validator", label: "IV.5 validator", sub: deps.validator ? deps.validator.contract : "—" },
-    { key: "presentation", label: "Book V presentation", sub: deps.presentation ? deps.presentation.service : "—" },
-    { key: "authentication", label: "Authentication", sub: "" },
-    { key: "market_data", label: "Market data", sub: deps.market_data ? deps.market_data.status : "not connected" },
-  ];
-  let html = "";
-  for (const row of rows) {
-    const dep = deps[row.key] || {};
-    const status = dep.status || "unavailable";
-    const dotClass = status === "ready" ? "ready" : status === "degraded" ? "degraded" : "unavailable";
-    html += `
-      <div class="readiness-card">
-        <h3>${escapeHtml(row.label)}</h3>
-        <div class="readiness-status">
-          <span class="status-dot ${dotClass}"></span>
-          <span>${escapeHtml(status)}</span>
-        </div>
-        ${row.sub ? `<div class="readiness-detail">${escapeHtml(row.sub)}</div>` : ""}
-      </div>
-    `;
-  }
-  const top = `<div style="font-size:0.8rem;color:var(--text-muted);margin-bottom:0.75rem;">Status: <strong>${escapeHtml(body.status || "—")}</strong> · Mode: ${escapeHtml(body.inference_mode || "—")}</div>`;
-  els.readinessBody.innerHTML = top + html;
-}
-
-/* ----- system screen ----- */
-function renderSystem() {
-  const panel = document.getElementById("system-body");
-  if (!panel) return;
-  panel.innerHTML = `
-    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:1rem;">
-      <div class="readiness-card"><h3>Application</h3><div class="readiness-status"><span class="status-dot ready"></span><span>available</span></div><div class="readiness-detail">CEREBUS Signal Guard + FORGE Ask endpoint</div></div>
-      <div class="readiness-card"><h3>Canonical intelligence</h3><div class="readiness-status"><span class="status-dot ready"></span><span>deterministic-offline</span></div><div class="readiness-detail">Offline provider, synthetic corpus only</div></div>
-      <div class="readiness-card"><h3>Market data feed</h3><div class="readiness-status"><span class="status-dot unavailable"></span><span>NOT_CONFIGURED</span></div><div class="readiness-detail">XAUUSD / SPX / ETHUSD unavailable until an operator provisions a licensed feed</div></div>
-      <div class="readiness-card"><h3>Live provider</h3><div class="readiness-status"><span class="status-dot unavailable"></span><span>disabled by default</span></div><div class="readiness-detail">Requires explicit operator authorization</div></div>
-      <div class="readiness-card"><h3>Production deployment</h3><div class="readiness-status"><span class="status-dot unavailable"></span><span>not authorized</span></div><div class="readiness-detail">Local development only; no public deployment</div></div>
-    </div>
-  `;
-}
-
-/* ----- models and research (BA-54: backend-driven, no static cards) ----- */
-
-async function pollModels() {
-  if (!state.sessionActive || !state.token) { renderModels(); return; }
+async function loadReadiness() {
+  const target = els["readiness-body"];
+  if (!target) return;
+  target.innerHTML = emptyState("Loading readiness…");
   try {
-    const res = await fetch(`${CONFIG.base}${CONFIG.modelsPath}`, {
-      headers: { Authorization: `Bearer ${state.token}`, "Cache-Control": "no-store" },
-    });
-    if (!state.sessionActive) return;
-    if (!res.ok) {
-      state.modelsError = `models returned HTTP ${res.status}`;
+    const res = await api(CONFIG.appReadinessPath);
+    const body = await res.json().catch(() => ({}));
+    const deps = body.dependencies || {};
+    const rows = Object.entries(deps).map(([key, dep]) => {
+      const status = (dep && dep.status) || "unavailable";
+      const kind = status === "READY" || status === "ready" ? "ready"
+        : status === "DEGRADED" || status === "degraded" || status === "CONFIGURED_NOT_QUALIFIED" ? "degraded" : "unavailable";
+      const detail = dep && dep.note ? dep.note : (dep && dep.source ? dep.source : "");
+      return `<div class="card">
+        <div class="card-head">${escapeHtml(key)}</div>
+        <div class="status-row"><span class="status-dot ${kind}"></span>${escapeHtml(status)}</div>
+        ${detail ? `<div class="card-note">${escapeHtml(detail)}</div>` : ""}
+      </div>`;
+    }).join("");
+    target.innerHTML = `<div class="card">
+        <div class="card-head">application</div>
+        <div class="status-row"><span class="status-dot ${body.status === "READY" ? "ready" : "degraded"}"></span>${escapeHtml(body.status || "—")}</div>
+        <div class="card-note">profile ${escapeHtml(body.profile || "—")}</div>
+      </div>` + rows;
+  } catch (err) {
+    target.innerHTML = emptyState(`Readiness unavailable: ${err.message || err}`, "error");
+  }
+  renderSystem();
+}
+
+function renderSystem() {
+  const panel = els["system-body"];
+  if (!panel) return;
+  const body = state.readiness || {};
+  const provider = body.provider || {};
+  const missing = provider.missing_requirements || [];
+  panel.innerHTML = `
+    <div class="card">
+      <div class="card-head">inference provider</div>
+      <div class="card-note">selected: ${escapeHtml(provider.selected || "offline")}<br>
+        model: ${escapeHtml(provider.model || "deterministic-offline-v1")}<br>
+        live: ${provider.live ? "yes" : "no"} · available: ${provider.available ? "yes" : "no"}</div>
+      ${missing.length ? `<div class="dep-list">missing: ${missing.map((m) => chip(m, "chip-warn")).join("")}</div>` : ""}
+    </div>
+    <div class="card">
+      <div class="card-head">governed boundaries</div>
+      <div class="card-note">deterministic answers only unless a provider is activated · no trade execution ·
+        statistics unratified (EV-GATE-09) · live market data unqualified</div>
+    </div>`;
+}
+
+/* ---------------------------------------------------------------- models */
+
+async function loadModels(force) {
+  if (!state.token) return;
+  if (state.models && !force) { renderModels(); return; }
+  setHtml("models-list", emptyState("Loading model registry…"));
+  try {
+    const res = await api(CONFIG.modelsPath);
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || body.outcome !== "OK") {
       state.models = null;
+      state.modelsError = body.detail || body.code || `models returned HTTP ${res.status}`;
       renderModels();
       return;
     }
-    const body = await res.json();
-    if (!state.sessionActive) return;
-    if (body.outcome === "OK") {
-      state.models = body.models || [];
-      state.modelsError = null;
-    } else {
-      state.models = null;
-      state.modelsError = body.detail || body.code || "models unavailable";
-    }
+    state.models = body.models || [];
+    state.modelsError = null;
+    indexModelFilters();
     renderModels();
+    populateIntelModels();
   } catch (err) {
-    if (!state.sessionActive) return;
     state.models = null;
     state.modelsError = `unable to reach models endpoint: ${err.message || err}`;
     renderModels();
   }
 }
 
-async function pollResearch() {
-  if (!state.sessionActive || !state.token) { renderResearch(); return; }
+function indexModelFilters() {
+  const models = state.models || [];
+  const instruments = new Set();
+  const layers = new Set();
+  models.forEach((m) => {
+    (m.market_scope || []).forEach((s) => instruments.add(s));
+    if (m.layer) layers.add(m.layer);
+    if (m.registry_layer) layers.add(m.registry_layer);
+  });
+  const instSelect = els["model-instrument"];
+  if (instSelect) {
+    const current = instSelect.value;
+    instSelect.innerHTML = `<option value="">all</option>` +
+      [...instruments].sort().map((i) => `<option value="${escapeHtml(i)}">${escapeHtml(i)}</option>`).join("");
+    instSelect.value = current;
+  }
+  const layerSelect = els["model-layer"];
+  if (layerSelect) {
+    const current = layerSelect.value;
+    layerSelect.innerHTML = `<option value="">all</option>` +
+      [...layers].sort().map((l) => `<option value="${escapeHtml(l)}">${escapeHtml(l)}</option>`).join("");
+    layerSelect.value = current;
+  }
+}
+
+function filteredModels() {
+  const term = (els["model-search"].value || "").trim().toLowerCase();
+  const instrument = els["model-instrument"].value;
+  const layer = els["model-layer"].value;
+  return (state.models || []).filter((m) => {
+    if (term && !(`${m.model_id} ${m.title || ""}`.toLowerCase().includes(term))) return false;
+    if (instrument && !(m.market_scope || []).includes(instrument)) return false;
+    if (layer && m.layer !== layer && m.registry_layer !== layer) return false;
+    return true;
+  });
+}
+
+function renderModels() {
+  const list = els["models-list"];
+  if (!list) return;
+  if (state.modelsError) { list.innerHTML = emptyState(state.modelsError, "error"); return; }
+  if (!state.models) { list.innerHTML = emptyState("Sign in to load the registered model inventory."); return; }
+  const rows = filteredModels();
+  if (!rows.length) { list.innerHTML = emptyState("No model matches the current filters."); return; }
+  list.innerHTML = rows.map((m) => {
+    const active = state.selectedModel === m.model_id ? " active" : "";
+    return `<button class="list-row${active}" data-model="${escapeHtml(m.model_id)}">
+      <span class="row-main">${escapeHtml(m.model_id)}</span>
+      <span class="row-sub">${escapeHtml(m.title || "no card attached")}</span>
+      <span class="row-meta">${chip(m.layer || m.registry_layer || "layer —", "chip-gold")}
+        ${chip((m.market_scope || []).join(", ") || "cross-asset")}
+        ${m.materializable ? chip("materializable", "chip-ok") : chip("no runtime", "chip-warn")}</span>
+    </button>`;
+  }).join("");
+  list.querySelectorAll(".list-row").forEach((node) => {
+    node.addEventListener("click", () => openModel(node.dataset.model));
+  });
+}
+
+async function openModel(modelId) {
+  state.selectedModel = modelId;
+  renderModels();
+  const detail = els["model-detail"];
+  detail.innerHTML = emptyState("Loading model workspace…");
   try {
-    const [listRes, statRes] = await Promise.all([
-      fetch(`${CONFIG.base}${CONFIG.researchPath}`, {
-        headers: { Authorization: `Bearer ${state.token}`, "Cache-Control": "no-store" },
-      }),
-      fetch(`${CONFIG.base}${CONFIG.statisticsPath}`, {
-        headers: { Authorization: `Bearer ${state.token}`, "Cache-Control": "no-store" },
-      }),
+    const [detailRes, snapRes] = await Promise.all([
+      api(CONFIG.modelPath(modelId)),
+      api(`${CONFIG.snapshotPath(modelId)}?instrument_id=${encodeURIComponent(currentInstrumentFor(modelId))}`),
     ]);
+    const model = await detailRes.json().catch(() => ({}));
+    const snap = await snapRes.json().catch(() => ({}));
     if (!state.sessionActive) return;
-    if (!listRes.ok) {
-      state.researchError = `research returned HTTP ${listRes.status}`;
-      state.research = null;
-      state.statistics = null;
-      renderResearch();
+    renderModelDetail(modelId, model, snap, detailRes.status, snapRes.status);
+  } catch (err) {
+    detail.innerHTML = emptyState(`Model workspace unavailable: ${err.message || err}`, "error");
+  }
+}
+
+function currentInstrumentFor(modelId) {
+  const card = (state.models || []).find((m) => m.model_id === modelId);
+  const scope = (card && card.market_scope) || [];
+  return scope[0] || state.intel.instrument || "XAUUSD";
+}
+
+function renderModelDetail(modelId, body, snapshotBody, status, snapStatus) {
+  const detail = els["model-detail"];
+  if (status !== 200 || body.outcome !== "OK") {
+    detail.innerHTML = emptyState(body.detail || body.code || `model returned HTTP ${status}`, "error");
+    return;
+  }
+  const model = body.model || {};
+  const snapshot = (snapStatus === 200 && snapshotBody.snapshot) ? snapshotBody.snapshot : null;
+  state.modelDetail = body;
+  state.modelSnapshot = snapshot;
+  const levels = (snapshot && snapshot.structural_levels) || [];
+  const subStates = (snapshot && snapshot.sub_states) || [];
+  detail.innerHTML = `
+    <div class="detail-head">
+      <div>
+        <div class="detail-title">${escapeHtml(model.model_id)}</div>
+        <div class="detail-sub">${escapeHtml(model.title || "no title on card")}</div>
+      </div>
+      <div class="detail-chips">
+        ${chip(model.layer || "layer —", "chip-gold")}
+        ${chip(`version ${model.model_version || "—"}`)}
+        ${chip(`scope ${(model.market_scope || []).join(", ") || "cross-asset"}`)}
+        ${model.registry_resolved ? chip("registry resolved", "chip-ok") : chip("unregistered", "chip-warn")}
+        ${model.materializable ? chip("materializable", "chip-ok") : chip("not materializable", "chip-warn")}
+      </div>
+    </div>
+
+    <div class="detail-block">
+      <div class="sub-head">Definition</div>
+      <div class="kv">
+        <span>lifecycle</span><span>${escapeHtml(model.lifecycle || "not stated")}</span>
+        <span>reported status</span><span>${escapeHtml(model.reported_status || "not stated")}</span>
+        <span>registry layer</span><span>${escapeHtml(model.registry_layer || "—")}</span>
+        <span>source path</span><span class="mono">${escapeHtml(model.source_path || "not stated")}</span>
+      </div>
+    </div>
+
+    <div class="detail-block">
+      <div class="sub-head">Model state ${snapshot ? `<span class="muted-small">snapshot ${escapeHtml(String(snapshot.snapshot_id).slice(0, 24))}</span>` : ""}</div>
+      ${snapshot ? `
+        <div class="kv">
+          <span>state</span><span>${escapeHtml(snapshot.model_state || "—")}</span>
+          <span>quality</span><span>${escapeHtml(snapshot.quality || "—")}</span>
+          <span>as of</span><span>${escapeHtml(fmtTime(snapshot.as_of))}</span>
+          <span>data cutoff</span><span>${escapeHtml(fmtTime(snapshot.data_cutoff))}</span>
+          <span>input bars</span><span>${escapeHtml(String(snapshot.input_bar_count))}</span>
+          <span>layer</span><span>${escapeHtml(snapshot.layer || "—")}</span>
+        </div>
+        <div class="sub-head">Substates</div>
+        ${subStates.length ? `<ul class="bullets">${subStates.map((s) => `<li>${escapeHtml(s.label || s.name || "substate")} = <strong>${escapeHtml(s.state || "")}</strong></li>`).join("")}</ul>`
+          : `<div class="card-note">No substates were produced for this snapshot. The runtime emitted ${escapeHtml(snapshot.model_state || "a partial state")} with zero substate records.</div>`}
+        <div class="sub-head">Structural levels</div>
+        ${levels.length ? `<ul class="bullets">${levels.map((l) => `<li>${escapeHtml(l.level_id || l.id || JSON.stringify(l))}</li>`).join("")}</ul>`
+          : `<div class="card-note">No structural level was produced. Dependency: the model snapshot carries an empty level set (coordinate projection not applied at this cutoff).</div>`}
+        <div class="sub-head">Setup eligibility</div>
+        <div class="card-note">${escapeHtml(JSON.stringify(snapshot.setup_eligibility || {}))}</div>
+        ${(snapshot.limitations || []).length ? `<div class="sub-head">Limitations</div><ul class="bullets">${snapshot.limitations.map((l) => `<li>${escapeHtml(l)}</li>`).join("")}</ul>` : ""}
+      ` : `<div class="card-note">No governed snapshot matches this model for instrument ${escapeHtml(currentInstrumentFor(modelId))}.
+        ${snapStatus === 404 ? `Resolution code: <span class="mono">${escapeHtml(snapshotBody.code || snapshotBody.resolution || "SNAPSHOT_UNAVAILABLE")}</span>.` : ""}</div>`}
+    </div>
+
+    <div class="detail-block">
+      <div class="sub-head">Historical snapshot</div>
+      <div class="inline-form">
+        <label class="field"><span>as of (ISO-8601)</span><input type="text" id="snapshot-asof" placeholder="2026-12-08T18:00:00Z"></label>
+        <label class="field"><span>instrument</span><input type="text" id="snapshot-instrument" value="${escapeHtml(currentInstrumentFor(modelId))}" size="10"></label>
+        <button class="btn" id="snapshot-load">Resolve as of</button>
+      </div>
+      <div id="snapshot-result" class="card-note">Pick a cutoff to resolve the snapshot that governed that instant. There is no silent fallback to the latest snapshot.</div>
+    </div>
+
+    <div class="detail-block">
+      <div class="sub-head">Linked research</div>
+      ${(body.claims || []).length ? `<ul class="bullets">${body.claims.map((c) => `<li><span class="mono">${escapeHtml(c.claim_id || "")}</span> ${escapeHtml(c.claim_text || c.text || "")}</li>`).join("")}</ul>`
+        : `<div class="card-note">No claim is linked to this model in the active corpus.</div>`}
+      ${(body.evidence || []).length ? `<div class="sub-head">Evidence</div><ul class="bullets">${body.evidence.map((e) => `<li><button class="link-btn" data-evidence="${escapeHtml(e.evidence_id || "")}">${escapeHtml(e.evidence_id || "")}</button> ${escapeHtml(e.title || "")}</li>`).join("")}</ul>`
+        : `<div class="card-note">No evidence card is linked to this model.</div>`}
+    </div>
+  `;
+  const loader = detail.querySelector("#snapshot-load");
+  if (loader) loader.addEventListener("click", () => resolveSnapshot(modelId));
+  detail.querySelectorAll("[data-evidence]").forEach((node) => {
+    node.addEventListener("click", () => {
+      selectScreen("screen-research", document.querySelector('.nav-item[data-screen="screen-research"]'));
+      openEvidence(node.dataset.evidence);
+    });
+  });
+}
+
+async function resolveSnapshot(modelId) {
+  const asOf = (document.getElementById("snapshot-asof").value || "").trim();
+  const instrument = (document.getElementById("snapshot-instrument").value || "").trim();
+  const out = document.getElementById("snapshot-result");
+  if (!asOf) { out.textContent = "Enter an ISO-8601 cutoff first."; return; }
+  out.textContent = "resolving…";
+  try {
+    const res = await api(`${CONFIG.snapshotPath(modelId)}?instrument_id=${encodeURIComponent(instrument)}&as_of=${encodeURIComponent(asOf)}`);
+    const body = await res.json().catch(() => ({}));
+    if (res.ok && body.snapshot) {
+      const s = body.snapshot;
+      out.innerHTML = `resolution <span class="mono">${escapeHtml(body.resolution || "")}</span> · state <strong>${escapeHtml(s.model_state)}</strong> ·
+        as of ${escapeHtml(fmtTime(s.as_of))} · cutoff ${escapeHtml(fmtTime(s.data_cutoff))} · digest
+        <span class="mono">${escapeHtml(String(s.snapshot_digest || "").slice(0, 20))}</span>`;
+    } else {
+      out.innerHTML = `<span class="bad-text">${escapeHtml(body.detail || "no snapshot")}</span> · resolution code <span class="mono">${escapeHtml(body.code || "UNKNOWN")}</span>. No fallback snapshot was substituted.`;
+    }
+  } catch (err) {
+    out.textContent = `unable to resolve: ${err.message || err}`;
+  }
+}
+
+function populateIntelModels() {
+  const select = els["intel-model"];
+  if (!select) return;
+  const models = (state.models || []).filter((m) => (m.market_scope || []).includes(els["intel-instrument"].value) || !(m.market_scope || []).length);
+  const current = select.value;
+  select.innerHTML = `<option value="">— no model —</option>` + models.map((m) =>
+    `<option value="${escapeHtml(m.model_id)}">${escapeHtml(m.model_id)}</option>`).join("");
+  if (models.some((m) => m.model_id === current)) select.value = current;
+  else if (models.some((m) => m.model_id.endsWith("XAU.GAME.L1_L2_L3.V1"))) select.value = models.find((m) => m.model_id.endsWith("XAU.GAME.L1_L2_L3.V1")).model_id;
+}
+
+/* ------------------------------------------------------------ intelligence */
+
+async function ensureMarketIndex() {
+  // The governed instrument list is the authority: an instrument it does not
+  // list is not requested, so the app never manufactures a 404 on purpose.
+  if (state.marketIndex) return state.marketIndex;
+  try {
+    const res = await api(CONFIG.marketsPath);
+    const body = await res.json().catch(() => ({}));
+    const map = {};
+    (body.instruments || []).forEach((row) => { map[row.instrument_id] = row; });
+    state.marketIndex = map;
+  } catch (_) {
+    state.marketIndex = {};
+  }
+  return state.marketIndex;
+}
+
+async function loadIntelligence() {
+  const body = els["intel-body"];
+  if (!body) return;
+  const instrument = els["intel-instrument"].value;
+  const index = await ensureMarketIndex();
+  if (!state.sessionActive) return;
+  if (!Object.prototype.hasOwnProperty.call(index, instrument)) {
+    state.intel.market = null;
+    state.intel.snapshot = null;
+    const served = Object.keys(index).sort().join(", ") || "none";
+    body.innerHTML = emptyState(
+      `${instrument} is not served by the governed market feed. Instruments in the governed registry: ${served}. ` +
+      `Dependency: an instrument registry entry and a licensed feed for ${instrument}. No level, bias or range is invented.`,
+      "error"
+    );
+    return;
+  }
+  populateIntelModels();
+  const modelId = els["intel-model"].value;
+  const asOf = (els["intel-asof"].value || "").trim();
+  state.intel.instrument = instrument;
+  body.innerHTML = emptyState("Loading governed intelligence…");
+  try {
+    const marketRes = await api(CONFIG.marketPath(instrument));
+    const marketBody = await marketRes.json().catch(() => ({}));
+    const market = marketBody.market || null;
+    let snapshot = null;
+    let snapshotCode = "";
+    if (modelId) {
+      const query = `instrument_id=${encodeURIComponent(instrument)}${asOf ? `&as_of=${encodeURIComponent(asOf)}` : ""}`;
+      const snapRes = await api(`${CONFIG.snapshotPath(modelId)}?${query}`);
+      const snapBody = await snapRes.json().catch(() => ({}));
+      snapshot = snapBody.snapshot || null;
+      snapshotCode = snapBody.code || snapBody.resolution || "";
+    }
+    if (!state.sessionActive) return;
+    state.intel.market = market;
+    state.intel.snapshot = snapshot;
+    state.intel.model = modelId || null;
+    state.intel.error = marketRes.ok ? null : (marketBody.detail || `market returned HTTP ${marketRes.status}`);
+    renderIntelligence(market, snapshot, snapshotCode, marketRes.status, instrument, modelId);
+  } catch (err) {
+    body.innerHTML = emptyState(`Intelligence unavailable: ${err.message || err}`, "error");
+  }
+}
+
+function renderIntelligence(market, snapshot, snapshotCode, status, instrument, modelId) {
+  const body = els["intel-body"];
+  if (!body) return;
+  if (!market) {
+    body.innerHTML = emptyState(`No governed market view for ${instrument} (HTTP ${status}). No level, bias or range is invented.`, "error");
+    return;
+  }
+  const qualification = market.qualification || {};
+  const bias = market.directional_bias || {};
+  const levels = (snapshot && snapshot.structural_levels) || [];
+  const quarterLevels = levels.filter((l) => /QUARTER/i.test(JSON.stringify(l)));
+  const fibLevels = levels.filter((l) => /FIB|RETRACE|EXTEND/i.test(JSON.stringify(l)));
+  const fixture = market.data_is_synthetic ? "SYNTHETIC FIXTURE — never evidence"
+    : market.data_is_recorded_fixture ? "RECORDED FIXTURE — never evidence" : "";
+  const stateKind = market.state === "READY" ? "ready" : market.state === "CONFIGURED_NOT_QUALIFIED" ? "degraded" : "unavailable";
+
+  const missing = [];
+  if (!qualification.data_available) missing.push(`no verified observation window (${market.state === "CONFIGURED_NOT_QUALIFIED" ? "feed_registered_no_verified_window" : market.state || "NOT_CONFIGURED"})`);
+  if (!levels.length) missing.push("no structural level produced by the model at this cutoff");
+  if (!(market.daily_structure && market.daily_structure.bars)) missing.push("no daily structure (daily_structure.bars = 0)");
+  if (![ "READY" ].includes(market.state)) missing.push("live data subscription not qualified");
+
+  body.innerHTML = `
+    <div class="card card-wide">
+      <div class="card-head">${escapeHtml(instrument)} · ${escapeHtml(market.asset_class || "")}
+        <span class="status-dot ${stateKind}"></span> ${escapeHtml(market.state || "—")}</div>
+      <div class="kv">
+        <span>observation</span><span>${escapeHtml(fmtTime(market.as_of))}</span>
+        <span>session basis</span><span>${escapeHtml(market.session_basis || "—")}</span>
+        <span>feed</span><span>${escapeHtml(market.feed_type || "—")} · provider ${escapeHtml(market.provider || "—")}</span>
+        <span>freshness</span><span>${escapeHtml(market.freshness || "—")}</span>
+        <span>data source</span><span>${escapeHtml(market.data_source || "—")} ${fixture ? chip(fixture, "chip-warn") : ""}</span>
+        <span>last price</span><span>${market.last_price == null ? "not available (no qualified observation)" : escapeHtml(String(market.last_price))}</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">Layered state</div>
+      <div class="kv">
+        <span>layer 1</span><span>${escapeHtml(substateOf(snapshot, /L1|LAYER 1/i) || "not produced")}</span>
+        <span>layer 2</span><span>${escapeHtml(substateOf(snapshot, /L2|LAYER 2/i) || "not produced")}</span>
+        <span>layer 3</span><span>${escapeHtml(substateOf(snapshot, /L3|LAYER 3/i) || "not produced")}</span>
+        <span>model state</span><span>${snapshot ? escapeHtml(snapshot.model_state) : "no snapshot"}</span>
+        <span>directional bias</span><span>${escapeHtml(bias.side || "none")} (${escapeHtml(bias.basis || bias.source || "NO_MODEL_OUTPUT")})</span>
+      </div>
+      <div class="card-note">${snapshot
+        ? `snapshot ${escapeHtml(String(snapshot.snapshot_id).slice(0, 26))} · as of ${escapeHtml(fmtTime(snapshot.as_of))} · cutoff ${escapeHtml(fmtTime(snapshot.data_cutoff))}`
+        : `Dependency: ${escapeHtml(modelId || "no model")} produced no governed snapshot for ${escapeHtml(instrument)}${snapshotCode ? ` (resolution ${escapeHtml(snapshotCode)})` : ""}.`}</div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">Structure</div>
+      <div class="kv">
+        <span>daily</span><span>${escapeHtml(structureText(market.daily_structure))}</span>
+        <span>weekly</span><span>${escapeHtml(structureText(market.weekly_structure))}</span>
+        <span>monthly</span><span>${escapeHtml(structureText(market.monthly_structure))}</span>
+        <span>structural levels</span><span>${levels.length ? escapeHtml(levels.map((l) => l.level_id || l.id || "").join(", ")) : "none produced"}</span>
+        <span>fib extensions / retracements</span><span>${fibLevels.length ? escapeHtml(fibLevels.map((l) => l.level_id || "").join(", ")) : "not produced by this model at this cutoff"}</span>
+        <span>quarter handles</span><span>${quarterLevels.length ? escapeHtml(quarterLevels.map((l) => l.level_id || "").join(", ")) : "not produced (no quarter projection in this snapshot)"}</span>
+        <span>setup eligibility</span><span>${snapshot ? escapeHtml(JSON.stringify(snapshot.setup_eligibility || {})) : "no model output"}</span>
+        <span>invalidation</span><span>${snapshot && (snapshot.no_go || []).length ? escapeHtml(snapshot.no_go.map(String).join("; ")) : "no invalidation produced"}</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">Evidence and data quality</div>
+      <div class="kv">
+        <span>evidence available</span><span>${market.evidence_available ? "yes" : "no"}</span>
+        <span>quality</span><span>${escapeHtml((qualification.quality) || "—")}</span>
+        <span>coverage</span><span>${escapeHtml((qualification.coverage || []).join(", ") || "—")}</span>
+        <span>qualified for current intelligence</span><span>${qualification.qualified_for_current_intelligence ? "yes" : "no"}</span>
+      </div>
+      ${missing.length ? `<div class="dep-list"><div class="sub-head">Exact missing dependencies</div><ul class="bullets">${missing.map((m) => `<li>${escapeHtml(m)}</li>`).join("")}</ul></div>` : ""}
+    </div>
+  `;
+}
+
+function substateOf(snapshot, pattern) {
+  if (!snapshot || !snapshot.sub_states) return "";
+  const hit = snapshot.sub_states.find((s) => pattern.test(String(s.label || s.name || s.layer || "")));
+  return hit ? `${hit.state || hit.value || ""}` : "";
+}
+
+function structureText(structure) {
+  if (!structure) return "not reported";
+  const bars = structure.bars;
+  if (bars === 0) return "NO_DATA (0 bars in the window)";
+  const parts = Object.entries(structure).map(([k, v]) => `${k}=${typeof v === "object" ? JSON.stringify(v) : v}`);
+  return parts.join(" · ");
+}
+
+/* ----------------------------------------------------------------- chart */
+
+function bindChartInteraction() {
+  const canvas = els["chart-canvas"];
+  if (!canvas) return;
+  let dragging = false;
+  let dragX = 0;
+  let dragOffset = 0;
+
+  canvas.addEventListener("mousedown", (e) => {
+    dragging = true; dragX = e.offsetX; dragOffset = state.chart.offset;
+    canvas.classList.add("grabbing");
+  });
+  window.addEventListener("mouseup", () => { dragging = false; canvas.classList.remove("grabbing"); });
+  canvas.addEventListener("mousemove", (e) => {
+    if (dragging) {
+      const candleWidth = canvas.clientWidth / Math.max(1, state.chart.span);
+      const shift = Math.round((e.offsetX - dragX) / Math.max(1, candleWidth));
+      state.chart.offset = Math.max(0, Math.min(maxOffset(), dragOffset + shift));
+      drawChart();
       return;
     }
-    const list = await listRes.json();
+    updateCrosshair(e.offsetX, e.offsetY);
+  });
+  canvas.addEventListener("mouseleave", () => {
+    state.chart.hover = null;
+    if (els["chart-tip"]) els["chart-tip"].hidden = true;
+    drawChart();
+  });
+  canvas.addEventListener("wheel", (e) => {
+    if (!state.chart.bars.length) return;
+    e.preventDefault();
+    const next = state.chart.span + (e.deltaY > 0 ? 8 : -8);
+    state.chart.span = Math.max(15, Math.min(state.chart.bars.length, next));
+    drawChart();
+  }, { passive: false });
+}
+
+function maxOffset() {
+  return Math.max(0, state.chart.bars.length - state.chart.span);
+}
+
+async function loadChart(force) {
+  // The selectors are the source of truth: a change must load that window.
+  if (els["chart-instrument"]) state.chart.instrument = els["chart-instrument"].value;
+  if (els["chart-timeframe"]) state.chart.timeframe = els["chart-timeframe"].value;
+  const { instrument, timeframe } = state.chart;
+  const status = els["chart-status"];
+  const index = await ensureMarketIndex();
+  // The chart resolves the same snapshot identity as the model panel, so the
+  // registry must be present before the snapshot lookup is attempted.
+  if (!state.models) await loadModels();
+  if (!state.sessionActive) return;
+  if (!Object.prototype.hasOwnProperty.call(index, instrument)) {
+    state.chart.bars = [];
+    state.chart.market = null;
+    state.chart.snapshot = null;
+    state.chart.error = `instrument ${instrument} is not served by the governed feed`;
+    drawChart();
+    renderChartOverlays();
+    if (status) status.textContent = `no bars · ${instrument} ${timeframe} · instrument not served by the governed feed`;
+    return;
+  }
+  if (status) status.textContent = `loading ${instrument} ${timeframe}…`;
+  try {
+    const [barsRes, marketRes] = await Promise.all([
+      api(CONFIG.barsPath(instrument, timeframe)),
+      api(CONFIG.marketPath(instrument)),
+    ]);
+    const barsBody = await barsRes.json().catch(() => ({}));
+    const marketBody = await marketRes.json().catch(() => ({}));
+    if (!state.sessionActive) return;
+    state.chart.bars = Array.isArray(barsBody.bars) ? barsBody.bars.map(normalizeBar) : [];
+    state.chart.market = marketBody.market || null;
+    state.chart.error = barsRes.ok ? (barsBody.detail || null) : (barsBody.detail || barsBody.outcome || `HTTP ${barsRes.status}`);
+    state.chart.offset = 0;
+    if (state.chart.bars.length) state.chart.span = Math.min(60, state.chart.bars.length);
+    const scoped = (state.models || []).filter((m) => (m.market_scope || []).includes(instrument));
+    const preferred = scoped.find((m) => m.materializable) || scoped[0];
+    const modelId = state.intel.model || (preferred || {}).model_id;
+    state.chart.snapshot = null;
+    if (modelId) {
+      const snapRes = await api(`${CONFIG.snapshotPath(modelId)}?instrument_id=${encodeURIComponent(instrument)}`);
+      const snapBody = await snapRes.json().catch(() => ({}));
+      if (snapRes.ok) state.chart.snapshot = snapBody.snapshot || null;
+    }
+    drawChart();
+    renderChartOverlays();
+  } catch (err) {
+    if (status) status.textContent = `chart unavailable: ${err.message || err}`;
+  }
+}
+
+function normalizeBar(raw) {
+  return {
+    t: raw.open_time,
+    o: Number(raw.open), h: Number(raw.high), l: Number(raw.low), c: Number(raw.close),
+    v: raw.volume == null ? null : Number(raw.volume),
+    provider: raw.provider, provenance: raw.provenance, finality: raw.finality,
+  };
+}
+
+function drawChart() {
+  const canvas = els["chart-canvas"];
+  if (!canvas) return;
+  const dpr = window.devicePixelRatio || 1;
+  const width = canvas.clientWidth || 800;
+  const height = 420;
+  canvas.width = width * dpr;
+  canvas.height = height * dpr;
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  ctx.fillStyle = "#0a0a0a";
+  ctx.fillRect(0, 0, width, height);
+
+  const bars = state.chart.bars;
+  const status = els["chart-status"];
+  if (!bars.length) {
+    ctx.fillStyle = "#8a8a8a";
+    ctx.font = "13px ui-monospace, monospace";
+    ctx.fillText(`${state.chart.instrument} ${state.chart.timeframe}: no canonical bars are served.`, 24, 40);
+    ctx.fillStyle = "#5a5a5a";
+    ctx.fillText("Dependency: a verified ingest window. The feed reports no qualified observation,", 24, 62);
+    ctx.fillText("so no candle is drawn and no price is fabricated.", 24, 82);
+    if (status) status.textContent = `no bars · ${state.chart.instrument} ${state.chart.timeframe} · ${state.chart.error || "feed_registered_no_verified_window"}`;
+    return;
+  }
+
+  const visible = bars.slice(state.chart.offset, state.chart.offset + state.chart.span);
+  const padL = 64, padR = 16, padT = 16, padB = 34;
+  const plotW = width - padL - padR;
+  const plotH = height - padT - padB;
+  let min = Infinity, max = -Infinity;
+  visible.forEach((b) => { min = Math.min(min, b.l); max = Math.max(max, b.h); });
+  const span = max - min || 1;
+  const y = (price) => padT + plotH - ((price - min) / span) * plotH;
+  const candleW = plotW / visible.length;
+
+  ctx.strokeStyle = "#2a2a2a";
+  ctx.fillStyle = "#8a8a8a";
+  ctx.font = "11px ui-monospace, monospace";
+  for (let i = 0; i <= 4; i++) {
+    const price = min + (span * i) / 4;
+    const py = y(price);
+    ctx.beginPath(); ctx.moveTo(padL, py); ctx.lineTo(width - padR, py); ctx.stroke();
+    ctx.fillText(price.toFixed(instrumentPrecision()), 6, py + 3);
+  }
+
+  visible.forEach((b, i) => {
+    const cx = padL + i * candleW + candleW / 2;
+    const up = b.c >= b.o;
+    ctx.strokeStyle = up ? "#10b981" : "#b91c1c";
+    ctx.fillStyle = up ? "#10b981" : "#b91c1c";
+    ctx.beginPath();
+    ctx.moveTo(cx, y(b.h)); ctx.lineTo(cx, y(b.l)); ctx.stroke();
+    const bodyTop = y(Math.max(b.o, b.c));
+    const bodyH = Math.max(1, Math.abs(y(b.o) - y(b.c)));
+    ctx.fillRect(cx - Math.max(1, candleW * 0.3), bodyTop, Math.max(2, candleW * 0.6), bodyH);
+  });
+
+  drawLevelLines(ctx, min, max, y, width, padL, padR);
+
+  if (state.chart.hover != null && visible[state.chart.hover]) {
+    const i = state.chart.hover;
+    const b = visible[i];
+    const cx = padL + i * candleW + candleW / 2;
+    ctx.strokeStyle = "rgba(212,175,55,0.45)";
+    ctx.beginPath(); ctx.moveTo(cx, padT); ctx.lineTo(cx, padT + plotH); ctx.stroke();
+    showTip(b, cx, y(b.c));
+  }
+
+  ctx.fillStyle = "#8a8a8a";
+  ctx.fillText(fmtTime(visible[0].t), padL, height - 12);
+  ctx.fillText(fmtTime(visible[visible.length - 1].t), width - padR - 150, height - 12);
+  if (status) {
+    status.textContent = `${visible.length} candles · ${state.chart.instrument} ${state.chart.timeframe} · ${visible[0].provenance || "authorized"} · window ${state.chart.offset + 1}–${state.chart.offset + visible.length} of ${bars.length}`;
+  }
+}
+
+function instrumentPrecision() {
+  const inst = state.chart.instrument;
+  if (inst.endsWith("JPY")) return 3;
+  if (inst === "XAUUSD") return 2;
+  return 5;
+}
+
+function drawLevelLines(ctx, min, max, y, width, padL, padR) {
+  const levels = (state.chart.snapshot && state.chart.snapshot.structural_levels) || [];
+  const market = state.chart.market || {};
+  const list = [];
+  levels.forEach((l) => {
+    const price = Number(l.price || l.value || l.level);
+    if (Number.isFinite(price)) list.push({ price, label: l.level_id || "level", kind: "model" });
+  });
+  if (market.daily_structure && Number.isFinite(Number(market.daily_structure.high))) {
+    list.push({ price: Number(market.daily_structure.high), label: "day high", kind: "session" });
+  }
+  if (market.daily_structure && Number.isFinite(Number(market.daily_structure.low))) {
+    list.push({ price: Number(market.daily_structure.low), label: "day low", kind: "session" });
+  }
+  list.forEach((level) => {
+    if (level.price < min || level.price > max) return;
+    ctx.strokeStyle = level.kind === "session" ? "rgba(160,160,160,0.5)" : "rgba(212,175,55,0.7)";
+    ctx.setLineDash(level.kind === "session" ? [4, 4] : [6, 3]);
+    ctx.beginPath(); ctx.moveTo(padL, y(level.price)); ctx.lineTo(width - padR, y(level.price)); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = level.kind === "session" ? "#8a8a8a" : "#d4af37";
+    ctx.fillText(level.label, padL + 4, y(level.price) - 3);
+  });
+}
+
+function updateCrosshair(x, y) {
+  const canvas = els["chart-canvas"];
+  const bars = state.chart.bars;
+  if (!canvas || !bars.length) return;
+  const padL = 64, padR = 16;
+  const plotW = canvas.clientWidth - padL - padR;
+  if (x < padL || x > padL + plotW) { state.chart.hover = null; drawChart(); return; }
+  const index = Math.floor(((x - padL) / plotW) * state.chart.span);
+  state.chart.hover = Math.max(0, Math.min(state.chart.span - 1, index));
+  drawChart();
+}
+
+function showTip(bar, x, y) {
+  const tip = els["chart-tip"];
+  const inspect = els["chart-inspect"];
+  const text = `${fmtTime(bar.t)} · O ${bar.o} H ${bar.h} L ${bar.l} C ${bar.c}${bar.v == null ? "" : ` V ${bar.v}`}`;
+  if (inspect) inspect.textContent = text;
+  if (tip) {
+    tip.hidden = false;
+    tip.textContent = text;
+    tip.style.left = `${Math.min(x + 12, 520)}px`;
+    tip.style.top = `${Math.max(8, y - 34)}px`;
+  }
+}
+
+function replayBack() {
+  if (!state.chart.bars.length) { showStatus("Replay needs canonical bars. The feed serves none for this window.", "error"); return; }
+  state.chart.offset = Math.min(maxOffset(), state.chart.offset + Math.max(1, Math.floor(state.chart.span / 4)));
+  drawChart();
+}
+
+function renderChartOverlays() {
+  const box = els["chart-overlays"];
+  if (!box) return;
+  const market = state.chart.market || {};
+  const snapshot = state.chart.snapshot;
+  const provenance = market.data_source || "—";
+  const fixture = market.data_is_synthetic ? "SYNTHETIC FIXTURE" : market.data_is_recorded_fixture ? "RECORDED FIXTURE" : "";
+  box.innerHTML = `
+    <div class="card">
+      <div class="card-head">Instrument identity</div>
+      <div class="kv">
+        <span>instrument</span><span>${escapeHtml(state.chart.instrument)}</span>
+        <span>timeframe</span><span>${escapeHtml(state.chart.timeframe)}</span>
+        <span>bars</span><span>${escapeHtml(String(state.chart.bars.length))}</span>
+        <span>provenance</span><span>${escapeHtml(provenance)} ${fixture ? chip(fixture, "chip-warn") : ""}</span>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-head">Shared snapshot identity</div>
+      <div class="kv">
+        <span>model</span><span>${escapeHtml(snapshot ? snapshot.model_id : "no snapshot for this instrument")}</span>
+        <span>state</span><span>${escapeHtml(snapshot ? snapshot.model_state : "—")}</span>
+        <span>as of</span><span>${escapeHtml(snapshot ? fmtTime(snapshot.as_of) : "—")}</span>
+        <span>cutoff</span><span>${escapeHtml(snapshot ? fmtTime(snapshot.data_cutoff) : "—")}</span>
+      </div>
+      <div class="card-note">The chart and the model panel resolve the same instrument, snapshot and cutoff identity.</div>
+    </div>`;
+}
+
+/* --------------------------------------------------------------- research */
+
+async function loadResearch(force) {
+  if (!state.token) return;
+  if (state.research && !force) { renderResearch(); return; }
+  setHtml("research-list", emptyState("Loading research inventory…"));
+  try {
+    const [listRes, statRes] = await Promise.all([
+      api(CONFIG.researchPath), api(CONFIG.statisticsPath),
+    ]);
+    const list = await listRes.json().catch(() => ({}));
+    const stats = await statRes.json().catch(() => ({}));
     if (!state.sessionActive) return;
     state.research = list.outcome === "OK" ? (list.evidence || []) : null;
-    state.researchError =
-      list.outcome === "OK" ? null : list.note || list.status || "research unavailable";
-    // A statistics refusal is not a research failure; report it separately.
-    if (statRes.ok) {
-      const stats = await statRes.json();
-      state.statistics = stats.outcome === "OK" ? stats : null;
-    } else {
-      state.statistics = null;
-    }
+    state.researchError = list.outcome === "OK" ? null : (list.note || `HTTP ${listRes.status}`);
+    state.statistics = stats.outcome === "OK" ? stats : null;
+    indexResearchFilters();
     renderResearch();
   } catch (err) {
-    if (!state.sessionActive) return;
     state.research = null;
     state.researchError = `unable to reach research endpoint: ${err.message || err}`;
     renderResearch();
   }
 }
 
-function renderModels() {
-  const container = els.modelsBody;
-  if (!container) return;
-  if (state.modelsError) {
-    container.innerHTML = `<div class="empty-state">${escapeHtml(state.modelsError)}</div>`;
-    return;
-  }
-  if (!state.models) {
-    container.innerHTML = `<div class="empty-state">Sign in to load the registered model inventory.</div>`;
-    return;
-  }
-  if (state.models.length === 0) {
-    container.innerHTML = `<div class="empty-state">No canonical model is registered.</div>`;
-    return;
-  }
-  const snapshots = {};
-  Object.values(state.markets).forEach((entry) => {
-    const view = entry && entry.data ? entry.data : entry;
-    if (view && view.model_snapshot) snapshots[view.model_snapshot.model_id] = view.model_snapshot;
-  });
-  container.innerHTML = state.models
-    .map((m) => {
-      const key = `${m.model_id}@${m.model_version || "UNVERSIONED"}`;
-      const snapshot = snapshots[m.model_id];
-      const runtime = m.runtime_available ? "runtime available" : "no authorized runtime";
-      const materialized = snapshot
-        ? `materialized: ${escapeHtml(snapshot.model_state)} · as of ${escapeHtml(snapshot.as_of)} · hash ${escapeHtml(snapshot.output_hash.slice(0, 12))}`
-        : m.materializable
-        ? "materializable: no snapshot ingested yet"
-        : "not materializable in this build";
-      const subs = snapshot
-        ? snapshot.sub_states.map((s) => `${escapeHtml(s.label)}=${escapeHtml(s.state)}`).join(" · ")
-        : "";
-      return `
-        <div class="readiness-card">
-          <h3>${escapeHtml(key)}</h3>
-          <div class="readiness-status">
-            <span class="status-dot ${m.registry_resolved ? "ready" : "unavailable"}"></span>
-            <span>${escapeHtml(m.title || m.model_id)}</span>
-          </div>
-          <div class="readiness-detail">
-            layer: ${escapeHtml(m.registry_layer || m.layer || "—")} · scope: ${escapeHtml((m.market_scope || []).join(", ") || "cross-asset")}<br>
-            lifecycle: ${escapeHtml(m.lifecycle || "not stated")} · ${escapeHtml(runtime)}<br>
-            ${materialized}${subs ? `<br>${subs}` : ""}
-          </div>
-        </div>`;
-    })
-    .join("");
+function indexResearchFilters() {
+  const select = els["research-instrument"];
+  if (!select) return;
+  const current = select.value;
+  const instruments = [...new Set((state.research || []).map((r) => r.instrument).filter(Boolean))].sort();
+  select.innerHTML = `<option value="">all</option>` + instruments.map((i) => `<option value="${escapeHtml(i)}">${escapeHtml(i)}</option>`).join("");
+  select.value = current;
 }
 
 function renderResearch() {
-  const container = els.researchBody;
-  if (!container) return;
-  if (state.researchError) {
-    container.innerHTML = `<div class="empty-state">${escapeHtml(state.researchError)}</div>`;
-    return;
-  }
-  if (!state.research) {
-    container.innerHTML = `<div class="empty-state">Sign in to load the authorized research inventory.</div>`;
-    return;
-  }
-  const stats = {};
-  if (state.statistics && state.statistics.statistics) {
-    state.statistics.statistics.forEach((s) => { stats[s.evidence_id] = s; });
-  }
-  const cards = state.research
-    .map((r) => {
-      const stat = stats[r.evidence_id];
-      const identity = stat ? stat.statistic : null;
-      const measurement = identity
-        ? `${escapeHtml(stat.reported_value)} · n=${escapeHtml(String(identity.sample_size))} · population ${escapeHtml(identity.population)} · ${escapeHtml(identity.measure)} (${escapeHtml(identity.units)})<br>
-           condition: ${escapeHtml(identity.conditioning_event)}<br>
-           target: ${escapeHtml(identity.target_definition)}<br>
-           ratification: ${escapeHtml(stat.ratification)} (${escapeHtml(stat.gate)})`
-        : "no source-backed statistic registered for this card (values not stated by the source)";
-      const gaps = r.statistic_complete
-        ? ""
-        : `<br>missing identity fields: ${escapeHtml((r.unavailable_fields || []).join(", "))}`;
-      return `
-        <div class="readiness-card">
-          <h3>${escapeHtml(r.evidence_id)}</h3>
-          <div class="readiness-status">
-            <span class="status-dot ${r.statistic_complete ? "ready" : "delayed"}"></span>
-            <span>${escapeHtml(r.title)}</span>
-          </div>
-          <div class="readiness-detail">
-            instrument: ${escapeHtml(r.instrument || "—")} · lifecycle: ${escapeHtml(r.lifecycle || "not stated")}<br>
-            oos: ${escapeHtml(r.oos_status)} · generation: ${escapeHtml(r.research_generation || "not stated")}<br>
-            ${measurement}${gaps}
-          </div>
-        </div>`;
-    })
-    .join("");
+  const list = els["research-list"];
+  if (!list) return;
+  if (state.researchError) { list.innerHTML = emptyState(state.researchError, "error"); return; }
+  if (!state.research) { list.innerHTML = emptyState("Sign in to load the authorized research inventory."); return; }
+  const term = (els["research-search"].value || "").trim().toLowerCase();
+  const instrument = els["research-instrument"].value;
+  const rows = state.research.filter((r) => {
+    if (instrument && r.instrument !== instrument) return false;
+    if (term && !(`${r.evidence_id} ${r.title}`.toLowerCase().includes(term))) return false;
+    return true;
+  });
   const gate = state.statistics
-    ? `<div class="empty-state">statistic registry: ${escapeHtml(state.statistics.status)} · ${escapeHtml(String(state.statistics.count))} source-backed statistic(s) · ${escapeHtml(state.statistics.gate)}</div>`
+    ? `<div class="list-note">statistic registry: ${escapeHtml(state.statistics.status || "")} · ${escapeHtml(String(state.statistics.count))} source-backed · gate ${escapeHtml(state.statistics.gate || "")}</div>`
     : "";
-  container.innerHTML = gate + cards;
-}
-
-/* ----- market dashboard (connected to the governed market service) ----- */
-async function pollMarkets() {
-  if (!state.sessionActive) return;
-  try {
-    const res = await fetch(`${CONFIG.base}${CONFIG.marketsPath}`, {
-      headers: { Authorization: `Bearer ${state.token}`, "Cache-Control": "no-store" },
-    });
-    if (!state.sessionActive) return;
-    if (!res.ok) {
-      renderMarketError(`markets list returned ${res.status}`);
-      return;
-    }
-    const body = await res.json();
-    if (!state.sessionActive) return;
-    const instruments = (body.instruments || []).map((i) => i.instrument_id);
-    // Load the priority instruments in parallel.
-    await Promise.all(instruments.map((id) => loadMarketView(id)));
-    renderMarketDashboard();
-  } catch (err) {
-    if (!state.sessionActive) return;
-    renderMarketError(`unable to reach markets endpoint: ${err.message || err}`);
-  }
-}
-
-async function loadMarketView(instrumentId) {
-  if (!state.sessionActive) return;
-  state.marketLoading.add(instrumentId);
-  try {
-    const res = await fetch(`${CONFIG.base}${CONFIG.marketPath(instrumentId)}`, {
-      headers: { Authorization: `Bearer ${state.token}`, "Cache-Control": "no-store" },
-    });
-    if (!state.sessionActive) return;
-    if (res.ok) {
-      state.markets[instrumentId] = await res.json();
-    } else {
-      state.markets[instrumentId] = { instrument_id: instrumentId, state: "UNAVAILABLE", data: { outcome: "REQUEST_FAILED", detail: `HTTP ${res.status}` } };
-    }
-  } catch (err) {
-    if (!state.sessionActive) return;
-    state.markets[instrumentId] = { instrument_id: instrumentId, state: "UNAVAILABLE", data: { outcome: "REQUEST_FAILED", detail: err.message || String(err) } };
-  } finally {
-    state.marketLoading.delete(instrumentId);
-  }
-}
-
-function renderMarketError(message) {
-  const container = els.marketBody;
-  if (!container) return;
-  container.innerHTML = `<div class="market-card"><div class="market-header"><div class="market-symbol">Markets</div><div class="market-status unavailable">error</div></div><div class="market-value">—</div><div class="market-note">${escapeHtml(message)}</div></div>`;
-}
-
-function renderMarketDashboard() {
-  const container = els.marketBody;
-  if (!container) return;
-  const symbols = ["XAUUSD", "SPX", "ETHUSD"];
-  let html = "";
-  for (const sym of symbols) {
-    const entry = state.markets[sym];
-    if (!entry || entry.state === "UNAVAILABLE") {
-      html += renderMarketCard(sym, null);
-      continue;
-    }
-    const body = entry.data || entry;
-    if (body.outcome && body.outcome !== "OK") {
-      html += renderMarketCard(sym, null, `provider failure: ${escapeHtml(body.detail || "")}`);
-      continue;
-    }
-    html += renderMarketCard(sym, body);
-  }
-  container.innerHTML = html;
-  // Render charts for instruments that have bar data.
-  symbols.forEach((sym) => {
-    const canvas = document.getElementById(`chart-${sym}`);
-    if (canvas) drawChart(canvas, sym);
+  if (!rows.length) { list.innerHTML = gate + emptyState("No evidence card matches the filters."); return; }
+  list.innerHTML = gate + rows.map((r) => `
+    <button class="list-row" data-evidence="${escapeHtml(r.evidence_id)}">
+      <span class="row-main">${escapeHtml(r.evidence_id)}</span>
+      <span class="row-sub">${escapeHtml(r.title)}</span>
+      <span class="row-meta">${chip(r.instrument || "—")}${chip(r.lifecycle || "lifecycle —")}
+        ${r.statistic_complete ? chip("statistic complete", "chip-ok") : chip(`missing: ${(r.unavailable_fields || []).join(", ") || "fields"}`, "chip-warn")}</span>
+    </button>`).join("");
+  list.querySelectorAll("[data-evidence]").forEach((node) => {
+    node.addEventListener("click", () => openEvidence(node.dataset.evidence));
   });
 }
 
-function renderMarketCard(sym, view, errorNote) {
-  const unavailable = !view || errorNote;
-  const stateLabel = view ? (view.state || "UNAVAILABLE") : "UNAVAILABLE";
-  const stateClass = stateLabel === "READY" ? "ready" : stateLabel === "DELAYED" ? "delayed" : "unavailable";
-  const price = view && view.last_price ? view.last_price : "—";
-  const provider = view && view.provider ? view.provider : "—";
-  const freshness = view && view.freshness ? view.freshness : "NO_OBSERVATION";
-  const session = view && view.session_state ? view.session_state : "—";
-  const model = view && view.active_model ? view.active_model : "not materialized";
-  const bias = view && view.directional_bias ? view.directional_bias : { side: null, source: "NO_MODEL_OUTPUT" };
-  const snapshot = view && view.model_snapshot ? view.model_snapshot : null;
-  const qualification = view && view.qualification ? view.qualification : null;
-  const synthetic = view && view.data_is_synthetic ? "SYNTHETIC FIXTURE" : (view && view.data_is_recorded_fixture ? "RECORDED FIXTURE" : "");
-  const fixtureTag = synthetic ? `<div class="fixture-tag">${escapeHtml(synthetic)} — never evidence</div>` : "";
-  // The model block renders only fields the runtime produced.
-  const modelBlock = snapshot
-    ? `<div class="market-note">model: ${escapeHtml(snapshot.model_id)}@${escapeHtml(snapshot.model_version)} · layer ${escapeHtml(snapshot.layer)} · state ${escapeHtml(snapshot.model_state)} · as of ${escapeHtml(snapshot.as_of)}<br>
-        ${(snapshot.sub_states || []).map((s) => `${escapeHtml(s.label)}=${escapeHtml(s.state)}`).join(" · ")}<br>
-        structural levels: ${(snapshot.structural_levels || []).length === 0 ? "none produced (coordinate projection not applied)" : snapshot.structural_levels.map((l) => escapeHtml(l.level_id)).join(", ")}<br>
-        setup eligibility: ${escapeHtml(String(snapshot.setup_eligibility.status))} · limitations: ${escapeHtml((snapshot.limitations || []).join(", "))}</div>`
-    : `<div class="market-note">model: no materialized model output</div>`;
-  const qualBlock = qualification
-    ? `<div class="market-note">qualified: ${qualification.provider_qualified ? "yes" : "no"} · live verified: ${qualification.live_observation_verified ? "yes" : "no"} · data available: ${qualification.data_available ? "yes" : "no"} · source: ${escapeHtml(view.data_source || "—")} · session basis: ${escapeHtml(view.session_basis || "—")}</div>`
-    : "";
-  const note = errorNote
-    ? `<div class="market-note error">${escapeHtml(errorNote)}</div>`
-    : `<div class="market-note">provider: ${escapeHtml(provider)} · freshness: ${escapeHtml(freshness)} · session: ${escapeHtml(session)} · model: ${escapeHtml(model)} · bias: ${escapeHtml(String(bias.side || "none"))} (${escapeHtml(bias.basis || bias.source)})</div>${fixtureTag}${qualBlock}${modelBlock}<canvas id="chart-${sym}" class="market-chart" width="260" height="90"></canvas>`;
-  return `
-    <div class="market-card">
-      <div class="market-header">
-        <div class="market-symbol">${escapeHtml(sym)}</div>
-        <div class="market-status ${stateClass}">${escapeHtml(stateLabel)}</div>
-      </div>
-      <div class="market-value">${escapeHtml(price)}</div>
-      ${note}
-    </div>
-  `;
-}
-
-function drawChart(canvas, symbol) {
-  if (!state.token) return;
-  const view = state.markets[symbol];
-  const body = view && view.data ? view.data : view;
-  // Bars are drawn when canonical bars exist.  The chart is not a
-  // qualification signal: a fixture series is drawn and labelled as such.
-  const hasData = Boolean(
-    body && body.qualification && body.qualification.data_available
-  );
-  if (!body || !hasData) return;
-  // Bars are fetched on demand per instrument; render what is available.
-  fetchBars(symbol, "M5").then((bars) => {
-    if (!state.sessionActive || !canvas.isConnected) return;
-    if (!bars || bars.length === 0) return;
-    const ctx = canvas.getContext("2d");
-    const dpr = window.devicePixelRatio || 1;
-    const rect = canvas.getBoundingClientRect();
-    canvas.width = rect.width * dpr;
-    canvas.height = rect.height * dpr;
-    ctx.scale(dpr, dpr);
-    ctx.clearRect(0, 0, rect.width, rect.height);
-    const w = rect.width;
-    const h = rect.height;
-    const closes = bars.map((b) => parseFloat(b.close));
-    const min = Math.min(...closes);
-    const max = Math.max(...closes);
-    const range = max - min || 1;
-    const step = w / (closes.length - 1 || 1);
-    ctx.beginPath();
-    ctx.strokeStyle = "var(--gold)";
-    ctx.lineWidth = 1.5;
-    closes.forEach((c, i) => {
-      const x = i * step;
-      const y = h - ((c - min) / range) * h;
-      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    });
-    ctx.stroke();
-  }).catch(() => {});
-}
-
-async function fetchBars(symbol, timeframe) {
+async function openEvidence(evidenceId) {
+  state.selectedEvidence = evidenceId;
+  const detail = els["research-detail"];
+  detail.innerHTML = emptyState("Loading evidence card…");
   try {
-    const res = await fetch(`${CONFIG.base}${CONFIG.barsPath(symbol)}?timeframe=${encodeURIComponent(timeframe)}`, {
-      headers: { Authorization: `Bearer ${state.token}`, "Cache-Control": "no-store" },
-    });
-    if (!res.ok) return null;
-    const body = await res.json();
-    return body.bars || null;
-  } catch (_) {
-    return null;
+    const res = await api(CONFIG.researchDetailPath(evidenceId));
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || body.outcome !== "OK") {
+      detail.innerHTML = emptyState(body.detail || `evidence returned HTTP ${res.status}`, "error");
+      return;
+    }
+    renderEvidence(body);
+  } catch (err) {
+    detail.innerHTML = emptyState(`Evidence unavailable: ${err.message || err}`, "error");
   }
 }
 
-/* ----- toast ----- */
-function showStatus(message, kind) {
-  els.toastMessage.textContent = message;
-  els.toast.className = "toast show" + (kind === "error" ? " error" : "");
-  setTimeout(() => { els.toast.className = "toast"; }, 5000);
+function renderEvidence(body) {
+  const detail = els["research-detail"];
+  const statistic = body.statistic && body.statistic.statistic ? body.statistic : (body.statistic || null);
+  const identity = statistic && statistic.statistic ? statistic.statistic : null;
+  const missing = body.unavailable_fields || [];
+  detail.innerHTML = `
+    <div class="detail-head">
+      <div>
+        <div class="detail-title">${escapeHtml(body.evidence_id)}</div>
+        <div class="detail-sub">${escapeHtml(body.title || "")}</div>
+      </div>
+      <div class="detail-chips">
+        ${chip(body.instrument || "—")}
+        ${chip(`lifecycle ${body.lifecycle || "—"}`)}
+        ${chip(`status ${body.reported_status || "—"}`, "chip-gold")}
+        ${chip(`oos ${body.oos_status || "—"}`, body.oos_status === "UNAVAILABLE" ? "chip-warn" : "chip-ok")}
+      </div>
+    </div>
+
+    <div class="detail-block">
+      <div class="sub-head">Study identity</div>
+      <div class="kv">
+        <span>claim</span><span class="mono">${escapeHtml(body.claim_id || "not linked")}</span>
+        <span>research generation</span><span>${escapeHtml(body.research_generation || "not stated")}</span>
+        <span>sample size</span><span>${body.sample_size == null ? "not stated by the source" : escapeHtml(String(body.sample_size))}</span>
+        <span>population</span><span>${escapeHtml(identity ? identity.population : "not stated by the source")}</span>
+        <span>conditioning event</span><span>${escapeHtml(identity ? identity.conditioning_event : "not stated by the source")}</span>
+        <span>measure</span><span>${escapeHtml(identity ? `${identity.measure} (${identity.units || ""})` : "not stated by the source")}</span>
+        <span>target definition</span><span>${escapeHtml(identity ? identity.target_definition : "not stated by the source")}</span>
+        <span>reported rate</span><span>${body.reported_rate == null ? "not stated" : escapeHtml(String(body.reported_rate))}</span>
+        <span>study period</span><span>${body.study_period || "not stated by the source"}</span>
+        <span>source</span><span class="mono">${escapeHtml(body.source_path || "restricted")}</span>
+      </div>
+      ${missing.length ? `<div class="dep-list"><div class="sub-head">Missing fields (explained)</div>
+        <ul class="bullets">${missing.map((f) => `<li>${escapeHtml(f)} — the source card does not state this field, so it is left unavailable rather than estimated.</li>`).join("")}</ul></div>` : ""}
+    </div>
+
+    ${(body.limitations || []).length ? `<div class="detail-block"><div class="sub-head">Stated limitations</div>
+      <ul class="bullets">${body.limitations.map((l) => `<li>${escapeHtml(l)}</li>`).join("")}</ul></div>` : ""}
+
+    <div class="detail-block">
+      <div class="sub-head">Classifications preserved</div>
+      <div class="card-note">A card shown here is not an approved statistic. Ratification stays with EV-GATE-09;
+        the registry reports every entry as unratified until the owner approves it.</div>
+    </div>
+
+    <div class="detail-block">
+      <div class="inline-form">
+        <button class="btn btn-gold" id="ask-evidence">Ask CEREBUS about this evidence</button>
+      </div>
+    </div>
+  `;
+  const button = detail.querySelector("#ask-evidence");
+  if (button) {
+    button.addEventListener("click", () => {
+      selectScreen("screen-ask", document.querySelector('.nav-item[data-screen="screen-ask"]'));
+      els["question-input"].value = `What does ${body.evidence_id} report, and what are its limitations?`;
+      els["question-form"].requestSubmit();
+    });
+  }
 }
 
-/* ----- boot ----- */
-document.addEventListener("DOMContentLoaded", init);
-els.loginBtn.addEventListener("click", handleLogin);
+/* ------------------------------------------------------------------ boot */
+
+window.addEventListener("resize", () => { if (state.chart.bars.length) drawChart(); });

@@ -26,6 +26,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Mapping
 
+from app.forge.backfill import mappings as _legacy_mappings
 from app.forge.canonical import (
     CanonicalReference,
     EvidenceStatus,
@@ -44,6 +45,7 @@ from app.forge.research.canonical_research import (
     ClaimRecord,
     EvidenceRecord,
     ModelRecord,
+    SetupRecord,
     load_canonical_research,
 )
 from app.forge.research.statistic_registry import (
@@ -117,6 +119,7 @@ class CorpusComposition:
             "evidence_count": len(self.research.evidence) if self.research else 0,
             "claim_count": len(self.research.claims) if self.research else 0,
             "model_count": len(self.research.models) if self.research else 0,
+            "setup_count": len(getattr(self.research, "setups", ()) or ()),
             "missing_sources": list(self.research.missing_sources)
             if self.research
             else [],
@@ -177,8 +180,14 @@ def _claim_object(claim: ClaimRecord) -> CanonicalObjectRecord:
 
 
 def _model_object(model: ModelRecord) -> CanonicalObjectRecord:
+    try:
+        canonical_id = _legacy_mappings.resolve_canonical_id(
+            model.model_id, ObjectType.MODEL
+        )
+    except ValueError:
+        canonical_id = model.model_id
     return CanonicalObjectRecord(
-        canonical_id=model.model_id,
+        canonical_id=canonical_id,
         object_type=ObjectType.MODEL,
         title=model.title,
         version=model.model_version or "UNVERSIONED",
@@ -187,6 +196,52 @@ def _model_object(model: ModelRecord) -> CanonicalObjectRecord:
         layer=CANONICAL_LAYER_MAP.get(model.layer or "", CanonicalLayer.NONE),
         references=(),
         metadata={"card": model.to_dict()},
+    )
+
+
+def _setup_object(setup: SetupRecord) -> CanonicalObjectRecord:
+    """One setup/operator card as a governed SETUP object.
+
+    Identity (``SET.``), status projection and evidence links come from the
+    record, which resolves them through the frozen legacy registry.  A card
+    that failed validation keeps its verbatim spelling in metadata; the
+    governed fallbacks below only fire for such cards and are never reached
+    by the current corpus.
+    """
+    references: list[CanonicalReference] = [
+        CanonicalReference(target_id=parent, relation="parent")
+        for parent in setup.parent_model_ids
+    ]
+    references.extend(
+        CanonicalReference(target_id=evidence, relation="supported_by")
+        for evidence in setup.evidence_ids
+    )
+    return CanonicalObjectRecord(
+        canonical_id=setup.canonical_id,
+        object_type=ObjectType.SETUP,
+        title=setup.title,
+        version=setup.version,
+        status=setup.status or EvidenceStatus.CANDIDATE,
+        exposure=setup.product_exposure or ProductExposure.RESEARCH_LAB,
+        layer=CanonicalLayer.NONE,
+        references=tuple(references),
+        metadata={
+            "card": setup.to_dict(),
+            "source_path": setup.source_path,
+            "content_digest": setup.content_digest,
+        },
+    )
+
+
+def _setup_artifact(setup: SetupRecord) -> ArtifactRecord:
+    return ArtifactRecord(
+        artifact_id="ART." + setup.content_digest.split(":", 1)[1][:24].upper(),
+        source_class="MARKDOWN",
+        title=setup.title,
+        source_generation="",
+        locator=setup.source_path,
+        content_identity=setup.content_digest,
+        source_state="READ",
     )
 
 
@@ -247,6 +302,17 @@ def compose_canonical_corpus(
             gateway.create_object(_claim_object(claim))
         for model in bundle.models:
             gateway.create_object(_model_object(model))
+        for setup in bundle.setups:
+            artifact = _setup_artifact(setup)
+            if artifact.artifact_id not in artifacts:
+                gateway.create_artifact(artifact)
+                artifacts[artifact.artifact_id] = artifact
+            gateway.create_object(_setup_object(setup))
+            gateway.add_provenance_edge(
+                ProvenanceEdgeRecord(
+                    artifact.artifact_id, setup.canonical_id, "SUPPORTS"
+                )
+            )
 
     index = RetrievalIndex()
     build_retrieval_index(gateway, index=index, mode=IndexBuildMode.APPLY)
