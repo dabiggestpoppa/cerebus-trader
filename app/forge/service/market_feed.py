@@ -290,6 +290,20 @@ class MarketDataFeed:
         except Exception:
             return ()
 
+    def latest_recorded_close(self, instrument_id: str, timeframe: str):
+        """Close time of the newest recorded bar, or None if unavailable."""
+
+        if self._history is None:
+            return None
+        try:
+            rows = self._history.bars(instrument_id, timeframe, limit=1)
+            if not rows:
+                return None
+            raw = str(rows[-1]["close_time"]).replace("Z", "+00:00")
+            return datetime.fromisoformat(raw).astimezone(timezone.utc)
+        except Exception:
+            return None
+
     def configured_instruments(self) -> tuple[str, ...]:
         return tuple(sorted(self._feed_configs))
 

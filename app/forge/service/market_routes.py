@@ -406,6 +406,13 @@ def create_market_router(
                 "WINDOW_TOO_LARGE",
                 f"historical window exceeds {MAX_HISTORICAL_WINDOW.days} days",
             )
+        if end_dt is None and start is None:
+            # BA-59: anchor the default window to the newest recorded bar so
+            # recorded history remains visible when the latest bar is older
+            # than the wall-clock default window.
+            recorded_end = feed.latest_recorded_close(instrument_id, timeframe)
+            if recorded_end is not None:
+                end_dt = recorded_end
         if end_dt is None:
             end_dt = now
         if start_dt is None:
