@@ -988,6 +988,26 @@ def test_only_authorized_frozen_files_changed():
         # BA-55: the evaluation contract's migration pin is reconciled (not
         # dropped) to the authorized durable-deployment migrations 005-007.
         "app/forge/ask_cerebus/evaluation/versions.py",
+        # BA-58 authorized change (operator-facing functional answers):
+        #   app/forge/ask_cerebus/offline_inference.py -- substantive
+        #     source-grounded offline draft composed from the authorized
+        #     package facts. Additive behavior only: refusal, citation,
+        #     numeric and validation contracts unchanged; no new imports
+        #     outside the frozen answer/resolution modules.
+        "app/forge/ask_cerebus/offline_inference.py",
+        # BA-58 authorized change (operator-facing functional frontend):
+        #   app/forge/frontend/server.py -- the shell used to be served with an
+        #     injected inline <script> that the application's own CSP
+        #     (script-src 'self') refused, so every page load logged a CSP
+        #     violation. The shell is now served verbatim. No new data surface,
+        #     no new route, no change to any frozen contract.
+        "app/forge/frontend/server.py",
+        # BA-59 authorized changes (historical Gold activation): Ask entity and
+        # setup-section bindings plus read-only historical bars/structure.
+        "app/forge/ask_cerebus/context/service.py",
+        "app/forge/ask_cerebus/interpreter/entities.py",
+        "app/forge/service/gold_structure.py",
+        "app/forge/service/historical_bars.py",
     }
     changed = set(_git_diff_head("app/forge").splitlines()) if _git_diff_head("app/forge") else set()
     unexpected = changed - BA43_AUTHORIZED

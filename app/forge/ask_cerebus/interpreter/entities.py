@@ -70,6 +70,21 @@ _INSTRUMENTS: tuple[tuple[str, str], ...] = (
 _MODELS: tuple[tuple[str, str], ...] = (
     ("gold game", "XAU.GAME"),
     ("xau game", "XAU.GAME"),
+    # XAU research topics resolve to the governing Gold Game model so their
+    # registered claims, evidence and source-backed passages can be reached.
+    # Specific named states precede generic topic phrases so the matched text
+    # keeps the question's own subject.
+    ("m1 seed break", "XAU.GAME"),
+    ("seed break", "XAU.GAME"),
+    ("seed reload", "XAU.GAME"),
+    ("68-to-80", "XAU.GAME"),
+    ("68 to 80", "XAU.GAME"),
+    ("tuesday path", "XAU.GAME"),
+    ("132-to-168", "XAU.GAME"),
+    ("132 to 168", "XAU.GAME"),
+    ("acceptance state", "XAU.GAME"),
+    ("quarter-zone", "XAU.GAME"),
+    ("quarter zone", "XAU.GAME"),
     ("btc game", "BTC.GAME"),
     ("btc tracker", "BTC.TRACKER"),
     ("btc daily", "BTC.TRACKER"),

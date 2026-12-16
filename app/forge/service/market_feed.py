@@ -213,6 +213,10 @@ class MarketDataFeed:
         self._snapshot_store = snapshots or GovernedSnapshotStore()
         self._clock = clock
         self._configured_at: str | None = None
+        # BA-59: optional read-only source of recorded historical observations
+        # (the durable observation store).  Recorded history is not live data:
+        # it is labelled RECORDED_REPLAY and never qualifies a live feed.
+        self._history: Any = None
 
     @property
     def mode(self) -> FeedMode:
@@ -273,6 +277,33 @@ class MarketDataFeed:
             self._sources[(instrument_id, "M5")] = source
         self._configured_at = self._iso(self._now())
 
+    def attach_history(self, history: Any) -> None:
+        """Attach a read-only recorded-history reader (durable store)."""
+
+        self._history = history
+
+    def history_timeframes(self, instrument_id: str) -> tuple[str, ...]:
+        if self._history is None:
+            return ()
+        try:
+            return tuple(self._history.timeframes(instrument_id))
+        except Exception:
+            return ()
+
+    def latest_recorded_close(self, instrument_id: str, timeframe: str):
+        """Close time of the newest recorded bar, or None if unavailable."""
+
+        if self._history is None:
+            return None
+        try:
+            rows = self._history.bars(instrument_id, timeframe, limit=1)
+            if not rows:
+                return None
+            raw = str(rows[-1]["close_time"]).replace("Z", "+00:00")
+            return datetime.fromisoformat(raw).astimezone(timezone.utc)
+        except Exception:
+            return None
+
     def configured_instruments(self) -> tuple[str, ...]:
         return tuple(sorted(self._feed_configs))
 
@@ -282,9 +313,9 @@ class MarketDataFeed:
     def instrument_serves_timeframe(self, instrument_id: str, timeframe: str) -> bool:
         """Whether the configured feed for an instrument admits a timeframe."""
         config = self._feed_configs.get(instrument_id)
-        if config is None:
-            return False
-        return timeframe in config.timeframes
+        if config is not None and timeframe in config.timeframes:
+            return True
+        return timeframe in self.history_timeframes(instrument_id)
 
     # -- ingestion ---------------------------------------------------------
 
@@ -581,6 +612,20 @@ class MarketDataFeed:
                 "last_observation": None,
             }
         health = self._health.get(instrument_id)
+        if self.history_timeframes(instrument_id):
+            latest = None
+            try:
+                latest = self._history.latest(instrument_id)
+            except Exception:
+                latest = None
+            if latest is not None:
+                return {
+                    "instrument_id": instrument_id,
+                    "state": MarketState.READY,
+                    "reason": "recorded_historical_source_attached",
+                    "provider": latest.get("provider"),
+                    "last_observation": latest.get("close_time"),
+                }
         if health is None:
             covers = self._covers(instrument_id)
             if not covers:
@@ -629,7 +674,18 @@ class MarketDataFeed:
 
         bars = self._latest_bars(instrument_id)
         last_bar = bars[-1] if bars else None
-        tf = last_bar.timeframe if last_bar else "M5"
+        history_latest: dict[str, Any] | None = None
+        if self.history_timeframes(instrument_id):
+            try:
+                history_latest = self._history.latest(instrument_id)
+            except Exception:
+                history_latest = None
+        if history_latest is not None:
+            tf = str(history_latest.get("timeframe") or "M1")
+        elif last_bar is not None:
+            tf = last_bar.timeframe
+        else:
+            tf = "M5"
         label = self._fixture_labels.get((instrument_id, tf), "")
 
         # Session alignment comes from a canonical session definition or is
@@ -646,10 +702,27 @@ class MarketDataFeed:
         setup_eligibility = self._setup_eligibility(instrument_id, snapshot)
 
         feed_config = self._feed_configs.get(instrument_id)
-        feed_type = (
-            "M5/H1" if (feed_config and feed_config.timeframes) else None
-        )
+        history_tfs = self.history_timeframes(instrument_id)
+        if history_tfs:
+            ordered = [
+                item
+                for item in ("M1", "M5", "H1", "H4", "D1", "W1")
+                if item in history_tfs
+            ]
+            feed_type = "/".join(ordered)
+        else:
+            feed_type = (
+                "M5/H1" if (feed_config and feed_config.timeframes) else None
+            )
         source = self._sources.get((instrument_id, tf))
+        if history_latest is not None:
+            source = ObservationSource.RECORDED_REPLAY
+        if history_latest is not None:
+            last_price = history_latest.get("close")
+            last_observation = history_latest.get("close_time")
+        else:
+            last_price = format(last_bar.close, "f") if last_bar else None
+            last_observation = self._iso(last_bar.close_time) if last_bar else None
 
         return MarketView(
             instrument_id=instrument_id,
@@ -660,10 +733,8 @@ class MarketDataFeed:
             state=MarketState(state["state"]),
             feed_type=feed_type,
             provider=state["provider"],
-            last_price=(format(last_bar.close, "f") if last_bar else None),
-            last_observation=(
-                self._iso(last_bar.close_time) if last_bar else None
-            ),
+            last_price=last_price,
+            last_observation=last_observation,
             freshness=freshness,
             session_state=session_state,
             daily_structure=self._structure(instrument_id, "D1"),
@@ -699,19 +770,26 @@ class MarketDataFeed:
         health = self._health.get(instrument_id, {})
         source = health.get("source")
         feed_config = self._feed_configs.get(instrument_id)
+        history_tfs = self.history_timeframes(instrument_id)
+        if source is None and history_tfs:
+            source = ObservationSource.RECORDED_REPLAY.value
+        coverage = set(feed_config.timeframes) if feed_config else set()
+        coverage.update(history_tfs)
         return {
-            "data_available": bool(self._latest_bars(instrument_id)),
+            "data_available": bool(self._latest_bars(instrument_id))
+            or bool(history_tfs),
             "fixture_available": source in {
                 ObservationSource.SYNTHETIC_FIXTURE.value,
                 ObservationSource.RECORDED_REPLAY.value,
             },
-            "provider_configured": feed_config is not None,
+            "recorded_history": bool(history_tfs),
+            "provider_configured": feed_config is not None or bool(history_tfs),
             "provider_qualified": bool(health.get("qualified")),
             "live_observation_verified": source == ObservationSource.LIVE_PROVIDER.value
             and bool(health.get("qualified")),
             "freshness": freshness,
             "quality": health.get("outcome", DataOutcome.NO_CALCULATION.value),
-            "coverage": sorted(feed_config.timeframes) if feed_config else [],
+            "coverage": sorted(coverage),
             "runtime_ready": snapshot is not None,
             "qualified_for_current_intelligence": bool(
                 health.get("qualified") and freshness == "FRESH"
@@ -780,6 +858,15 @@ class MarketDataFeed:
         self._registry.get(instrument_id)  # fail closed on unknown
         key = (instrument_id, timeframe)
         bars = self._bars.get(key, ())
+        if not bars and timeframe in self.history_timeframes(instrument_id):
+            rows = self._history.bars(
+                instrument_id,
+                timeframe,
+                start=start,
+                end=end,
+                limit=limit,
+            )
+            return tuple(BarSummary(**row) for row in rows)
         if start is not None:
             start_utc = start.astimezone(timezone.utc)
             bars = tuple(b for b in bars if b.open_time >= start_utc)
@@ -947,7 +1034,20 @@ class MarketDataFeed:
     def _structure(self, instrument_id: str, timeframe: str) -> dict[str, Any] | None:
         bars = self._bars.get((instrument_id, timeframe), ())
         if not bars:
-            return {"bars": 0, "span": "NO_DATA"}
+            summary = None
+            if self._history is not None:
+                try:
+                    summary = self._history.summary(instrument_id, timeframe)
+                except Exception:
+                    summary = None
+            if summary is None:
+                return {"bars": 0, "span": "NO_DATA"}
+            return {
+                "bars": summary["bars"],
+                "first_open": summary["first_open"],
+                "last_open": summary["last_open"],
+                "source": "RECORDED_HISTORY",
+            }
         return {
             "bars": len(bars),
             "first_open": self._iso(bars[0].open_time),

@@ -1140,11 +1140,16 @@ def test_bv_auth_frozen_upstream_integrity() -> None:
                 # book_iv (connected_ask_api_1) holding the admission amendment
                 # and the connected-endpoint contract. Additive evidence only.
                 ":(exclude)implementation/forge/book_iv/connected_ask_api_1",
-                "app/forge/ask_cerebus/context",
                 "app/forge/ask_cerebus/llm_gateway",
                 "app/forge/service/routes.py",
             ),
         ) == set()
+        # BA-59: the context packager maps SET./SETUP. semantic support items
+        # to the SETUP section so quarter-zone operator-card passages reach the
+        # answer.  No other context file may change.
+        assert _diff_against(
+            BA45_BASELINE, ("app/forge/ask_cerebus/context",)
+        ) <= {"app/forge/ask_cerebus/context/service.py"}
         # The IV.5 directory may differ only in the authorized amendment files.
         answer_changed = _diff_against(
             BA45_BASELINE, ("app/forge/ask_cerebus/answer",)
@@ -1243,6 +1248,14 @@ def test_bv_auth_frozen_upstream_integrity() -> None:
             # reported.  It changes no frozen kernel, model, statistic or
             # governance authority.
             "app/forge/persistence/autocommit.py",
+            # BA-59 authorized additions (historical Gold data activation):
+            # read-only historical bars and Gold structural calculations, the
+            # Ask research entity/context bindings, and the historical import
+            # composition.  No frozen kernel file is modified.
+            "app/forge/ask_cerebus/context/service.py",
+            "app/forge/ask_cerebus/interpreter/entities.py",
+            "app/forge/service/gold_structure.py",
+            "app/forge/service/historical_bars.py",
         }
 
         # Book II is not broadly excluded: its tree may differ from the BA-44

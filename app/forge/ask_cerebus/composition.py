@@ -13,6 +13,9 @@ connected_ask_api_1/BA52_FRONTEND_HANDOFF.md``).
 
 from __future__ import annotations
 
+import logging
+import math
+import os
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any, Callable
@@ -40,6 +43,7 @@ from app.forge.ask_cerebus.retrieval.service import AskCerebusRetrievalService
 from app.forge.book_v.presentation.adapter import PresentationAdapter
 from app.forge.identity import ForgePrincipal, ForgeUser, IdentityRole
 from app.forge.persistence.memory import InMemoryPersistenceGateway
+from app.forge.providers.errors import ProviderConfigurationError
 from app.forge.policy import (
     CAPABILITY_ADMIN_COMMERCE,
     CAPABILITY_ADMIN_RESEARCH,
@@ -84,6 +88,31 @@ ASK_REQUIRED_CAPABILITY = CAPABILITY_CORPUS_READ_MEMBER
 
 _ROUTE_PROVIDER = "offline-deterministic"
 _ROUTE_MODEL = "deterministic-offline-v1"
+
+logger = logging.getLogger("forge.ask.compose")
+
+#: Ask provider selection (BA-58 §3): the configurable injection seam for
+#: real inference. ``FORGE_ASK_PROVIDER=offline`` (default) keeps the
+#: deterministic offline provider. ``openrouter`` wires the Book IV
+#: OpenRouter transport adapter through the real gateway. Any other value
+#: fails closed at bundle build. Selecting ``openrouter`` never activates
+#: live inference by itself: every activation, privacy, pricing and spending
+#: gate is still enforced per request by the adapter.
+ASK_PROVIDER_ENV_VAR = "FORGE_ASK_PROVIDER"
+ASK_PROVIDER_OFFLINE = "offline"
+ASK_PROVIDER_OPENROUTER = "openrouter"
+ASK_PROVIDERS = (ASK_PROVIDER_OFFLINE, ASK_PROVIDER_OPENROUTER)
+
+#: Default live model (operator-selected free tier). Used only when the
+#: operator opts into the openrouter provider without naming a model.
+#: No paid inference: the operator must still supply validated zero-price
+#: (or priced) pricing and a spending ledger before any request executes.
+DEFAULT_OPENROUTER_MODEL = "nvidia/nemotron-3.5-super-vl:free"
+
+#: Inference-mode labels surfaced in answers and readiness. The offline
+#: label is frozen: existing tests assert its exact value.
+OFFLINE_INFERENCE_MODE = "deterministic-offline"
+OPENROUTER_INFERENCE_MODE = "openrouter-live"
 
 
 def authorization_context_for(principal: ForgePrincipal) -> AuthorizationContext:
@@ -179,6 +208,200 @@ def _all_depths() -> tuple[Any, ...]:
     return tuple(Depth)
 
 
+def _ask_provider_selection(explicit: str | None = None) -> str:
+    """Resolve the configured ask provider, failing closed on unknown names."""
+
+    raw = explicit if explicit is not None else os.environ.get(ASK_PROVIDER_ENV_VAR, "")
+    selected = (raw or "").strip().lower() or ASK_PROVIDER_OFFLINE
+    if selected not in ASK_PROVIDERS:
+        raise ProviderConfigurationError(
+            f"unknown {ASK_PROVIDER_ENV_VAR}={raw!r}; "
+            f"allowed: {', '.join(ASK_PROVIDERS)}"
+        )
+    return selected
+
+
+def _float_env(name: str, default: float) -> float:
+    try:
+        return float(os.environ.get(name, str(default)))
+    except (TypeError, ValueError):
+        return default
+
+
+def _int_env(name: str, default: int) -> int:
+    try:
+        return int(os.environ.get(name, str(default)))
+    except (TypeError, ValueError):
+        return default
+
+
+def _openrouter_pricing_from_env(config: Any) -> Any | None:
+    """Validated pricing schedule from operator env (mirrors the preflight).
+
+    A missing or non-binding price yields ``None`` rather than a default:
+    the adapter then refuses real execution instead of running unbounded.
+    """
+
+    from app.forge.adapters.openrouter import AttemptPricing
+
+    try:
+        input_price = float(os.environ.get("FORGE_OPENROUTER_INPUT_USD_PER_1K", ""))
+        output_price = float(os.environ.get("FORGE_OPENROUTER_OUTPUT_USD_PER_1K", ""))
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(input_price) or not math.isfinite(output_price):
+        return None
+    if input_price < 0 or output_price < 0:
+        return None
+    approved = sorted(config.approved_provider_set())
+    if len(approved) != 1:
+        return None
+    try:
+        return AttemptPricing(
+            revision=config.pricing_revision,
+            input_usd_per_1k=input_price,
+            output_usd_per_1k=output_price,
+            model=config.model,
+            provider=approved[0],
+        )
+    except ValueError:
+        return None
+
+
+def _openrouter_ledger_from_env() -> Any | None:
+    """Conservative spending ledger from the operator budget envelope.
+
+    ``None`` when the envelope is absent or invalid: the adapter refuses
+    real execution without one.
+    """
+
+    from app.forge.adapters.openrouter import SpendingLedger
+
+    budget = _float_env("FORGE_OPENROUTER_MAX_BUDGET_USD", 5.0)
+    attempts = _int_env("FORGE_OPENROUTER_MAX_OUTBOUND_ATTEMPTS", 10)
+    if not math.isfinite(budget) or budget <= 0:
+        return None
+    if isinstance(attempts, bool) or attempts < 1:
+        return None
+    try:
+        return SpendingLedger(
+            max_total_usd=budget,
+            max_attempts=attempts,
+            max_attempts_per_case=1,
+        )
+    except ValueError:
+        return None
+
+
+def describe_ask_provider(*, selected: str | None = None) -> dict[str, Any]:
+    """Provider selection state for readiness (values only, never secrets).
+
+    Reports the selected provider, the effective model, whether a live
+    request could execute, and the exact missing requirement names when it
+    could not. The Book IV transport is imported lazily and only when the
+    openrouter provider is selected, so the default offline path never
+    touches a network client.
+    """
+
+    provider = _ask_provider_selection(selected)
+    if provider == ASK_PROVIDER_OFFLINE:
+        return {
+            "selected": ASK_PROVIDER_OFFLINE,
+            "available": True,
+            "model": _ROUTE_MODEL,
+            "live": False,
+            "missing_requirements": [],
+        }
+    try:
+        from app.forge.adapters.openrouter import (
+            missing_live_activation_requirements,
+            openrouter_config_from_environment,
+        )
+    except ImportError:
+        return {
+            "selected": ASK_PROVIDER_OPENROUTER,
+            "available": False,
+            "model": os.environ.get("FORGE_OPENROUTER_MODEL", "").strip()
+            or DEFAULT_OPENROUTER_MODEL,
+            "live": False,
+            "missing_requirements": ["adapter_transport_unavailable"],
+        }
+    from dataclasses import replace as _replace
+
+    config = openrouter_config_from_environment()
+    if not config.model.strip():
+        config = _replace(config, model=DEFAULT_OPENROUTER_MODEL)
+    missing = list(missing_live_activation_requirements(config))
+    if _openrouter_pricing_from_env(config) is None:
+        missing.append("validated_pricing")
+    if _openrouter_ledger_from_env() is None:
+        missing.append("spending_ledger")
+    return {
+        "selected": ASK_PROVIDER_OPENROUTER,
+        "available": not missing,
+        "model": config.model,
+        "live": False,
+        "missing_requirements": missing,
+    }
+
+
+def _openrouter_gateway(package: Any) -> GatewayService:
+    """Build a gateway over the Book IV OpenRouter transport adapter.
+
+    Construction performs no network call. Every activation, privacy,
+    pricing and spending gate is enforced per request by the adapter
+    itself, so a misconfigured opt-in degrades to a governed provider
+    refusal rather than to silent fallback or unpriced execution. Exactly
+    one candidate is declared, so no uncontrolled fallback can occur.
+    """
+
+    from dataclasses import replace as _replace
+
+    from app.forge.adapters.openrouter import (
+        build_openrouter_adapter,
+        openrouter_config_from_environment,
+    )
+
+    config = openrouter_config_from_environment()
+    if not config.model.strip():
+        config = _replace(config, model=DEFAULT_OPENROUTER_MODEL)
+    pricing = _openrouter_pricing_from_env(config)
+    if pricing is not None:
+        config = _replace(config, pricing=pricing)
+    ledger = _openrouter_ledger_from_env()
+    # transport=None is the real HTTPS client. It is only exercised when
+    # every adapter gate passes; otherwise generate() refuses before any
+    # outbound attempt.
+    adapter = build_openrouter_adapter(config, ledger=ledger)
+    policy = RoutingPolicy(
+        routes=(
+            ModelRoute(
+                route_id="ask-cerebus-openrouter",
+                tasks=frozenset(_all_route_tasks()),
+                depths=frozenset(_all_depths()),
+                candidates=(
+                    ModelCandidate(
+                        provider_name=adapter.provider_name,
+                        model=config.model,
+                        structured=True,
+                        timeout_seconds=config.timeout_seconds,
+                        max_attempts=1,
+                        estimated_cost_usd=config.max_attempt_cost_usd or 0.0,
+                        cost_authoritative=pricing is not None,
+                    ),
+                ),
+                total_deadline_seconds=config.timeout_seconds,
+                local_test_mode=True,
+            ),
+        )
+    )
+    return GatewayService(
+        providers={adapter.provider_name: adapter},
+        policy=policy,
+        clock=SimulatedClock(),
+    )
+
+
 @dataclass
 class AskBundle:
     """Everything the HTTP boundary needs, with no hidden module state."""
@@ -192,6 +415,10 @@ class AskBundle:
     corpus_mode: str = "SYNTHETIC_DEMO"
     corpus_status: str = "READY"
     corpus_is_synthetic: bool = True
+    #: Resolved ask provider (``FORGE_ASK_PROVIDER``). ``offline`` keeps the
+    #: deterministic provider; ``openrouter`` wires the Book IV transport
+    #: through the governed gateway without activating live inference.
+    ask_provider: str = ASK_PROVIDER_OFFLINE
 
     def authenticate(self, credential: str | None) -> ForgePrincipal:
         return self.authentication.authenticate_bearer(credential, allow_anonymous=False)
@@ -244,6 +471,7 @@ def build_bundle(
     snapshot_provider: Any = None,
     provision_dev_operator: bool | None = None,
     store: Any = None,
+    ask_provider: str | None = None,
 ) -> AskBundle:
     """Wire the connected path over one explicit corpus composition.
 
@@ -294,9 +522,28 @@ def build_bundle(
             return None
         return resolver(plan=plan)
 
+    # BA-58 §3: the provider injection seam. The default keeps the
+    # deterministic offline provider byte-identical to previous builds.
+    selected_provider = _ask_provider_selection(ask_provider)
+    provider_status = describe_ask_provider(selected=selected_provider)
+    if selected_provider == ASK_PROVIDER_OPENROUTER:
+        if provider_status["missing_requirements"]:
+            logger.warning(
+                "openrouter provider selected but not fully configured; "
+                "live requests will refuse: %s",
+                ", ".join(provider_status["missing_requirements"]),
+            )
+        gateway_factory: Callable[[Any], Any] = _openrouter_gateway
+        inference_mode = OPENROUTER_INFERENCE_MODE
+    else:
+        gateway_factory = _offline_gateway
+        inference_mode = OFFLINE_INFERENCE_MODE
+
     dependencies = AskDependencies(
         retrieval=AskCerebusRetrievalService(
-            index, snapshot_provider=snapshot_provider
+            index,
+            semantic=getattr(corpus, "semantic", None),
+            snapshot_provider=snapshot_provider,
         ),
         snapshot_context_factory=(
             _snapshot_context_factory if snapshot_provider is not None else None
@@ -304,10 +551,10 @@ def build_bundle(
         packager=DetailAwarePackager(
             ContextPackager(), statistics_mapping_for(corpus)
         ),
-        gateway_factory=_offline_gateway,
+        gateway_factory=gateway_factory,
         presenter=PresentationAdapter(),
         interpreter=interpret,
-        inference_mode="deterministic-offline",
+        inference_mode=inference_mode,
     )
     application = AskCerebusApplication(dependencies)
 
@@ -328,6 +575,10 @@ def build_bundle(
                 "corpus_is_synthetic": bool(
                     getattr(corpus, "is_synthetic", True)
                 ),
+                # BA-58 §3: provider selection and availability, values
+                # only, never secrets. The gateway entry stays honest:
+                # the mode reports the wired provider, not a language model.
+                "provider": provider_status,
             }
             if config.ENVIRONMENT == "dev"
             else {
@@ -338,6 +589,7 @@ def build_bundle(
                 "corpus_is_synthetic": bool(
                     getattr(corpus, "is_synthetic", True)
                 ),
+                "provider": provider_status,
             },
         ),
         corpus_generation=index.generation_number,
@@ -350,6 +602,7 @@ def build_bundle(
         else str(getattr(corpus, "mode", "UNKNOWN")),
         corpus_status=corpus_status,
         corpus_is_synthetic=bool(getattr(corpus, "is_synthetic", True)),
+        ask_provider=selected_provider,
     )
 
 
@@ -367,10 +620,19 @@ def build_offline_bundle() -> AskBundle:
 
 
 __all__ = [
+    "ASK_PROVIDERS",
+    "ASK_PROVIDER_ENV_VAR",
+    "ASK_PROVIDER_OFFLINE",
+    "ASK_PROVIDER_OPENROUTER",
     "ASK_REQUIRED_CAPABILITY",
     "AskBundle",
     "DEFAULT_DEV_TOKEN",
+    "DEFAULT_OPENROUTER_MODEL",
+    "OFFLINE_INFERENCE_MODE",
+    "OPENROUTER_INFERENCE_MODE",
     "AuthenticationFailure",
     "authorization_context_for",
+    "build_bundle",
     "build_offline_bundle",
+    "describe_ask_provider",
 ]
