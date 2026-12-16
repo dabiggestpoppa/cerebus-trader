@@ -1256,6 +1256,28 @@ function renderChartOverlays() {
   const fixture = market.data_is_synthetic ? "SYNTHETIC FIXTURE" : market.data_is_recorded_fixture ? "RECORDED HISTORY" : "";
   const structure = state.chart.structure || null;
   const evalBar = structure && structure.evaluation_bar ? structure.evaluation_bar : null;
+  const layers = (structure && structure.layers) || {};
+  const l1Tier = (layers.L1 || {}).tier;
+  const l2Tier = (layers.L2 || {}).tier;
+  const l3Seed = ((layers.L3 || {}).seed || {}).status;
+  const structureIdentity = structure && structure.status === "AVAILABLE";
+  const identity = structureIdentity
+    ? {
+        model: ((structure.model_card || {}).model_id) || "XAU.GAME.L1_L2_L3.V1",
+        state: `AVAILABLE · L1 ${l1Tier || "—"} · L2 ${l2Tier || "—"} · L3 seed ${l3Seed || "—"}`,
+        as_of: evalBar ? evalBar.open_time : null,
+        cutoff: evalBar ? evalBar.open_time : null,
+        bars: evalBar ? evalBar.bars_in_window : null,
+        provider: structure.provider,
+      }
+    : {
+        model: snapshot ? snapshot.model_id : "no governed snapshot for recorded history",
+        state: snapshot ? snapshot.model_state : "—",
+        as_of: snapshot ? snapshot.as_of : null,
+        cutoff: snapshot ? snapshot.data_cutoff : null,
+        bars: snapshot ? snapshot.input_bar_count : null,
+        provider: market.provider,
+      };
   box.innerHTML = `
     <div class="card">
       <div class="card-head">Historical provenance</div>
@@ -1276,12 +1298,16 @@ function renderChartOverlays() {
     <div class="card">
       <div class="card-head">Shared snapshot identity</div>
       <div class="kv">
-        <span>model</span><span>${escapeHtml(snapshot ? snapshot.model_id : "no governed snapshot for recorded history")}</span>
-        <span>state</span><span>${escapeHtml(snapshot ? snapshot.model_state : "—")}</span>
-        <span>as of</span><span>${escapeHtml(snapshot ? fmtTime(snapshot.as_of) : "—")}</span>
-        <span>cutoff</span><span>${escapeHtml(snapshot ? fmtTime(snapshot.data_cutoff) : "—")}</span>
+        <span>model</span><span>${escapeHtml(identity.model)}</span>
+        <span>state</span><span>${escapeHtml(identity.state)}</span>
+        <span>as of</span><span>${escapeHtml(identity.as_of ? fmtTime(identity.as_of) : "—")}</span>
+        <span>cutoff</span><span>${escapeHtml(identity.cutoff ? fmtTime(identity.cutoff) : "—")}</span>
+        <span>evaluation bars</span><span>${escapeHtml(identity.bars != null ? String(identity.bars) : "—")}</span>
+        <span>provider</span><span>${escapeHtml(identity.provider || "—")}</span>
       </div>
-      <div class="card-note">The chart, the snapshot panel and the Gold structure panel evaluate the same instrument and the same recorded bars.</div>
+      <div class="card-note">${structureIdentity
+        ? "The chart, this identity and the Gold structure panel evaluate the same recorded instrument and evaluation bar."
+        : "The chart, the snapshot panel and the Gold structure panel evaluate the same instrument and the same recorded bars."}</div>
     </div>`;
 }
 

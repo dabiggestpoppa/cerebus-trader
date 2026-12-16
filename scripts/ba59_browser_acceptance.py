@@ -124,6 +124,13 @@ def main(argv: list[str] | None = None) -> int:
             "L1" in gold and "L2" in gold and "L3" in gold and "Asian" in gold and "seed" in gold.lower(),
             f"gold_chars={len(gold)}",
         )
+        check(
+            "4b. shared identity uses the recorded structure evaluation bar",
+            "XAU.GAME.L1_L2_L3.V1" in overlays
+            and "XAU.GAME_L1_L2_L3_V1" in overlays
+            and "2026-11-30" in overlays,
+            f"overlays={overlays[:260]!r}",
+        )
         canvas_px = page.evaluate("() => document.querySelector('#chart-canvas').toDataURL().length")
         check("5. chart canvas rendered pixels", canvas_px > 1000, f"canvas_px={canvas_px}")
         results["screenshots"].append(_shot(page, screenshots, "01_chart_h1_structure"))
