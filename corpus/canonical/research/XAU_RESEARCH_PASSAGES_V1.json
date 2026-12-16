@@ -154,21 +154,21 @@
     },
     {
       "passage_id": "P.XAU.QZ.01",
-      "object_id": "SET.XAU.QUARTER_ZONE.V1",
+      "object_id": "MOD.XAU.GAME.L1_L2_L3.V1",
       "source_path": "corpus/canonical/setups/XAU_QUARTER_ZONE_OPERATOR_CARD_V1.md",
       "quote_scope": "BOUNDED",
       "text": "Express the active Gold distribution through an asymmetric quarter-zone entry only after location and local confirmation agree with the active model state."
     },
     {
       "passage_id": "P.XAU.QZ.02",
-      "object_id": "SET.XAU.QUARTER_ZONE.V1",
+      "object_id": "MOD.XAU.GAME.L1_L2_L3.V1",
       "source_path": "corpus/canonical/setups/XAU_QUARTER_ZONE_OPERATOR_CARD_V1.md",
       "quote_scope": "BOUNDED",
       "text": "Active Asian range and local direction established. Relevant quarter zone active. L2/L3 context must not be in explicit no-go/stand-down state."
     },
     {
       "passage_id": "P.XAU.QZ.03",
-      "object_id": "SET.XAU.QUARTER_ZONE.V1",
+      "object_id": "MOD.XAU.GAME.L1_L2_L3.V1",
       "source_path": "corpus/canonical/setups/XAU_QUARTER_ZONE_OPERATOR_CARD_V1.md",
       "quote_scope": "BOUNDED",
       "text": "Do not enter merely because price is already beyond the level."
@@ -224,7 +224,7 @@
     },
     {
       "passage_id": "P.XAU.QZ.04",
-      "object_id": "SET.XAU.QUARTER_ZONE.V1",
+      "object_id": "MOD.XAU.GAME.L1_L2_L3.V1",
       "source_path": "corpus/canonical/setups/XAU_QUARTER_ZONE_OPERATOR_CARD_V1.md",
       "quote_scope": "BOUNDED",
       "text": "No blind touch entry. No entry solely from L3 destination."

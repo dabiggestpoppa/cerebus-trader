@@ -83,6 +83,8 @@ _MODELS: tuple[tuple[str, str], ...] = (
     ("132-to-168", "XAU.GAME"),
     ("132 to 168", "XAU.GAME"),
     ("acceptance state", "XAU.GAME"),
+    ("quarter-zone", "XAU.GAME"),
+    ("quarter zone", "XAU.GAME"),
     ("btc game", "BTC.GAME"),
     ("btc tracker", "BTC.TRACKER"),
     ("btc daily", "BTC.TRACKER"),
@@ -127,11 +129,6 @@ _SESSIONS: tuple[tuple[str, str], ...] = (
     ("asian", "SESSION.ASIAN"),
     ("london", "SESSION.LONDON"),
     ("new york", "SESSION.NEW_YORK"),
-)
-
-_SETUP_PHRASES: tuple[tuple[str, str], ...] = (
-    ("quarter-zone", "SETUP.XAU.QUARTER_ZONE.V1"),
-    ("quarter zone", "SETUP.XAU.QUARTER_ZONE.V1"),
 )
 
 _KNOWN_SETUP = re.compile(r"\bSET\.[A-Z0-9][A-Z0-9_.-]*", re.IGNORECASE)
@@ -221,11 +218,6 @@ def resolve_entities(text: str) -> tuple[EntityRef, ...]:
         add(EntityRef(EntityKind.LAYER, layer_match.group(0), "L" + layer_match.group(1)))
     elif _pattern("higher order").search(text):
         add(EntityRef(EntityKind.LAYER, "higher order", Layer.L3.value))
-
-    for phrase, canonical in _SETUP_PHRASES:
-        match = _pattern(phrase).search(text)
-        if match:
-            add(EntityRef(EntityKind.SETUP, match.group(0), canonical))
 
     for setup_match in _KNOWN_SETUP.finditer(text):
         value = setup_match.group(0).upper()

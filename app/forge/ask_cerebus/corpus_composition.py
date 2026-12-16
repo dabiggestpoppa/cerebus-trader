@@ -369,6 +369,7 @@ _SUPPLEMENT_STATUS = {
     "VALIDATED_SMALL_N": EvidenceStatus.VALIDATED,
     "RESEARCH_FLAG": EvidenceStatus.RESEARCH_FLAG,
     "RESEARCH_FLAG_SMALL_N": EvidenceStatus.RESEARCH_FLAG,
+    "CANDIDATE": EvidenceStatus.CANDIDATE,
     "PARKED": EvidenceStatus.PARKED,
 }
 
