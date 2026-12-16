@@ -71,19 +71,19 @@ class HistoricalBarHistory:
         }
 
     def latest(self, instrument_id: str) -> dict[str, Any] | None:
-        """Most recent recorded bar across timeframes, preferring D1 then H1."""
+        """Most recent recorded bar across all stored timeframes."""
 
         stats = self._stats(instrument_id)
         if not stats:
             return None
-        preference = ("D1", "H1", "M1", "H4", "M5", "M15", "M30", "W1")
-        ordered = [tf for tf in preference if tf in stats]
-        ordered.extend(tf for tf in sorted(stats) if tf not in ordered)
-        for timeframe in ordered:
+        candidates: list[dict[str, Any]] = []
+        for timeframe in sorted(stats):
             rows = self._store.series_window(instrument_id, timeframe, limit=1)
             if rows:
-                return self._summarise(rows[-1])
-        return None
+                candidates.append(self._summarise(rows[-1]))
+        if not candidates:
+            return None
+        return max(candidates, key=lambda row: str(row["close_time"]))
 
     def bars(
         self,

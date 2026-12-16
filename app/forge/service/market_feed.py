@@ -612,19 +612,20 @@ class MarketDataFeed:
                 "last_observation": None,
             }
         health = self._health.get(instrument_id)
-        if health is None and self.history_timeframes(instrument_id):
+        if self.history_timeframes(instrument_id):
             latest = None
             try:
                 latest = self._history.latest(instrument_id)
             except Exception:
                 latest = None
-            return {
-                "instrument_id": instrument_id,
-                "state": MarketState.READY,
-                "reason": "recorded_historical_source_attached",
-                "provider": (latest or {}).get("provider"),
-                "last_observation": (latest or {}).get("close_time"),
-            }
+            if latest is not None:
+                return {
+                    "instrument_id": instrument_id,
+                    "state": MarketState.READY,
+                    "reason": "recorded_historical_source_attached",
+                    "provider": latest.get("provider"),
+                    "last_observation": latest.get("close_time"),
+                }
         if health is None:
             covers = self._covers(instrument_id)
             if not covers:
@@ -674,16 +675,17 @@ class MarketDataFeed:
         bars = self._latest_bars(instrument_id)
         last_bar = bars[-1] if bars else None
         history_latest: dict[str, Any] | None = None
-        if last_bar is None and self.history_timeframes(instrument_id):
+        if self.history_timeframes(instrument_id):
             try:
                 history_latest = self._history.latest(instrument_id)
             except Exception:
                 history_latest = None
-        tf = (
-            last_bar.timeframe
-            if last_bar
-            else (history_latest or {}).get("timeframe", "M5")
-        )
+        if history_latest is not None:
+            tf = str(history_latest.get("timeframe") or "M1")
+        elif last_bar is not None:
+            tf = last_bar.timeframe
+        else:
+            tf = "M5"
         label = self._fixture_labels.get((instrument_id, tf), "")
 
         # Session alignment comes from a canonical session definition or is
@@ -713,7 +715,7 @@ class MarketDataFeed:
                 "M5/H1" if (feed_config and feed_config.timeframes) else None
             )
         source = self._sources.get((instrument_id, tf))
-        if source is None and history_latest is not None:
+        if history_latest is not None:
             source = ObservationSource.RECORDED_REPLAY
         if history_latest is not None:
             last_price = history_latest.get("close")
