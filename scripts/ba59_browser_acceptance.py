@@ -127,8 +127,8 @@ def main(argv: list[str] | None = None) -> int:
         check(
             "4b. shared identity uses the recorded structure evaluation bar",
             "XAU.GAME.L1_L2_L3.V1" in overlays
-            and "XAU.GAME_L1_L2_L3_V1" in overlays
-            and "2026-11-30" in overlays,
+            and "2026-11-30" in overlays
+            and "AVAILABLE" in overlays,
             f"overlays={overlays[:260]!r}",
         )
         canvas_px = page.evaluate("() => document.querySelector('#chart-canvas').toDataURL().length")
