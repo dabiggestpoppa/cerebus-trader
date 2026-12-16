@@ -319,7 +319,7 @@ def create_market_router(
     @router.get("/markets/{instrument_id}/bars", response_model=None)
     def market_bars(
         instrument_id: str,
-        timeframe: str = Query(default="M5"),
+        timeframe: str | None = Query(default=None),
         start: str | None = Query(default=None),
         end: str | None = Query(default=None),
         limit: int = Query(default=100, ge=1, le=500),
@@ -345,9 +345,17 @@ def create_market_router(
                 "CAPABILITY_REQUIRED",
                 "authenticated, but this session lacks the corpus.read.member capability",
             )
-        admitted = set(ADMITTED_TIMEFRAMES) | set(
-            feed.history_timeframes(instrument_id)
-        )
+        history_timeframes = set(feed.history_timeframes(instrument_id))
+        if timeframe is None:
+            # BA-59: a bare bars request resolves to recorded M1 history when
+            # present, so the default surface is nonzero for imported Gold.
+            if "M1" in history_timeframes:
+                timeframe = "M1"
+            elif history_timeframes:
+                timeframe = sorted(history_timeframes)[0]
+            else:
+                timeframe = "M5"
+        admitted = set(ADMITTED_TIMEFRAMES) | history_timeframes
         if timeframe not in admitted:
             return _error(
                 request_id,
