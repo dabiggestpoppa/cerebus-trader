@@ -70,6 +70,19 @@ _INSTRUMENTS: tuple[tuple[str, str], ...] = (
 _MODELS: tuple[tuple[str, str], ...] = (
     ("gold game", "XAU.GAME"),
     ("xau game", "XAU.GAME"),
+    # XAU research topics resolve to the governing Gold Game model so their
+    # registered claims, evidence and source-backed passages can be reached.
+    # Specific named states precede generic topic phrases so the matched text
+    # keeps the question's own subject.
+    ("m1 seed break", "XAU.GAME"),
+    ("seed break", "XAU.GAME"),
+    ("seed reload", "XAU.GAME"),
+    ("68-to-80", "XAU.GAME"),
+    ("68 to 80", "XAU.GAME"),
+    ("tuesday path", "XAU.GAME"),
+    ("132-to-168", "XAU.GAME"),
+    ("132 to 168", "XAU.GAME"),
+    ("acceptance state", "XAU.GAME"),
     ("btc game", "BTC.GAME"),
     ("btc tracker", "BTC.TRACKER"),
     ("btc daily", "BTC.TRACKER"),
@@ -114,6 +127,11 @@ _SESSIONS: tuple[tuple[str, str], ...] = (
     ("asian", "SESSION.ASIAN"),
     ("london", "SESSION.LONDON"),
     ("new york", "SESSION.NEW_YORK"),
+)
+
+_SETUP_PHRASES: tuple[tuple[str, str], ...] = (
+    ("quarter-zone", "SETUP.XAU.QUARTER_ZONE.V1"),
+    ("quarter zone", "SETUP.XAU.QUARTER_ZONE.V1"),
 )
 
 _KNOWN_SETUP = re.compile(r"\bSET\.[A-Z0-9][A-Z0-9_.-]*", re.IGNORECASE)
@@ -203,6 +221,11 @@ def resolve_entities(text: str) -> tuple[EntityRef, ...]:
         add(EntityRef(EntityKind.LAYER, layer_match.group(0), "L" + layer_match.group(1)))
     elif _pattern("higher order").search(text):
         add(EntityRef(EntityKind.LAYER, "higher order", Layer.L3.value))
+
+    for phrase, canonical in _SETUP_PHRASES:
+        match = _pattern(phrase).search(text)
+        if match:
+            add(EntityRef(EntityKind.SETUP, match.group(0), canonical))
 
     for setup_match in _KNOWN_SETUP.finditer(text):
         value = setup_match.group(0).upper()

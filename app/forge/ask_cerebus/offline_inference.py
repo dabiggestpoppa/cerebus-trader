@@ -672,13 +672,23 @@ def build_offline_draft(package: Any) -> dict[str, Any]:
     citations: list[str] = []
     bullets_by_type: dict[str, list[str]] = {}
     seen_refs: set[str] = set()
+    seen_passages: set[tuple[str, str]] = set()
     for section in package.sections:
         for item in section.items:
             raw_type = item.source_ref_type
             if raw_type in _NON_SUBSTANTIVE:
                 continue
             ref = item.source_ref_id
-            if not ref or ref in seen_refs:
+            if not ref:
+                continue
+            passage_key: tuple[str, str] | None = None
+            if raw_type == "SEMANTIC_SUPPORT":
+                # A supporting quotation may accompany the canonical item that
+                # carries the same reference; identical quotations stay deduped.
+                passage_key = (ref, (getattr(item, "text", "") or "").strip())
+                if passage_key in seen_passages:
+                    continue
+            elif ref in seen_refs:
                 continue
             entry = index.resolve(ref)
             if entry is None:
@@ -709,18 +719,36 @@ def build_offline_draft(package: Any) -> dict[str, Any]:
                 continue
             if not accepted:
                 continue
-            seen_refs.add(ref)
+            if passage_key is not None:
+                seen_passages.add(passage_key)
+            else:
+                seen_refs.add(ref)
             layer = entry.layer if entry.layer in LAYER_VOCABULARY else ""
+            claim_refs = [ref]
+            if raw_type == "CLAIM":
+                # A claim is supported by its evidence: cite the joined evidence
+                # reference alongside the claim so a numeric link to that
+                # evidence is attributed to the same owning claim.
+                claim_refs.extend(
+                    evidence_ref
+                    for evidence_ref in getattr(item, "evidence_refs", ())
+                    if evidence_ref and evidence_ref not in claim_refs
+                )
             claims.append(
                 {
                     "text": text,
-                    "source_refs": [ref],
+                    "source_refs": claim_refs,
                     "epistemic_label": entry.label.value,
                     "layer": layer,
                     "generation": entry.item.generation or "",
                 }
             )
-            citations.append(ref)
+            if raw_type != "SEMANTIC_SUPPORT" or ref not in citations:
+                citations.append(ref)
+            if raw_type == "CLAIM":
+                for evidence_ref in claim_refs[1:]:
+                    if evidence_ref not in citations:
+                        citations.append(evidence_ref)
             bullets_by_type.setdefault(raw_type, []).append(text)
 
     if numeric is not None:

@@ -1002,6 +1002,12 @@ def test_only_authorized_frozen_files_changed():
         #     violation. The shell is now served verbatim. No new data surface,
         #     no new route, no change to any frozen contract.
         "app/forge/frontend/server.py",
+        # BA-59 authorized changes (historical Gold activation): Ask entity and
+        # setup-section bindings plus read-only historical bars/structure.
+        "app/forge/ask_cerebus/context/service.py",
+        "app/forge/ask_cerebus/interpreter/entities.py",
+        "app/forge/service/gold_structure.py",
+        "app/forge/service/historical_bars.py",
     }
     changed = set(_git_diff_head("app/forge").splitlines()) if _git_diff_head("app/forge") else set()
     unexpected = changed - BA43_AUTHORIZED

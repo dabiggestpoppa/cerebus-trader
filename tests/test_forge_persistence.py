@@ -1735,6 +1735,8 @@ class TestSecurity:
                 "/forge/v1/markets",
                 "/forge/v1/markets/{instrument_id}",
                 "/forge/v1/markets/{instrument_id}/bars",
+                # BA-59: read-only Gold structural calculations over recorded history.
+                "/forge/v1/markets/{instrument_id}/structure",
                 "/forge/v1/markets/readiness",
                 # BA-54: models + canonical research surfaces (authenticated,
                 # capability-gated; readiness is the only anonymous path).

@@ -21,6 +21,7 @@ const CONFIG = {
   marketsPath: "/forge/v1/markets",
   marketPath: (i) => `/forge/v1/markets/${encodeURIComponent(i)}`,
   barsPath: (i, tf) => `/forge/v1/markets/${encodeURIComponent(i)}/bars?timeframe=${encodeURIComponent(tf)}&limit=500`,
+  structurePath: (i) => `/forge/v1/markets/${encodeURIComponent(i)}/structure`,
   modelsPath: "/forge/v1/models",
   modelPath: (id) => `/forge/v1/models/${encodeURIComponent(id)}`,
   snapshotPath: (id) => `/forge/v1/models/${encodeURIComponent(id)}/snapshot`,
@@ -47,7 +48,7 @@ const state = {
   selectedEvidence: null,
   marketIndex: null,
   intel: { instrument: "XAUUSD", model: null, market: null, snapshot: null, error: null },
-  chart: { instrument: "XAUUSD", timeframe: "M5", bars: [], offset: 0, span: 60, hover: null, error: null, market: null, snapshot: null },
+  chart: { instrument: "XAUUSD", timeframe: "H1", bars: [], offset: 0, span: 60, hover: null, error: null, market: null, snapshot: null, structure: null, layers: { L1: true, L2: true, L3: true } },
   readiness: null,
 };
 
@@ -59,7 +60,8 @@ document.addEventListener("DOMContentLoaded", () => {
     "history-list","current-depth","ask-mode","provider-badge","corpus-foot","toast","toast-message",
     "intel-instrument","intel-model","intel-asof","intel-load","intel-body",
     "chart-instrument","chart-timeframe","chart-canvas","chart-tip","chart-status","chart-inspect",
-    "chart-overlays","chart-replay-back","chart-reset","chart-reload",
+    "chart-overlays","chart-replay-back","chart-reset","chart-reload","chart-gold",
+    "chart-layer-l1","chart-layer-l2","chart-layer-l3",
     "model-search","model-instrument","model-layer","models-reload","models-list","model-detail",
     "research-search","research-instrument","research-reload","research-list","research-detail",
     "readiness-body","system-body","system-reload",
@@ -140,6 +142,14 @@ function init() {
   els["chart-timeframe"].addEventListener("change", () => { state.chart.offset = 0; loadChart(true); });
   els["chart-reset"].addEventListener("click", () => { state.chart.offset = 0; state.chart.span = 60; drawChart(); });
   els["chart-replay-back"].addEventListener("click", replayBack);
+  ["l1", "l2", "l3"].forEach((layer) => {
+    const box = els[`chart-layer-${layer}`];
+    if (!box) return;
+    box.addEventListener("change", () => {
+      state.chart.layers[layer.toUpperCase()] = box.checked;
+      drawChart();
+    });
+  });
   els["model-search"].addEventListener("input", renderModels);
   els["model-instrument"].addEventListener("change", renderModels);
   els["model-layer"].addEventListener("change", renderModels);
@@ -890,7 +900,7 @@ function renderIntelligence(market, snapshot, snapshotCode, status, instrument, 
   const quarterLevels = levels.filter((l) => /QUARTER/i.test(JSON.stringify(l)));
   const fibLevels = levels.filter((l) => /FIB|RETRACE|EXTEND/i.test(JSON.stringify(l)));
   const fixture = market.data_is_synthetic ? "SYNTHETIC FIXTURE — never evidence"
-    : market.data_is_recorded_fixture ? "RECORDED FIXTURE — never evidence" : "";
+    : market.data_is_recorded_fixture ? "RECORDED HISTORY — not live evidence" : "";
   const stateKind = market.state === "READY" ? "ready" : market.state === "CONFIGURED_NOT_QUALIFIED" ? "degraded" : "unavailable";
 
   const missing = [];
@@ -1033,15 +1043,21 @@ async function loadChart(force) {
   }
   if (status) status.textContent = `loading ${instrument} ${timeframe}…`;
   try {
-    const [barsRes, marketRes] = await Promise.all([
+    const structurePromise = instrument === "XAUUSD"
+      ? api(CONFIG.structurePath(instrument))
+      : Promise.resolve(null);
+    const [barsRes, marketRes, structureRes] = await Promise.all([
       api(CONFIG.barsPath(instrument, timeframe)),
       api(CONFIG.marketPath(instrument)),
+      structurePromise,
     ]);
     const barsBody = await barsRes.json().catch(() => ({}));
     const marketBody = await marketRes.json().catch(() => ({}));
+    const structureBody = structureRes ? await structureRes.json().catch(() => ({})) : {};
     if (!state.sessionActive) return;
     state.chart.bars = Array.isArray(barsBody.bars) ? barsBody.bars.map(normalizeBar) : [];
     state.chart.market = marketBody.market || null;
+    state.chart.structure = structureRes && structureRes.ok ? (structureBody.structure || null) : null;
     state.chart.error = barsRes.ok ? (barsBody.detail || null) : (barsBody.detail || barsBody.outcome || `HTTP ${barsRes.status}`);
     state.chart.offset = 0;
     if (state.chart.bars.length) state.chart.span = Math.min(60, state.chart.bars.length);
@@ -1056,6 +1072,7 @@ async function loadChart(force) {
     }
     drawChart();
     renderChartOverlays();
+    renderGoldStructure();
   } catch (err) {
     if (status) status.textContent = `chart unavailable: ${err.message || err}`;
   }
@@ -1091,8 +1108,8 @@ function drawChart() {
     ctx.font = "13px ui-monospace, monospace";
     ctx.fillText(`${state.chart.instrument} ${state.chart.timeframe}: no canonical bars are served.`, 24, 40);
     ctx.fillStyle = "#5a5a5a";
-    ctx.fillText("Dependency: a verified ingest window. The feed reports no qualified observation,", 24, 62);
-    ctx.fillText("so no candle is drawn and no price is fabricated.", 24, 82);
+    ctx.fillText("Dependency: an imported historical window or a verified ingest. No candle", 24, 62);
+    ctx.fillText("is drawn and no price is fabricated when the feed serves no bar.", 24, 82);
     if (status) status.textContent = `no bars · ${state.chart.instrument} ${state.chart.timeframe} · ${state.chart.error || "feed_registered_no_verified_window"}`;
     return;
   }
@@ -1144,7 +1161,7 @@ function drawChart() {
   ctx.fillText(fmtTime(visible[0].t), padL, height - 12);
   ctx.fillText(fmtTime(visible[visible.length - 1].t), width - padR - 150, height - 12);
   if (status) {
-    status.textContent = `${visible.length} candles · ${state.chart.instrument} ${state.chart.timeframe} · ${visible[0].provenance || "authorized"} · window ${state.chart.offset + 1}–${state.chart.offset + visible.length} of ${bars.length}`;
+    status.textContent = `${visible.length} candles · ${state.chart.instrument} ${state.chart.timeframe} · ${visible[0].provenance || "authorized"} · provider ${visible[0].provider || "—"} · window ${state.chart.offset + 1}–${state.chart.offset + visible.length} of ${bars.length}`;
   }
 }
 
@@ -1158,26 +1175,45 @@ function instrumentPrecision() {
 function drawLevelLines(ctx, min, max, y, width, padL, padR) {
   const levels = (state.chart.snapshot && state.chart.snapshot.structural_levels) || [];
   const market = state.chart.market || {};
+  const structure = state.chart.structure;
+  const layers = state.chart.layers || { L1: true, L2: true, L3: true };
   const list = [];
   levels.forEach((l) => {
     const price = Number(l.price || l.value || l.level);
     if (Number.isFinite(price)) list.push({ price, label: l.level_id || "level", kind: "model" });
   });
+  if (structure && Array.isArray(structure.levels)) {
+    structure.levels.forEach((l) => {
+      if (layers[l.layer] === false) return;
+      const price = Number(l.price);
+      if (Number.isFinite(price)) list.push({ price, label: `${l.layer} · ${l.label}`, kind: l.layer.toLowerCase() });
+    });
+  }
   if (market.daily_structure && Number.isFinite(Number(market.daily_structure.high))) {
     list.push({ price: Number(market.daily_structure.high), label: "day high", kind: "session" });
   }
   if (market.daily_structure && Number.isFinite(Number(market.daily_structure.low))) {
     list.push({ price: Number(market.daily_structure.low), label: "day low", kind: "session" });
   }
+  const styles = {
+    session: { stroke: "rgba(160,160,160,0.5)", fill: "#8a8a8a", dash: [4, 4] },
+    model: { stroke: "rgba(212,175,55,0.7)", fill: "#d4af37", dash: [6, 3] },
+    l1: { stroke: "rgba(124,199,216,0.55)", fill: "#7cc7d8", dash: [4, 3] },
+    l2: { stroke: "rgba(212,175,55,0.65)", fill: "#d4af37", dash: [6, 3] },
+    l3: { stroke: "rgba(232,197,82,0.55)", fill: "#e8c552", dash: [2, 3] },
+  };
   list.forEach((level) => {
     if (level.price < min || level.price > max) return;
-    ctx.strokeStyle = level.kind === "session" ? "rgba(160,160,160,0.5)" : "rgba(212,175,55,0.7)";
-    ctx.setLineDash(level.kind === "session" ? [4, 4] : [6, 3]);
+    const style = styles[level.kind] || styles.model;
+    ctx.strokeStyle = style.stroke;
+    ctx.setLineDash(style.dash);
     ctx.beginPath(); ctx.moveTo(padL, y(level.price)); ctx.lineTo(width - padR, y(level.price)); ctx.stroke();
     ctx.setLineDash([]);
-    ctx.fillStyle = level.kind === "session" ? "#8a8a8a" : "#d4af37";
+    ctx.fillStyle = style.fill;
+    ctx.font = "10px ui-monospace, monospace";
     ctx.fillText(level.label, padL + 4, y(level.price) - 3);
   });
+  ctx.font = "11px ui-monospace, monospace";
 }
 
 function updateCrosshair(x, y) {
@@ -1217,26 +1253,140 @@ function renderChartOverlays() {
   const market = state.chart.market || {};
   const snapshot = state.chart.snapshot;
   const provenance = market.data_source || "—";
-  const fixture = market.data_is_synthetic ? "SYNTHETIC FIXTURE" : market.data_is_recorded_fixture ? "RECORDED FIXTURE" : "";
+  const fixture = market.data_is_synthetic ? "SYNTHETIC FIXTURE" : market.data_is_recorded_fixture ? "RECORDED HISTORY" : "";
+  const structure = state.chart.structure || null;
+  const evalBar = structure && structure.evaluation_bar ? structure.evaluation_bar : null;
   box.innerHTML = `
     <div class="card">
-      <div class="card-head">Instrument identity</div>
+      <div class="card-head">Historical provenance</div>
       <div class="kv">
         <span>instrument</span><span>${escapeHtml(state.chart.instrument)}</span>
         <span>timeframe</span><span>${escapeHtml(state.chart.timeframe)}</span>
-        <span>bars</span><span>${escapeHtml(String(state.chart.bars.length))}</span>
-        <span>provenance</span><span>${escapeHtml(provenance)} ${fixture ? chip(fixture, "chip-warn") : ""}</span>
+        <span>bars served</span><span>${escapeHtml(String(state.chart.bars.length))}</span>
+        <span>provider</span><span>${escapeHtml(market.provider || (structure && structure.provider) || "—")}</span>
+        <span>data source</span><span>${escapeHtml(provenance)} ${fixture ? chip(fixture, "chip-warn") : ""}</span>
+        <span>feed coverage</span><span>${escapeHtml(market.feed_type || "—")}</span>
+        <span>last observation</span><span>${escapeHtml(market.last_observation ? fmtTime(market.last_observation) : "—")}</span>
+        <span>last price</span><span>${escapeHtml(market.last_price || "—")}</span>
+        <span>structure bar</span><span>${escapeHtml(evalBar ? fmtTime(evalBar.open_time) : "—")}</span>
+        <span>bars in L3 window</span><span>${escapeHtml(evalBar ? String(evalBar.bars_in_window) : "—")}</span>
       </div>
+      <div class="card-note">Recorded Dukascopy bars (BID) are SOURCE_SLICE provenance served as RECORDED_REPLAY. They are historical, not live observations.</div>
     </div>
     <div class="card">
       <div class="card-head">Shared snapshot identity</div>
       <div class="kv">
-        <span>model</span><span>${escapeHtml(snapshot ? snapshot.model_id : "no snapshot for this instrument")}</span>
+        <span>model</span><span>${escapeHtml(snapshot ? snapshot.model_id : "no governed snapshot for recorded history")}</span>
         <span>state</span><span>${escapeHtml(snapshot ? snapshot.model_state : "—")}</span>
         <span>as of</span><span>${escapeHtml(snapshot ? fmtTime(snapshot.as_of) : "—")}</span>
         <span>cutoff</span><span>${escapeHtml(snapshot ? fmtTime(snapshot.data_cutoff) : "—")}</span>
       </div>
-      <div class="card-note">The chart and the model panel resolve the same instrument, snapshot and cutoff identity.</div>
+      <div class="card-note">The chart, the snapshot panel and the Gold structure panel evaluate the same instrument and the same recorded bars.</div>
+    </div>`;
+}
+
+function renderGoldStructure() {
+  const box = els["chart-gold"];
+  if (!box) return;
+  const s = state.chart.structure;
+  if (!s) {
+    box.innerHTML = `<div class="card"><div class="card-head">Gold structure L1 / L2 / L3</div>
+      <div class="card-note">No structural calculation is attached for this instrument. Unsupported calculations stay explicitly unavailable.</div></div>`;
+    return;
+  }
+  if (s.status !== "AVAILABLE") {
+    box.innerHTML = `<div class="card"><div class="card-head">Gold structure L1 / L2 / L3</div>
+      <div class="kv"><span>status</span><span>${chip("UNAVAILABLE", "chip-warn")}</span>
+      <span>reason</span><span>${escapeHtml(s.reason || "NO_RECORDED_H1_BARS")}</span></div>
+      <div class="card-note">Calculations stay unavailable until recorded H1 observations exist.</div></div>`;
+    return;
+  }
+  const esc = (v) => escapeHtml(v == null || v === "" ? "—" : String(v));
+  const l1 = (s.layers || {}).L1 || {};
+  const l2 = (s.layers || {}).L2 || {};
+  const l3 = (s.layers || {}).L3 || {};
+  const ar = l1.asian_range || {};
+  const mr = l2.monday_range || {};
+  const tp = l2.tuesday_path || {};
+  const seed = l3.seed || {};
+  const prior = l3.quarter_prior || {};
+  const m1 = l3.m1 || {};
+  const q = l3.quarter || {};
+  const acc = l3.acceptance || {};
+  const counts = acc.counts || {};
+  const states = acc.states || {};
+  const activeStates = Object.keys(states).filter((k) => states[k] && states[k].active);
+  const m1Levels = m1.levels || {};
+  const levelRows = (s.levels || []).map((l) => `<tr><td>${esc(l.layer)}</td><td>${esc(l.label)}</td><td class="num">${esc(l.price)}</td><td>${esc(l.kind)}</td></tr>`).join("");
+  const activeLabel = (name, info) => info && info.active ? chip(`${name} ACTIVE`, "chip-gold") : "";
+  box.innerHTML = `
+    <div class="card">
+      <div class="card-head">L1 · Daily execution context <span class="card-chip">${esc(l1.tier)}</span></div>
+      ${l1.status === "AVAILABLE" ? `<div class="kv">
+        <span>session</span><span>${esc(l1.session_date)}</span>
+        <span>Asian range</span><span>${esc(ar.low)} – ${esc(ar.high)} (size ${esc(ar.size)})</span>
+        <span>Asian mid</span><span>${esc(ar.mid)}</span>
+        <span>relative state</span><span>${esc(l1.relative_state)} ${l1.relative_ratio ? `(${esc(l1.relative_ratio)}x median of ${esc(l1.relative_lookback_sessions)} sessions)` : ""}</span>
+        <span>+32% / -32%</span><span>${esc((l1.extensions || {}).up_32)} / ${esc((l1.extensions || {}).down_32)}</span>
+        <span>setup</span><span>${esc(l1.setup)}</span>
+        <span>action</span><span>${esc(l1.action)}</span>
+        <span>target</span><span>${esc(l1.target)}</span>
+        <span>invalidation</span><span>${esc(l1.invalidation)}</span>
+      </div><div class="card-note">${esc(l1.research_status)}</div>` : `<div class="card-note">UNAVAILABLE — ${esc(l1.reason)}</div>`}
+    </div>
+    <div class="card">
+      <div class="card-head">L2 · Weekly path context <span class="card-chip">${esc(l2.tier)}</span></div>
+      ${l2.status === "AVAILABLE" ? `<div class="kv">
+        <span>week start</span><span>${esc(l2.week_start)}</span>
+        <span>Monday range</span><span>${esc(mr.low)} – ${esc(mr.high)} (size ${esc(mr.size)}) ${mr.locked ? "locked" : "forming"}</span>
+        <span>weekly pace</span><span>${esc(l2.weekly_pace)} · consumption ${esc(l2.weekly_consumption)}x normal median ${esc(l2.normal_week_median)}</span>
+        <span>week location</span><span>${esc(l2.week_location_state)} (${esc(l2.week_location)})</span>
+        <span>legacy state</span><span>${esc(l2.legacy_weekly_state)}</span>
+        <span>Tuesday path</span><span>${tp.locked ? `locked ${esc(tp.pace_at_lock)} / ${esc(tp.location_at_lock)} → ${esc(tp.direction)}` : "not locked"}</span>
+        <span>delivery context</span><span>${esc(l2.delivery_context)}</span>
+        <span>setup</span><span>${esc(l2.setup)}</span>
+        <span>target</span><span>${esc(l2.target)}</span>
+        <span>action</span><span>${esc(l2.action)}</span>
+      </div><div class="card-note">${esc(l2.research_status)}</div>` : `<div class="card-note">UNAVAILABLE — no Monday range in the current window.</div>`}
+    </div>
+    <div class="card">
+      <div class="card-head">L3 · Quarter / month destination <span class="card-chip">${esc(l3.setup)}</span></div>
+      <div class="kv">
+        <span>quarter</span><span>Q${esc(q.quarter)} ${esc(q.year)} · ${esc(q.phase)} (month ${esc(q.month_position)})</span>
+        <span>D1-D3 seed</span><span>${esc(seed.status)} · ${esc(seed.direction)} · edge ${esc(seed.directional_edge)} · range ${esc(seed.range)}</span>
+        <span>seed 25/50/68</span><span>${esc(seed.rekey_25)} / ${esc(seed.rekey_50)} / ${esc(seed.rekey_68)}</span>
+        <span>seed break / reload</span><span>${seed.break_triggered ? "triggered" : "no"} / ${seed.reload_triggered ? "triggered" : seed.reload_visited ? "visited" : "no"}</span>
+        <span>D2-D11 prior</span><span>${esc(prior.status)} · ${esc(prior.direction)} · ${esc(prior.sample)}</span>
+        <span>full M1</span><span>${esc(m1.status)} · ${esc(m1.direction)} · range ${esc(m1.range)} · edge ${esc(m1.directional_edge)}</span>
+        <span>M1 25/50/68/80/100</span><span>${esc(m1Levels["25"])} / ${esc(m1Levels["50"])} / ${esc(m1Levels["68"])} / ${esc(m1Levels["80"])} / ${esc(m1Levels["100"])}</span>
+        <span>M1 120/132/168</span><span>${esc(m1Levels["120"])} / ${esc(m1Levels["132"])} / ${esc(m1Levels["168"])}</span>
+        <span>M1 -25/-50/-85</span><span>${esc(m1Levels["-25"])} / ${esc(m1Levels["-50"])} / ${esc(m1Levels["-85"])}</span>
+        <span>H1 acceptance counts</span><span>68:${esc(counts["68"])} 80:${esc(counts["80"])} 100:${esc(counts["100"])} 120:${esc(counts["120"])} 132:${esc(counts["132"])}</span>
+        <span>promoted states</span><span>${activeStates.length ? activeStates.map((k) => chip(k, "chip-gold")).join(" ") : "none active"}</span>
+        <span>setup / status</span><span>${esc(l3.setup)} · ${esc(l3.status_label)}</span>
+        <span>entry</span><span>${esc(l3.entry)}</span>
+        <span>invalidation / target</span><span>${esc(l3.invalidation)} / ${esc(l3.target)}</span>
+        <span>benchmark</span><span>${esc(l3.benchmark)}</span>
+      </div>
+      <div class="card-note">${esc(l3.entry_rule)}</div>
+      <div class="card-note">${esc(l3.research_status)}</div>
+      ${activeLabel("68+8h→80", states["68+8h->80"])} ${activeLabel("80+8h→100", states["80+8h->100"])} ${activeLabel("80+24h→100", states["80+24h->100"])} ${activeLabel("120+8h→132", states["120+8h->132"])} ${activeLabel("132 decision · no automatic 168", states["132_decision"])}
+    </div>
+    <div class="card">
+      <div class="card-head">Calculated structural levels</div>
+      <table class="level-table">
+        <thead><tr><th>Layer</th><th>Level</th><th class="num">Price</th><th>Kind</th></tr></thead>
+        <tbody>${levelRows || `<tr><td colspan="4">No calculated level is available.</td></tr>`}</tbody>
+      </table>
+      <div class="card-note">Clock: ${esc(s.clock)}. ${esc(s.source_note)}</div>
+    </div>
+    <div class="card">
+      <div class="card-head">Sources and limitations</div>
+      <div class="card-note">${esc(s.model_card && s.model_card.doctrine)}</div>
+      <ul class="bullets">${(s.sources || []).map((src) => `<li class="mono">${esc(src)}</li>`).join("")}</ul>
+      <div class="sub-head">Limitations</div>
+      <ul class="bullets">${(s.limitations || []).map((item) => `<li>${esc(item)}</li>`).join("")}</ul>
+      <div class="card-note">Research reach context (not a probability): ${Object.entries(((l3.reach_statistics || {}).levels) || {}).map(([k, v]) => `${esc(k)} ${esc(v)}`).join(" · ")}</div>
     </div>`;
 }
 

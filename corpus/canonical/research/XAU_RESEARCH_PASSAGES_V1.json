@@ -1,0 +1,233 @@
+{
+  "version": "XAU_RESEARCH_PASSAGES_V1",
+  "description": "Curated source-backed passages for Ask CEREBUS. Every passage must be a verbatim excerpt (whitespace-normalized) of its source_path; the loader skips any passage that is not found in the source file.",
+  "passages": [
+    {
+      "passage_id": "P.XAU.ARCH.01",
+      "object_id": "MOD.XAU.GAME.L1_L2_L3.V1",
+      "source_path": "corpus/canonical/models/XAU_GAME_L1_L2_L3_MODEL_CARD_V1.md",
+      "quote_scope": "BOUNDED",
+      "text": "Gold Game separates where price may ultimately travel from how it gets there and where an asymmetric entry can exist.",
+      "keywords": [
+        "gold",
+        "game"
+      ]
+    },
+    {
+      "passage_id": "P.XAU.ARCH.02",
+      "object_id": "MOD.XAU.GAME.L1_L2_L3.V1",
+      "source_path": "corpus/canonical/models/XAU_GAME_L1_L2_L3_MODEL_CARD_V1.md",
+      "quote_scope": "BOUNDED",
+      "text": "Route Gold decisions through explicit layer ownership instead of treating every level as an entry signal."
+    },
+    {
+      "passage_id": "P.XAU.ARCH.03",
+      "object_id": "MOD.XAU.GAME.L1_L2_L3.V1",
+      "source_path": "corpus/canonical/models/XAU_GAME_L1_L2_L3_MODEL_CARD_V1.md",
+      "quote_scope": "BOUNDED",
+      "text": "L3 DESTINATION: higher-order distribution / weekly-quarter destination. L2 PATH: route/state between local seed and destination. L1 EXECUTION: daily/local entry location, invalidation and confirmation.",
+      "keywords": [
+        "gold",
+        "game"
+      ]
+    },
+    {
+      "passage_id": "P.XAU.ARCH.04",
+      "object_id": "MOD.XAU.GAME.L1_L2_L3.V1",
+      "source_path": "corpus/canonical/models/XAU_GAME_L1_L2_L3_MODEL_CARD_V1.md",
+      "quote_scope": "BOUNDED",
+      "text": "A destination-state completion rate is not a trade WR. A quarter level is not automatically an entry."
+    },
+    {
+      "passage_id": "P.XAU.SB.01",
+      "object_id": "EV.XAU.M1.SEED_BREAK.V1",
+      "source_path": "corpus/canonical/research/XAU_RESEARCH_RECORDS_V1.json",
+      "quote_scope": "BOUNDED",
+      "text": "Under the M1 Seed Break trigger (first H1 close beyond the D1-D3 directional edge), the primary +0.25x D1-D3 target was reached before the 50% D1-D3 rekey stop in 61 of 76 cases."
+    },
+    {
+      "passage_id": "P.XAU.SB.02",
+      "object_id": "EV.XAU.M1.SEED_BREAK.V1",
+      "source_path": "corpus/canonical/research/XAU_RESEARCH_RECORDS_V1.json",
+      "quote_scope": "BOUNDED",
+      "text": "Freeze status PROMOTED as an L3 direct H1 trigger setup. Primary target is +0.25x D1-D3; +0.50x remains a runner and is not a frozen default target."
+    },
+    {
+      "passage_id": "P.XAU.SB.03",
+      "object_id": "EV.XAU.M1.SEED_BREAK.V1",
+      "source_path": "corpus/canonical/research/XAU_RESEARCH_RECORDS_V1.json",
+      "quote_scope": "BOUNDED",
+      "text": "Canonical lifecycle bucket VALIDATED_SMALL_N because the source sample is small (N=76)."
+    },
+    {
+      "passage_id": "P.XAU.SR.01",
+      "object_id": "EV.XAU.M1.SEED_RELOAD.V1",
+      "source_path": "corpus/canonical/research/XAU_RESEARCH_RECORDS_V1.json",
+      "quote_scope": "BOUNDED",
+      "text": "After a D1-D3 directional break and a revisit of the 25-50% D1-D3 reload region, H1 recovery through the 25% node in the original seed direction reached the D1-D3 directional edge before the 68% invalidation in 46 of 55 cases.",
+      "keywords": [
+        "seed",
+        "reload"
+      ]
+    },
+    {
+      "passage_id": "P.XAU.SR.02",
+      "object_id": "EV.XAU.M1.SEED_RELOAD.V1",
+      "source_path": "corpus/canonical/research/XAU_RESEARCH_RECORDS_V1.json",
+      "quote_scope": "BOUNDED",
+      "text": "Freeze status PROMOTED."
+    },
+    {
+      "passage_id": "P.XAU.SR.03",
+      "object_id": "EV.XAU.M1.SEED_RELOAD.V1",
+      "source_path": "corpus/canonical/research/XAU_RESEARCH_RECORDS_V1.json",
+      "quote_scope": "BOUNDED",
+      "text": "Do not blind-limit the reload region; require H1 recovery through the 25% node."
+    },
+    {
+      "passage_id": "P.XAU.SR.04",
+      "object_id": "EV.XAU.M1.SEED_RELOAD.V1",
+      "source_path": "corpus/canonical/research/XAU_RESEARCH_RECORDS_V1.json",
+      "quote_scope": "BOUNDED",
+      "text": "Canonical lifecycle bucket VALIDATED_SMALL_N because the source sample is small (N=55)."
+    },
+    {
+      "passage_id": "P.XAU.TP.01",
+      "object_id": "EV.XAU.TUESDAY.PATH.V1",
+      "source_path": "corpus/canonical/research/XAU_RESEARCH_RECORDS_V1.json",
+      "quote_scope": "BOUNDED",
+      "text": "Freeze status PROMOTED as a primary L2 path state. The Tuesday path state is not a blind Tuesday entry; L1 must supply execution."
+    },
+    {
+      "passage_id": "P.XAU.TP.02",
+      "object_id": "EV.XAU.TUESDAY.PATH.V1",
+      "source_path": "corpus/canonical/research/XAU_RESEARCH_RECORDS_V1.json",
+      "quote_scope": "BOUNDED",
+      "text": "Tuesday UNDER frequently catches up and is not equivalent to a slow week.",
+      "keywords": [
+        "tuesday",
+        "path"
+      ]
+    },
+    {
+      "passage_id": "P.XAU.TP.03",
+      "object_id": "EV.XAU.TUESDAY.PATH.V1",
+      "source_path": "corpus/canonical/research/XAU_RESEARCH_RECORDS_V1.json",
+      "quote_scope": "BOUNDED",
+      "text": "Canonical lifecycle bucket VALIDATED_SMALL_N because the source sample is small (N=109)."
+    },
+    {
+      "passage_id": "P.XAU.TP.04",
+      "object_id": "EV.XAU.TUESDAY.PATH.V1",
+      "source_path": "corpus/canonical/research/XAU_RESEARCH_RECORDS_V1.json",
+      "quote_scope": "BOUNDED",
+      "text": "Median remaining directional range was approximately0.283x a normal week. Subcells: Upper+UNDER 100%, N=12; Upper+NORMAL 89.1%, N=46; Lower+UNDER 100%, N=15; Lower+NORMAL 100%, N=36."
+    },
+    {
+      "passage_id": "P.XAU.PK.01",
+      "object_id": "EV.XAU.RANGE.132_168_PARKED.V1",
+      "source_path": "corpus/canonical/research/XAU_RESEARCH_RECORDS_V1.json",
+      "quote_scope": "BOUNDED",
+      "text": "Freeze status PARKED. 132 is a deep decision state. 168 is not automatically promoted and requires additional evidence or context.",
+      "keywords": [
+        "132",
+        "168"
+      ]
+    },
+    {
+      "passage_id": "P.XAU.PK.02",
+      "object_id": "EV.XAU.RANGE.132_168_PARKED.V1",
+      "source_path": "corpus/canonical/research/XAU_RESEARCH_RECORDS_V1.json",
+      "quote_scope": "BOUNDED",
+      "text": "The frozen source records that automatic 132-to-168 promotion was parked: 132 + 8h to 168 before recovery was only about 35%, and 24h acceptance improved to only about 53%.",
+      "keywords": [
+        "132",
+        "168"
+      ]
+    },
+    {
+      "passage_id": "P.XAU.PK.03",
+      "object_id": "EV.XAU.RANGE.132_168_PARKED.V1",
+      "source_path": "corpus/canonical/research/XAU_RESEARCH_RECORDS_V1.json",
+      "quote_scope": "BOUNDED",
+      "text": "No sample size, numerator or denominator is stated in the frozen source for this parked state."
+    },
+    {
+      "passage_id": "P.XAU.QZ.01",
+      "object_id": "SET.XAU.QUARTER_ZONE.V1",
+      "source_path": "corpus/canonical/setups/XAU_QUARTER_ZONE_OPERATOR_CARD_V1.md",
+      "quote_scope": "BOUNDED",
+      "text": "Express the active Gold distribution through an asymmetric quarter-zone entry only after location and local confirmation agree with the active model state."
+    },
+    {
+      "passage_id": "P.XAU.QZ.02",
+      "object_id": "SET.XAU.QUARTER_ZONE.V1",
+      "source_path": "corpus/canonical/setups/XAU_QUARTER_ZONE_OPERATOR_CARD_V1.md",
+      "quote_scope": "BOUNDED",
+      "text": "Active Asian range and local direction established. Relevant quarter zone active. L2/L3 context must not be in explicit no-go/stand-down state."
+    },
+    {
+      "passage_id": "P.XAU.QZ.03",
+      "object_id": "SET.XAU.QUARTER_ZONE.V1",
+      "source_path": "corpus/canonical/setups/XAU_QUARTER_ZONE_OPERATOR_CARD_V1.md",
+      "quote_scope": "BOUNDED",
+      "text": "Do not enter merely because price is already beyond the level."
+    },
+    {
+      "passage_id": "P.XAU.P68.01",
+      "object_id": "EV.XAU.PROMOTION.68_80.V1",
+      "source_path": "corpus/canonical/evidence/XAU_PROMOTION_68_TO_80_EVIDENCE_V1.md",
+      "quote_scope": "BOUNDED",
+      "text": "Under the source definition of a 68-state surviving the8h acceptance/age condition,80 completed in42 of48 cases."
+    },
+    {
+      "passage_id": "P.XAU.P68.02",
+      "object_id": "EV.XAU.PROMOTION.68_80.V1",
+      "source_path": "corpus/canonical/evidence/XAU_PROMOTION_68_TO_80_EVIDENCE_V1.md",
+      "quote_scope": "BOUNDED",
+      "text": "Supports 68+8h as a promoted L2 path state toward80 in the frozen XAU architecture."
+    },
+    {
+      "passage_id": "P.XAU.P68.03",
+      "object_id": "EV.XAU.PROMOTION.68_80.V1",
+      "source_path": "corpus/canonical/evidence/XAU_PROMOTION_68_TO_80_EVIDENCE_V1.md",
+      "quote_scope": "BOUNDED",
+      "text": "Surface N with rate. Route to L2 path, not L1 entry."
+    },
+    {
+      "passage_id": "P.XAU.P68.04",
+      "object_id": "EV.XAU.PROMOTION.68_80.V1",
+      "source_path": "corpus/models/xau/CEREBUS_XAU_FINAL_MODEL_FREEZE_V1.md",
+      "quote_scope": "BOUNDED",
+      "text": "Acceptance = consecutive H1 closes beyond the node."
+    },
+    {
+      "passage_id": "P.XAU.P12.01",
+      "object_id": "EV.XAU.PROMOTION.120_132.V1",
+      "source_path": "corpus/canonical/evidence/XAU_PROMOTION_120_TO_132_EVIDENCE_V1.md",
+      "quote_scope": "BOUNDED",
+      "text": "Under the source definition of a 120-state surviving the8h acceptance/age condition,132 completed in24 of25 cases."
+    },
+    {
+      "passage_id": "P.XAU.P12.02",
+      "object_id": "EV.XAU.PROMOTION.120_132.V1",
+      "source_path": "corpus/canonical/evidence/XAU_PROMOTION_120_TO_132_EVIDENCE_V1.md",
+      "quote_scope": "BOUNDED",
+      "text": "Strong conditional source result supporting a 120+8h ->132 path promotion."
+    },
+    {
+      "passage_id": "P.XAU.P12.03",
+      "object_id": "EV.XAU.PROMOTION.120_132.V1",
+      "source_path": "corpus/canonical/evidence/XAU_PROMOTION_120_TO_132_EVIDENCE_V1.md",
+      "quote_scope": "BOUNDED",
+      "text": "N=25. Preserve as small-N research flag despite high observed rate. The frozen model explicitly does NOT promote132->168 automatically."
+    },
+    {
+      "passage_id": "P.XAU.QZ.04",
+      "object_id": "SET.XAU.QUARTER_ZONE.V1",
+      "source_path": "corpus/canonical/setups/XAU_QUARTER_ZONE_OPERATOR_CARD_V1.md",
+      "quote_scope": "BOUNDED",
+      "text": "No blind touch entry. No entry solely from L3 destination."
+    }
+  ]
+}

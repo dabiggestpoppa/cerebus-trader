@@ -541,7 +541,9 @@ def build_bundle(
 
     dependencies = AskDependencies(
         retrieval=AskCerebusRetrievalService(
-            index, snapshot_provider=snapshot_provider
+            index,
+            semantic=getattr(corpus, "semantic", None),
+            snapshot_provider=snapshot_provider,
         ),
         snapshot_context_factory=(
             _snapshot_context_factory if snapshot_provider is not None else None

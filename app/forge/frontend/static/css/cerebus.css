@@ -233,6 +233,15 @@ main { grid-area: main; background: var(--bg); overflow-y: auto; padding: 1.1rem
 .chart-legend { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; font-size: 0.75rem; color: var(--text-dim); padding: 0.45rem 0.2rem 0; }
 .chart-status { color: var(--text-muted); }
 .chart-inspect { color: var(--gold); }
+.layer-toggles { display: inline-flex; gap: 0.7rem; align-items: center; color: var(--text-muted); }
+.layer-toggles label { display: inline-flex; gap: 0.25rem; align-items: center; cursor: pointer; }
+.card-chip { float: right; color: var(--gold); font-weight: 400; font-size: 0.74rem; }
+.sub-head { color: var(--gold); font-size: 0.78rem; letter-spacing: 0.04em; text-transform: uppercase; margin: 0.5rem 0 0.2rem; }
+.level-table { width: 100%; border-collapse: collapse; font-size: 0.76rem; margin-top: 0.3rem; }
+.level-table th { text-align: left; color: var(--gold); font-weight: 700; border-bottom: 1px solid var(--border); padding: 0.25rem 0.35rem; }
+.level-table td { border-bottom: 1px solid var(--border); padding: 0.2rem 0.35rem; color: var(--text); }
+.level-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.card-note + .card-note { margin-top: 0.25rem; }
 
 /* ----- misc ----- */
 .empty-state { color: var(--text-muted); font-size: 0.86rem; padding: 1.4rem 1rem; text-align: center; border: 1px dashed var(--border); border-radius: var(--radius); }

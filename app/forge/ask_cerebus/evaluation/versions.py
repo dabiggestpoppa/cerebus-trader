@@ -61,7 +61,7 @@ UPSTREAM_PINS = {
     "planning/forge/books/BOOK_IV_ASK_CEREBUS_PLAN_V1.md": "f5c201431530ed2200cfbe1cd9959c9e7386aca6",
     "app/forge/ask_cerebus/interpreter/plan.py": "f898665cb804af0fff5cd7ebe6dd36b721d5a421",
     "app/forge/ask_cerebus/retrieval/service.py": "cdbe615ffd18dd0fa4df096d27259a405ac98964",
-    "app/forge/ask_cerebus/context/service.py": "74d66d9d33f0f90171ac0eca51e6023cdefbaac2",
+    "app/forge/ask_cerebus/context/service.py": "1d8605609ab592f017dced9ae2b0d6ec189d8e0d",
     "app/forge/ask_cerebus/llm_gateway/draft.py": "a7c70c61db07136f169df2012380f956252baf35",
     # BA-45 citation authority amendment 1: the pin is reconciled, not dropped.
     # BA-47 adds the authority-contract discriminator to schema.py and sets it

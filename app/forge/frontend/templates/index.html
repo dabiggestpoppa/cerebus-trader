@@ -138,8 +138,9 @@
           </label>
           <label class="field"><span>Timeframe</span>
             <select id="chart-timeframe">
-              <option value="M5">M5</option>
-              <option value="H1">H1</option>
+              <option value="M1">M1</option>
+              <option value="H1" selected>H1</option>
+              <option value="D1">D1</option>
             </select>
           </label>
           <button id="chart-replay-back" class="btn">◀ Replay</button>
@@ -154,8 +155,14 @@
       <div class="chart-legend">
         <span id="chart-status" class="chart-status">no bars loaded</span>
         <span id="chart-inspect" class="chart-inspect">crosshair: move over the chart</span>
+        <span class="layer-toggles">
+          <label><input type="checkbox" id="chart-layer-l1" checked> L1 Asian</label>
+          <label><input type="checkbox" id="chart-layer-l2" checked> L2 Weekly</label>
+          <label><input type="checkbox" id="chart-layer-l3" checked> L3 Quarter</label>
+        </span>
       </div>
       <div id="chart-overlays" class="grid grid-tight"></div>
+      <div id="chart-gold" class="grid grid-tight"></div>
     </div>
 
     <!-- ============ MODELS ============ -->

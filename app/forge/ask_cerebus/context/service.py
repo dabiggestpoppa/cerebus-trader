@@ -799,6 +799,8 @@ class ContextPackager:
                 section = ContextSectionId.EVIDENCE
             elif object_id.startswith("TERM") or object_id.startswith("LIN"):
                 section = ContextSectionId.LINEAGE_TERMS
+            elif object_id.startswith("SET.") or object_id.startswith("SETUP."):
+                section = ContextSectionId.SETUP
             else:
                 section = ContextSectionId.CANONICAL_MODEL
             grouped[section].append(

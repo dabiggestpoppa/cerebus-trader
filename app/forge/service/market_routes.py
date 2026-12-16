@@ -167,6 +167,7 @@ def create_market_router(
     *,
     feed: MarketDataFeed,
     authentication: Any,
+    structure: Any = None,
 ) -> APIRouter:
     """Explicit router factory: composition is intentional, not implicit."""
     router = APIRouter(prefix="/forge/v1", tags=["forge-markets"])
@@ -344,13 +345,16 @@ def create_market_router(
                 "CAPABILITY_REQUIRED",
                 "authenticated, but this session lacks the corpus.read.member capability",
             )
-        if timeframe not in ADMITTED_TIMEFRAMES:
+        admitted = set(ADMITTED_TIMEFRAMES) | set(
+            feed.history_timeframes(instrument_id)
+        )
+        if timeframe not in admitted:
             return _error(
                 request_id,
                 422,
                 "UNADMITTED_RESOLUTION",
                 "UNADMITTED_RESOLUTION",
-                f"timeframe {timeframe!r} is not admitted; admitted: {sorted(ADMITTED_TIMEFRAMES)}",
+                f"timeframe {timeframe!r} is not admitted; admitted: {sorted(admitted)}",
             )
         if not feed.instrument_serves_timeframe(instrument_id, timeframe):
             return _error(
@@ -405,7 +409,16 @@ def create_market_router(
         if end_dt is None:
             end_dt = now
         if start_dt is None:
-            start_dt = end_dt - timedelta(days=30)
+            default_days = {
+                "M1": 3,
+                "M5": 7,
+                "M15": 14,
+                "M30": 21,
+                "H1": 90,
+                "H4": 365,
+                "D1": 365 * 4,
+            }.get(timeframe, 30)
+            start_dt = end_dt - timedelta(days=default_days)
 
         try:
             bars = feed.bars_for(instrument_id, timeframe, start=start_dt, end=end_dt, limit=limit)
@@ -439,6 +452,99 @@ def create_market_router(
                     for b in bars
                 ],
                 "as_of": now.isoformat().replace("+00:00", "Z"),
+            },
+        )
+
+    @router.get("/markets/{instrument_id}/structure", response_model=None)
+    def market_structure(
+        instrument_id: str,
+        as_of: str | None = Query(default=None),
+        authorization: str | None = Header(default=None, alias="Authorization"),
+        x_request_id: str | None = Header(default=None, alias="X-Request-Id"),
+    ) -> JSONResponse:
+        """Gold L1/L2/L3 structural calculations over recorded bars.
+
+        Every value is calculated chronologically from recorded H1 bars and
+        carries its source citation.  Unsupported or unavailable calculations
+        stay explicitly unavailable.  No entry signal or advice is emitted.
+        """
+        request_id = _effective_request_id(x_request_id)
+        principal = _authenticate(authorization, authentication)
+        if principal is None:
+            return _error(
+                request_id,
+                401,
+                "AUTHENTICATION_REQUIRED",
+                "AUTHENTICATION_REQUIRED",
+                "session credential is missing, invalid, expired or revoked",
+            )
+        context = _context_for(principal)
+        if not context.has(CAPABILITY_CORPUS_READ_MEMBER):
+            return _error(
+                request_id,
+                403,
+                "CAPABILITY_REQUIRED",
+                "CAPABILITY_REQUIRED",
+                "authenticated, but this session lacks the corpus.read.member capability",
+            )
+        try:
+            feed._registry.get(instrument_id)
+        except UnknownAliasError:
+            return _error(
+                request_id,
+                404,
+                "UNKNOWN_INSTRUMENT",
+                "UNKNOWN_INSTRUMENT",
+                f"instrument {instrument_id!r} is not authorized",
+            )
+        as_of_dt: datetime | None = None
+        if as_of is not None:
+            try:
+                as_of_dt = datetime.fromisoformat(as_of.replace("Z", "+00:00"))
+                if as_of_dt.tzinfo is None:
+                    return _error(
+                        request_id, 422, "MALFORMED_REQUEST", "MALFORMED_REQUEST", "as_of must be timezone-aware"
+                    )
+            except ValueError:
+                return _error(
+                    request_id, 422, "MALFORMED_REQUEST", "MALFORMED_REQUEST", "as_of is not an ISO-8601 timestamp"
+                )
+        if instrument_id != "XAUUSD":
+            return _envelope(
+                request_id,
+                200,
+                {
+                    "outcome": "OK",
+                    "instrument_id": instrument_id,
+                    "structure": {
+                        "contract": "BA59_GOLD_STRUCTURE_V1",
+                        "status": "UNAVAILABLE",
+                        "reason": "NO_CANONICAL_GOLD_MODEL_FOR_INSTRUMENT",
+                    },
+                },
+            )
+        if structure is None:
+            return _envelope(
+                request_id,
+                200,
+                {
+                    "outcome": "OK",
+                    "instrument_id": instrument_id,
+                    "structure": {
+                        "contract": "BA59_GOLD_STRUCTURE_V1",
+                        "status": "UNAVAILABLE",
+                        "reason": "STRUCTURE_SERVICE_NOT_ATTACHED",
+                    },
+                },
+            )
+        payload = structure.compute(as_of=as_of_dt)
+        return _envelope(
+            request_id,
+            200,
+            {
+                "outcome": "OK",
+                "instrument_id": instrument_id,
+                "structure": payload,
             },
         )
 

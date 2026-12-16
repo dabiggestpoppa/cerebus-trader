@@ -125,6 +125,8 @@ class AppComposition:
     #: Whether the snapshot and observation stores are durable.
     snapshots_durable: bool = False
     observations_durable: bool = False
+    #: BA-59: read-only Gold structural calculations over recorded history.
+    gold_structure: Any = None
     notes: tuple[str, ...] = ()
 
     # -- shared authority --------------------------------------------------
@@ -481,8 +483,16 @@ def build_app_composition(
     )
 
     # -- observations ------------------------------------------------------
+    gold_structure: Any = None
     if durable_ready:
         observations = SqlObservationStore(runtime.connection, lock=runtime.lock)
+        # BA-59: recorded historical observations in the durable store are
+        # served read-only as RECORDED_REPLAY.  They never qualify a live feed.
+        from app.forge.service.gold_structure import GoldStructureService
+        from app.forge.service.historical_bars import HistoricalBarHistory
+
+        feed.attach_history(HistoricalBarHistory(observations))
+        gold_structure = GoldStructureService(observations)
     else:
         observations = (
             InMemoryObservationStore()
@@ -507,6 +517,7 @@ def build_app_composition(
         generation_outcome=generation_outcome,
         observations=observations,
         observations_durable=isinstance(observations, SqlObservationStore),
+        gold_structure=gold_structure,
         inference=inference,
         security=security,
         snapshots_durable=snapshots_durable,
