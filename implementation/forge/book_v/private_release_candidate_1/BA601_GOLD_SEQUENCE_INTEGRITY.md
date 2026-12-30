@@ -209,4 +209,104 @@ ordering above, not a new threshold.
 
 ## Phase 5 — Qualification evidence
 
-(Filled by the staging/browser acceptance section below.)
+Evidence below was collected against private staging at code commit
+`79162e2116a1da550f34e57d9fa9b41f69fb5758` (image rebuilt from that commit;
+`CEREBUS_SNAPSHOT_MAX_HISTORY=512` active in the app container).
+
+### Real operator MT5 import into staging
+
+- Provider `mt5_xauusd_pro` (the separate MT5 provider identity; Dukascopy
+  remains untouched and separate).
+- Applied observations in PostgreSQL: M5 69,908; H1 5,662; H4 1,476; D1 242;
+  zero refused records.
+- Clock provenance: `INFERRED_ALIGNMENT` (`broker_confirmed=false`), policy
+  `QUARANTINE_CONFLICTING_TIMESTAMPS_V1`, conflict ledger 339 entries.
+- Dukascopy counts unchanged: H1 38,853, D1 3,434, M1 6,840.
+- Dry-run coverage matches the Phase 1 manifest exactly (M5 69,908 / 70,367,
+  H1 5,662 / 199 incomplete skipped, H4 1,476 / 108, D1 242 / 67).
+
+### Historical model snapshots
+
+- Published with `scripts/ba601_publish_historical_snapshots.py` from verified
+  canonical M5 bars: 259 weekday 08:05 NY cutoffs evaluated, 256 snapshots
+  materialized, 3 unavailable; durable store holds 257 snapshots including the
+  prior snapshot.
+- `GET /forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD&provider=mt5_xauusd_pro&as_of=2026-06-15T16:00:00Z`
+  returns HTTP 200: snapshot `XAU.GAME.L1_L2_L3.V1@V1:c8e795432868daab`,
+  `as_of` 2026-06-15T12:05:00Z, `source_provenance` `mt5_xauusd_pro`,
+  `provenance_class` `FIXTURE_REPLAY`, 96 M5 seed bars, seed high 4347.53 /
+  low 4300.94. No `HISTORICAL_UNAVAILABLE` substitution.
+- Same request with `provider=dukascopy` returns HTTP 404
+  `PROVIDER_MISMATCH`; no cross-provider fallback.
+
+### Controlled fixture (explicitly labelled)
+
+No real MT5 cutoff in the sampled archive produced a completed break plus
+qualifying revisit without recovery. The failed-Seed-Reload scenario therefore
+uses the controlled H1 fixture imported by
+`scripts/ba601_import_failed_reload_fixture.py` under its own provider id
+`ba601_fixture_failed_reload` (1,543 H1 observations, provenance class
+`FIXTURE_REPLAY`, source identity
+`controlled-ba601-failed-seed-reload-fixture`). It is identified as
+controlled in the UI, in browser evidence and here; it does not touch real
+provider data.
+
+At cutoff `2026-01-06T07:00:00Z`: seed `01-D3` LOCKED high 3640.00 / low
+3600.00 (BULL, 25% 3630.00, 50% 3620.00); break close 3648.00; revisit close
+3622.00; no recovery; events `SEED_ESTABLISHED`, `DIRECTIONAL_BREAK`,
+`RELOAD_REVISIT`; rekey `DEVELOPING` source `L3.SEED_BREAK`; confirmation
+`NOT_CONFIRMED`; entry `NOT_ELIGIBLE`.
+
+### Real browser acceptance
+
+Script: `scripts/ba601_browser_acceptance.py` (Playwright Chromium, headless,
+1440×5200 viewport; base URL `http://127.0.0.1:8443`). Evidence JSON:
+`ba601_screenshots/BA601_BROWSER_ACCEPTANCE.json`; 12 screenshots:
+`ba601_screenshots/01…12_*.png`.
+
+Result: **162/162 checks passed**, 12 screenshots, 0 console errors,
+0 unexpected HTTP failures. Expected network states are recorded separately
+in the JSON: initial unselected-provider bars 409 (provider selection required)
+and expected 404 snapshot responses for the non-selected/unsupported provider.
+
+| Scenario | Data | Provider / cutoff | Observed |
+|---|---|---|---|
+| Developing rekey awaiting M5 | Real MT5 | `mt5_xauusd_pro` / `2026-03-12T16:00:00Z` | L1 `STANDARD REKEY — LONG`, action `M5 RE-ENTRY`, source M5, final M5 02:55 `-04:00`; structural setup recognized, structural rekey status `STRUCTURAL_CONFIRMED`, required timeframe `M5`, confirmation `NOT_OBSERVED`, entry `NOT_ELIGIBLE`; rekey `DEVELOPING` source `L1`; Ask returns the same six concepts |
+| Valid Seed Reload | Real MT5 | `mt5_xauusd_pro` / `2026-05-05T16:00:00Z` | break 2026-04-29T13:00Z (close 4544.92), revisit 2026-04-30T09:00Z, recovery/completion 2026-04-30T14:00Z (close 4611.08); events chronological; rekey `CONFIRMED` `L3.SEED_RELOAD`, entry `NOT_ELIGIBLE` |
+| Completed rekey | Real MT5 | `mt5_xauusd_pro` / `2026-06-15T16:00:00Z` | rekey `CONFIRMED` `L3.SEED_RELOAD`, structural `CONFIRMED`, required H1, confirmation observed, recovery evidence 2026-04-30T14:00Z, invalidation 4721.45, entry `NOT_ELIGIBLE`; L1 remains M5 |
+| Failed Seed Reload | **Controlled fixture** | `ba601_fixture_failed_reload` / `2026-01-06T07:00:00Z` | values and events as above; rekey `DEVELOPING` `L3.SEED_BREAK`; DOM contains no `RELOAD_RECOVERY` |
+| Incomplete M5 data | Real MT5 | `mt5_xauusd_pro` / `2026-10-02T16:00:00Z` | L1 `INCOMPLETE` `ASIAN_SESSION_M5_INCOMPLETE`, final M5 candle absent, 84/96 slots, 12 missing, missing window propagated with source M5; overall state STALE |
+| Provider switching | Real MT5 + recorded Dukascopy | both / `2026-02-10T21:00:00Z` | MT5 M5 available, L1 source M5; Dukascopy M5 unavailable, L1 source H1; requests scoped by provider; Intelligence and Ask use Dukascopy + same cutoff; switching back restores MT5 M5 with no mixing |
+| Historical model snapshot | Real MT5 | `mt5_xauusd_pro` / `2026-06-15T16:00:00Z` | snapshot 200, `XAU.GAME.L1_L2_L3.V1@V1:c8e795432868daab`, as_of 2026-06-15T12:05:00Z, 96 input bars, provenance `mt5_xauusd_pro`, class `FIXTURE_REPLAY`; UI shows full identity, not `HISTORICAL_UNAVAILABLE` |
+| Historical Ask exact coordinates | Real MT5 | `mt5_xauusd_pro` / `2026-06-15T16:00:00Z` | Ask context matches provider/cutoff; source M5; range low 4281.10, high 4335.42, mid 4308.26, size 54.32; tier `L1-T2`; final M5 02:55 `-04:00`; DOM shows exact numbers and separated concepts |
+
+Additional checks in the same run:
+
+- M5 chart timeframe: 500 bars, last close exactly 2026-06-15T16:00:00Z (no
+  later bar), request scoped `timeframe=M5&provider=mt5_xauusd_pro&as_of=…`.
+- Replay Back to 2026-06-15T15:00:00Z and Forward to 2026-06-15T16:00:00Z keep
+  provider and matching structure cutoff.
+- Historical win-rate statistic fails closed: `REFUSAL` /
+  `UNRATIFIED_HISTORICAL_STATISTIC`.
+
+### Restart persistence
+
+Receipt: `ba601_screenshots/BA601_RESTART_PERSISTENCE.json` (13/13 checks
+passed). The app container was stopped, started again and reached healthy;
+PostgreSQL was not restarted or modified. Before/after counts were identical:
+MT5 M5 69,908 / H1 5,662 / H4 1,476 / D1 242; fixture H1 1,543; Dukascopy
+H1 38,853 / D1 3,434 / M1 6,840; snapshots total 257. The snapshot request
+returned HTTP 200 with identical snapshot payload, and the historical Ask
+returned identical answer, facts and claims at the same provider/cutoff.
+
+### Local test suites
+
+| Suite | Command | Result |
+|---|---|---|
+| BA-60.1 dedicated | `python -m pytest tests/test_ba601_gold_sequence.py -q` | 13 passed |
+| BA-60 regression set + BA-60.1 | `tests/test_ba60_gold_parity.py tests/test_ba60_gold_history.py tests/test_ba60_gold_ask.py tests/test_ba60_gold_service.py tests/test_ba601_gold_sequence.py` | 74 passed in 16.89 s |
+| Full repository suite | `python -m pytest -q` | **3,291 passed, 40 skipped, 9 warnings** in 117.69 s |
+| Real PostgreSQL integration | `tests/test_forge_postgres_integration.py` against temporary DB `forge_ba601_test` in staging PostgreSQL, dropped afterwards | **19 passed** in 2.47 s; production `cerebus` DB untouched |
+
+Hosted workflows at the final branch SHA are awaited and reported in the PR
+#16 check results; no live/paid service or PR merge is part of this delivery.

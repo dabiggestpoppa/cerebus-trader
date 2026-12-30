@@ -1,0 +1,1896 @@
+{
+  "base_url": "http://127.0.0.1:8443",
+  "build": "BA-60.1",
+  "checks": [
+    {
+      "check": "1. operator signs in",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "1b. selected real historical provider",
+      "detail": "actual='mt5_xauusd_pro' expected='mt5_xauusd_pro'",
+      "passed": true
+    },
+    {
+      "check": "1c. real provider latest structure available",
+      "detail": "None",
+      "passed": true
+    },
+    {
+      "check": "2. developing: provider",
+      "detail": "actual='mt5_xauusd_pro' expected='mt5_xauusd_pro'",
+      "passed": true
+    },
+    {
+      "check": "2b. developing: cutoff",
+      "detail": "actual='2026-03-12T16:00:00Z' expected='2026-03-12T16:00:00Z'",
+      "passed": true
+    },
+    {
+      "check": "2c. developing: L1 source M5",
+      "detail": "actual='M5' expected='M5'",
+      "passed": true
+    },
+    {
+      "check": "2d. developing: L1 setup",
+      "detail": "actual='STANDARD REKEY \u2014 LONG' expected='STANDARD REKEY \u2014 LONG'",
+      "passed": true
+    },
+    {
+      "check": "2e. developing: L1 action",
+      "detail": "actual='M5 RE-ENTRY' expected='M5 RE-ENTRY'",
+      "passed": true
+    },
+    {
+      "check": "2f. developing: structural setup recognized",
+      "detail": "actual=True expected=True",
+      "passed": true
+    },
+    {
+      "check": "2g. developing: structural rekey status",
+      "detail": "actual='STRUCTURAL_CONFIRMED' expected='STRUCTURAL_CONFIRMED'",
+      "passed": true
+    },
+    {
+      "check": "2h. developing: required confirmation timeframe",
+      "detail": "actual='M5' expected='M5'",
+      "passed": true
+    },
+    {
+      "check": "2i. developing: observed confirmation NOT_OBSERVED",
+      "detail": "actual='NOT_OBSERVED' expected='NOT_OBSERVED'",
+      "passed": true
+    },
+    {
+      "check": "2j. developing: entry eligibility",
+      "detail": "actual='NOT_ELIGIBLE' expected='NOT_ELIGIBLE'",
+      "passed": true
+    },
+    {
+      "check": "2k. developing: rekey state DEVELOPING",
+      "detail": "actual='DEVELOPING' expected='DEVELOPING'",
+      "passed": true
+    },
+    {
+      "check": "2l. developing: rekey source L1",
+      "detail": "actual='L1' expected='L1'",
+      "passed": true
+    },
+    {
+      "check": "2m. developing: H1 never claims M5 confirmation",
+      "detail": "actual='NOT_OBSERVED' expected='NOT_OBSERVED'",
+      "passed": true
+    },
+    {
+      "check": "2n. developing: rekey entry NOT_ELIGIBLE",
+      "detail": "actual='NOT_ELIGIBLE' expected='NOT_ELIGIBLE'",
+      "passed": true
+    },
+    {
+      "check": "2o. developing: rekey invalidation defined",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "2p. developing: final M5 opens 02:55 NY",
+      "detail": "2026-03-12T02:55:00-04:00",
+      "passed": true
+    },
+    {
+      "check": "2q. developing: final M5 closes 03:00 NY",
+      "detail": "actual='2026-03-12T07:00:00Z' expected='2026-03-12T07:00:00Z'",
+      "passed": true
+    },
+    {
+      "check": "2r. developing: M5 evidence available",
+      "detail": "actual=True expected=True",
+      "passed": true
+    },
+    {
+      "check": "3. developing DOM shows STANDARD REKEY \u2014 LONG",
+      "detail": "needle='STANDARD REKEY \u2014 LONG'",
+      "passed": true
+    },
+    {
+      "check": "3. developing DOM shows M5 RE-ENTRY",
+      "detail": "needle='M5 RE-ENTRY'",
+      "passed": true
+    },
+    {
+      "check": "3. developing DOM shows M5 REQUIRED",
+      "detail": "needle='M5 REQUIRED'",
+      "passed": true
+    },
+    {
+      "check": "3. developing DOM shows NOT_OBSERVED",
+      "detail": "needle='NOT_OBSERVED'",
+      "passed": true
+    },
+    {
+      "check": "3. developing DOM shows NOT_ELIGIBLE",
+      "detail": "needle='NOT_ELIGIBLE'",
+      "passed": true
+    },
+    {
+      "check": "3. developing DOM shows structural rekey status",
+      "detail": "needle='structural rekey status'",
+      "passed": true
+    },
+    {
+      "check": "3. developing DOM shows required confirmation",
+      "detail": "needle='required confirmation'",
+      "passed": true
+    },
+    {
+      "check": "3. developing DOM shows final M5 candle",
+      "detail": "needle='final M5 candle'",
+      "passed": true
+    },
+    {
+      "check": "4. developing Ask: provider context",
+      "detail": "actual='mt5_xauusd_pro' expected='mt5_xauusd_pro'",
+      "passed": true
+    },
+    {
+      "check": "4b. developing Ask: cutoff context",
+      "detail": "actual='2026-03-12T16:00:00Z' expected='2026-03-12T16:00:00Z'",
+      "passed": true
+    },
+    {
+      "check": "4c. developing Ask: outcome ANSWER",
+      "detail": "actual='ANSWER' expected='ANSWER'",
+      "passed": true
+    },
+    {
+      "check": "4d. developing Ask: state DEVELOPING",
+      "detail": "actual='DEVELOPING' expected='DEVELOPING'",
+      "passed": true
+    },
+    {
+      "check": "4e. developing Ask: required timeframe M5",
+      "detail": "actual='M5' expected='M5'",
+      "passed": true
+    },
+    {
+      "check": "4f. developing Ask: confirmation NOT_OBSERVED",
+      "detail": "actual='NOT_OBSERVED' expected='NOT_OBSERVED'",
+      "passed": true
+    },
+    {
+      "check": "4g. developing Ask: entry NOT_ELIGIBLE",
+      "detail": "actual='NOT_ELIGIBLE' expected='NOT_ELIGIBLE'",
+      "passed": true
+    },
+    {
+      "check": "4h. developing Ask DOM: M5",
+      "detail": "needle='M5'",
+      "passed": true
+    },
+    {
+      "check": "4i. developing Ask DOM: NOT_OBSERVED",
+      "detail": "needle='NOT_OBSERVED'",
+      "passed": true
+    },
+    {
+      "check": "4j. developing Ask DOM: NOT_ELIGIBLE",
+      "detail": "needle='NOT_ELIGIBLE'",
+      "passed": true
+    },
+    {
+      "check": "5. valid reload: break triggered",
+      "detail": "actual=True expected=True",
+      "passed": true
+    },
+    {
+      "check": "5b. valid reload: break close candle",
+      "detail": "actual='2026-04-29T13:00:00Z' expected='2026-04-29T13:00:00Z'",
+      "passed": true
+    },
+    {
+      "check": "5c. valid reload: revisit candle",
+      "detail": "actual='2026-04-30T09:00:00Z' expected='2026-04-30T09:00:00Z'",
+      "passed": true
+    },
+    {
+      "check": "5d. valid reload: recovery candle",
+      "detail": "actual='2026-04-30T14:00:00Z' expected='2026-04-30T14:00:00Z'",
+      "passed": true
+    },
+    {
+      "check": "5e. valid reload: triggered",
+      "detail": "actual=True expected=True",
+      "passed": true
+    },
+    {
+      "check": "5f. valid reload: chronological event order",
+      "detail": "['SEED_ESTABLISHED', 'DIRECTIONAL_BREAK', 'RELOAD_REVISIT', 'RELOAD_RECOVERY', 'RELOAD_COMPLETED']",
+      "passed": true
+    },
+    {
+      "check": "5g. valid reload: recovery after revisit",
+      "detail": "timestamps",
+      "passed": true
+    },
+    {
+      "check": "6. valid reload DOM shows SEED_ESTABLISHED",
+      "detail": "needle='SEED_ESTABLISHED'",
+      "passed": true
+    },
+    {
+      "check": "6. valid reload DOM shows DIRECTIONAL_BREAK",
+      "detail": "needle='DIRECTIONAL_BREAK'",
+      "passed": true
+    },
+    {
+      "check": "6. valid reload DOM shows RELOAD_REVISIT",
+      "detail": "needle='RELOAD_REVISIT'",
+      "passed": true
+    },
+    {
+      "check": "6. valid reload DOM shows RELOAD_RECOVERY",
+      "detail": "needle='RELOAD_RECOVERY'",
+      "passed": true
+    },
+    {
+      "check": "6. valid reload DOM shows RELOAD_COMPLETED",
+      "detail": "needle='RELOAD_COMPLETED'",
+      "passed": true
+    },
+    {
+      "check": "6. valid reload DOM shows 2026-04-30T14:00:00Z",
+      "detail": "needle='2026-04-30T14:00:00Z'",
+      "passed": true
+    },
+    {
+      "check": "6. valid reload DOM shows Seed reload chronology",
+      "detail": "needle='Seed reload chronology'",
+      "passed": true
+    },
+    {
+      "check": "6. valid reload DOM shows same_bar_as_revisit=false",
+      "detail": "needle='same_bar_as_revisit=false'",
+      "passed": true
+    },
+    {
+      "check": "7. completed rekey: state CONFIRMED",
+      "detail": "actual='CONFIRMED' expected='CONFIRMED'",
+      "passed": true
+    },
+    {
+      "check": "7b. completed rekey: source L3.SEED_RELOAD",
+      "detail": "actual='L3.SEED_RELOAD' expected='L3.SEED_RELOAD'",
+      "passed": true
+    },
+    {
+      "check": "7c. completed rekey: structural state",
+      "detail": "actual='CONFIRMED' expected='CONFIRMED'",
+      "passed": true
+    },
+    {
+      "check": "7d. completed rekey: confirmation timeframe H1",
+      "detail": "actual='H1' expected='H1'",
+      "passed": true
+    },
+    {
+      "check": "7e. completed rekey: confirmation observed",
+      "detail": "actual=True expected=True",
+      "passed": true
+    },
+    {
+      "check": "7f. completed rekey: recovery evidence candle",
+      "detail": "actual='2026-04-30T14:00:00Z' expected='2026-04-30T14:00:00Z'",
+      "passed": true
+    },
+    {
+      "check": "7g. completed rekey: entry NOT_ELIGIBLE",
+      "detail": "actual='NOT_ELIGIBLE' expected='NOT_ELIGIBLE'",
+      "passed": true
+    },
+    {
+      "check": "7h. completed rekey: invalidation 68%",
+      "detail": "actual='4721.45' expected='4721.45'",
+      "passed": true
+    },
+    {
+      "check": "7i. completed rekey: L1 M5 range still active",
+      "detail": "actual='M5' expected='M5'",
+      "passed": true
+    },
+    {
+      "check": "7j. completed rekey: final M5 02:55 NY",
+      "detail": "2026-06-15T02:55:00-04:00",
+      "passed": true
+    },
+    {
+      "check": "8. completed rekey DOM shows CONFIRMED",
+      "detail": "needle='CONFIRMED'",
+      "passed": true
+    },
+    {
+      "check": "8. completed rekey DOM shows L3.SEED_RELOAD",
+      "detail": "needle='L3.SEED_RELOAD'",
+      "passed": true
+    },
+    {
+      "check": "8. completed rekey DOM shows L3_STRUCTURAL_STATE_ONLY_REQUIRES_L1_EXECUTION",
+      "detail": "needle='L3_STRUCTURAL_STATE_ONLY_REQUIRES_L1_EXECUTION'",
+      "passed": true
+    },
+    {
+      "check": "8. completed rekey DOM shows 4721.45",
+      "detail": "needle='4721.45'",
+      "passed": true
+    },
+    {
+      "check": "8. completed rekey DOM shows rekey confirmation evidence",
+      "detail": "needle='rekey confirmation evidence'",
+      "passed": true
+    },
+    {
+      "check": "8. completed rekey DOM shows 2026-04-30T14:00:00Z",
+      "detail": "needle='2026-04-30T14:00:00Z'",
+      "passed": true
+    },
+    {
+      "check": "9. failed reload fixture: provider labelled",
+      "detail": "actual='ba601_fixture_failed_reload' expected='ba601_fixture_failed_reload'",
+      "passed": true
+    },
+    {
+      "check": "9b. failed reload fixture: seed high",
+      "detail": "actual='3640.00' expected='3640.00'",
+      "passed": true
+    },
+    {
+      "check": "9c. failed reload fixture: seed low",
+      "detail": "actual='3600.00' expected='3600.00'",
+      "passed": true
+    },
+    {
+      "check": "9d. failed reload fixture: 25%",
+      "detail": "actual='3630.00' expected='3630.00'",
+      "passed": true
+    },
+    {
+      "check": "9e. failed reload fixture: 50%",
+      "detail": "actual='3620.00' expected='3620.00'",
+      "passed": true
+    },
+    {
+      "check": "9f. failed reload fixture: break triggered",
+      "detail": "actual=True expected=True",
+      "passed": true
+    },
+    {
+      "check": "9g. failed reload fixture: revisit visited",
+      "detail": "actual=True expected=True",
+      "passed": true
+    },
+    {
+      "check": "9h. failed reload fixture: reload NOT triggered",
+      "detail": "actual=False expected=False",
+      "passed": true
+    },
+    {
+      "check": "9i. failed reload fixture: break close evidence",
+      "detail": "actual='3648.00' expected='3648.00'",
+      "passed": true
+    },
+    {
+      "check": "9j. failed reload fixture: revisit close evidence",
+      "detail": "actual='3622.00' expected='3622.00'",
+      "passed": true
+    },
+    {
+      "check": "9k. failed reload fixture: no recovery event",
+      "detail": "['SEED_ESTABLISHED', 'DIRECTIONAL_BREAK', 'RELOAD_REVISIT']",
+      "passed": true
+    },
+    {
+      "check": "9l. failed reload fixture: rekey DEVELOPING",
+      "detail": "actual='DEVELOPING' expected='DEVELOPING'",
+      "passed": true
+    },
+    {
+      "check": "9m. failed reload fixture: source L3.SEED_BREAK",
+      "detail": "actual='L3.SEED_BREAK' expected='L3.SEED_BREAK'",
+      "passed": true
+    },
+    {
+      "check": "9n. failed reload fixture: confirmation NOT_CONFIRMED",
+      "detail": "actual='NOT_CONFIRMED' expected='NOT_CONFIRMED'",
+      "passed": true
+    },
+    {
+      "check": "10. failed reload DOM shows 3640.00",
+      "detail": "needle='3640.00'",
+      "passed": true
+    },
+    {
+      "check": "10. failed reload DOM shows 3600.00",
+      "detail": "needle='3600.00'",
+      "passed": true
+    },
+    {
+      "check": "10. failed reload DOM shows 3630.00",
+      "detail": "needle='3630.00'",
+      "passed": true
+    },
+    {
+      "check": "10. failed reload DOM shows 3620.00",
+      "detail": "needle='3620.00'",
+      "passed": true
+    },
+    {
+      "check": "10. failed reload DOM shows 3648.00",
+      "detail": "needle='3648.00'",
+      "passed": true
+    },
+    {
+      "check": "10. failed reload DOM shows 3622.00",
+      "detail": "needle='3622.00'",
+      "passed": true
+    },
+    {
+      "check": "10. failed reload DOM shows L3.SEED_BREAK",
+      "detail": "needle='L3.SEED_BREAK'",
+      "passed": true
+    },
+    {
+      "check": "10. failed reload DOM shows RELOAD_REVISIT",
+      "detail": "needle='RELOAD_REVISIT'",
+      "passed": true
+    },
+    {
+      "check": "10b. failed reload DOM has no recovery event",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "11. incomplete: L1 INCOMPLETE",
+      "detail": "actual='INCOMPLETE' expected='INCOMPLETE'",
+      "passed": true
+    },
+    {
+      "check": "11b. incomplete: M5 reason",
+      "detail": "actual='ASIAN_SESSION_M5_INCOMPLETE' expected='ASIAN_SESSION_M5_INCOMPLETE'",
+      "passed": true
+    },
+    {
+      "check": "11c. incomplete: final M5 candle absent",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "11d. incomplete: refinement says final absent",
+      "detail": "actual=False expected=False",
+      "passed": true
+    },
+    {
+      "check": "11e. incomplete: M5 slots missing",
+      "detail": "actual=84 expected=84",
+      "passed": true
+    },
+    {
+      "check": "11f. incomplete: L1 M5 missing window propagated",
+      "detail": "[{'layer': 'L1', 'window': 'Asian M5 session 2026-10-02', 'missing_slots': 12, 'missing_slot_samples': ['2026-10-01T23:05:00Z', '2026-10-02T01:55:00Z', '2026-10-02T03:45:00Z', '2026-10-02T04:45:00Z', '2026-10-02T05:00:00Z', '2026-10-02T05:05:00Z', '2026-10-02T05:40:00Z', '2026-10-02T06:05:00Z'], 'source_timeframe': 'M5'}, {'layer': 'L1', 'window': '20-session Asian relative lookback', 'sessions_present': 20, 'required_sessions': 20, 'complete_sessions': 18, 'missing_session_samples': []}]",
+      "passed": true
+    },
+    {
+      "check": "12. incomplete DOM shows ASIAN_SESSION_M5_INCOMPLETE",
+      "detail": "needle='ASIAN_SESSION_M5_INCOMPLETE'",
+      "passed": true
+    },
+    {
+      "check": "12. incomplete DOM shows INCOMPLETE",
+      "detail": "needle='INCOMPLETE'",
+      "passed": true
+    },
+    {
+      "check": "12. incomplete DOM shows 84/96",
+      "detail": "needle='84/96'",
+      "passed": true
+    },
+    {
+      "check": "12. incomplete DOM shows missing 12",
+      "detail": "needle='missing 12'",
+      "passed": true
+    },
+    {
+      "check": "12. incomplete DOM shows not present",
+      "detail": "needle='not present'",
+      "passed": true
+    },
+    {
+      "check": "13. provider switch: MT5 provider",
+      "detail": "actual='mt5_xauusd_pro' expected='mt5_xauusd_pro'",
+      "passed": true
+    },
+    {
+      "check": "13b. provider switch: MT5 M5 available",
+      "detail": "actual=True expected=True",
+      "passed": true
+    },
+    {
+      "check": "13c. provider switch: MT5 L1 source M5",
+      "detail": "actual='M5' expected='M5'",
+      "passed": true
+    },
+    {
+      "check": "13d. provider switch: Dukascopy provider",
+      "detail": "actual='dukascopy' expected='dukascopy'",
+      "passed": true
+    },
+    {
+      "check": "13e. provider switch: Dukascopy M5 unavailable",
+      "detail": "actual=False expected=False",
+      "passed": true
+    },
+    {
+      "check": "13f. provider switch: Dukascopy L1 source H1",
+      "detail": "actual='H1' expected='H1'",
+      "passed": true
+    },
+    {
+      "check": "13g. provider switch: no mixed providers",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "13h. provider switch: Dukascopy requests scoped",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "14. provider switch: intelligence shares Dukascopy provider",
+      "detail": "needle='dukascopy'",
+      "passed": true
+    },
+    {
+      "check": "14b. provider switch: intelligence shows H1 source",
+      "detail": "needle='source H1'",
+      "passed": true
+    },
+    {
+      "check": "14c. provider switch: Ask uses Dukascopy provider",
+      "detail": "actual='dukascopy' expected='dukascopy'",
+      "passed": true
+    },
+    {
+      "check": "14d. provider switch: Ask uses same cutoff",
+      "detail": "actual='2026-02-10T21:00:00Z' expected='2026-02-10T21:00:00Z'",
+      "passed": true
+    },
+    {
+      "check": "14e. provider switch: Ask Dukascopy structure source H1",
+      "detail": "actual='H1' expected='H1'",
+      "passed": true
+    },
+    {
+      "check": "14f. provider switch: MT5 restored provider",
+      "detail": "actual='mt5_xauusd_pro' expected='mt5_xauusd_pro'",
+      "passed": true
+    },
+    {
+      "check": "14g. provider switch: MT5 M5 active again",
+      "detail": "actual='M5' expected='M5'",
+      "passed": true
+    },
+    {
+      "check": "14h. provider switch: Dukascopy source isolated",
+      "detail": "actual='H1' expected='H1'",
+      "passed": true
+    },
+    {
+      "check": "15. model snapshot: provider and cutoff in request",
+      "detail": "['http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD&as_of=2026-06-15T16%3A00%3A00Z&provider=mt5_xauusd_pro']",
+      "passed": true
+    },
+    {
+      "check": "15b. model snapshot: snapshot id",
+      "detail": "actual='XAU.GAME.L1_L2_L3.V1@V1:c8e795432868daab' expected='XAU.GAME.L1_L2_L3.V1@V1:c8e795432868daab'",
+      "passed": true
+    },
+    {
+      "check": "15c. model snapshot: provider provenance",
+      "detail": "actual='mt5_xauusd_pro' expected='mt5_xauusd_pro'",
+      "passed": true
+    },
+    {
+      "check": "15d. model snapshot: provenance class",
+      "detail": "actual='FIXTURE_REPLAY' expected='FIXTURE_REPLAY'",
+      "passed": true
+    },
+    {
+      "check": "15e. model snapshot: input M5 seed bars",
+      "detail": "actual=96 expected=96",
+      "passed": true
+    },
+    {
+      "check": "15f. model snapshot: seed bar count",
+      "detail": "actual=96 expected=96",
+      "passed": true
+    },
+    {
+      "check": "15g. model snapshot: seed high",
+      "detail": "actual='4347.53' expected='4347.53'",
+      "passed": true
+    },
+    {
+      "check": "15h. model snapshot: seed low",
+      "detail": "actual='4300.94' expected='4300.94'",
+      "passed": true
+    },
+    {
+      "check": "16. model snapshot DOM shows XAU.GAME.L1_L2_L3.V1@V1:c8e795432868daab",
+      "detail": "needle='XAU.GAME.L1_L2_L3.V1@V1:c8e795432868daab'",
+      "passed": true
+    },
+    {
+      "check": "16. model snapshot DOM shows mt5_xauusd_pro",
+      "detail": "needle='mt5_xauusd_pro'",
+      "passed": true
+    },
+    {
+      "check": "16. model snapshot DOM shows FIXTURE_REPLAY",
+      "detail": "needle='FIXTURE_REPLAY'",
+      "passed": true
+    },
+    {
+      "check": "16. model snapshot DOM shows 2026-06-15T12:05:00Z",
+      "detail": "needle='2026-06-15T12:05:00Z'",
+      "passed": true
+    },
+    {
+      "check": "16b. model snapshot DOM not HISTORICAL_UNAVAILABLE",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "17. Ask coordinates: provider context",
+      "detail": "actual='mt5_xauusd_pro' expected='mt5_xauusd_pro'",
+      "passed": true
+    },
+    {
+      "check": "17b. Ask coordinates: cutoff context",
+      "detail": "actual='2026-06-15T16:00:00Z' expected='2026-06-15T16:00:00Z'",
+      "passed": true
+    },
+    {
+      "check": "17c. Ask coordinates: outcome ANSWER",
+      "detail": "actual='ANSWER' expected='ANSWER'",
+      "passed": true
+    },
+    {
+      "check": "17d. Ask coordinates: source timeframe M5",
+      "detail": "actual='M5' expected='M5'",
+      "passed": true
+    },
+    {
+      "check": "17e. Ask coordinates: exact low",
+      "detail": "actual='4281.10' expected='4281.10'",
+      "passed": true
+    },
+    {
+      "check": "17f. Ask coordinates: exact high",
+      "detail": "actual='4335.42' expected='4335.42'",
+      "passed": true
+    },
+    {
+      "check": "17g. Ask coordinates: exact mid",
+      "detail": "actual='4308.26' expected='4308.26'",
+      "passed": true
+    },
+    {
+      "check": "17h. Ask coordinates: exact size",
+      "detail": "actual='54.32' expected='54.32'",
+      "passed": true
+    },
+    {
+      "check": "17i. Ask coordinates: exact tier",
+      "detail": "actual='L1-T2' expected='L1-T2'",
+      "passed": true
+    },
+    {
+      "check": "17j. Ask coordinates: final M5 candle",
+      "detail": "actual='2026-06-15T02:55:00-04:00' expected='2026-06-15T02:55:00-04:00'",
+      "passed": true
+    },
+    {
+      "check": "18. Ask coordinates DOM shows 4281.10",
+      "detail": "needle='4281.10'",
+      "passed": true
+    },
+    {
+      "check": "18. Ask coordinates DOM shows 4335.42",
+      "detail": "needle='4335.42'",
+      "passed": true
+    },
+    {
+      "check": "18. Ask coordinates DOM shows 4308.26",
+      "detail": "needle='4308.26'",
+      "passed": true
+    },
+    {
+      "check": "18. Ask coordinates DOM shows 54.32",
+      "detail": "needle='54.32'",
+      "passed": true
+    },
+    {
+      "check": "18. Ask coordinates DOM shows 02:55",
+      "detail": "needle='02:55'",
+      "passed": true
+    },
+    {
+      "check": "18. Ask coordinates DOM shows source M5",
+      "detail": "needle='source M5'",
+      "passed": true
+    },
+    {
+      "check": "18b. Ask coordinates DOM shows developing/confirmed distinction",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "19. M5 chart: timeframe M5",
+      "detail": "actual='M5' expected='M5'",
+      "passed": true
+    },
+    {
+      "check": "19b. M5 chart: provider mt5",
+      "detail": "actual='mt5_xauusd_pro' expected='mt5_xauusd_pro'",
+      "passed": true
+    },
+    {
+      "check": "19c. M5 chart: bars completed by cutoff",
+      "detail": "{'timeframe': 'M5', 'provider': 'mt5_xauusd_pro', 'cutoff': '2026-06-15T16:00:00Z', 'count': 500, 'last_close': '2026-06-15T16:00:00Z', 'max_close': '2026-06-15T16:00:00Z'}",
+      "passed": true
+    },
+    {
+      "check": "19d. M5 chart: last candle closes at cutoff",
+      "detail": "{'timeframe': 'M5', 'provider': 'mt5_xauusd_pro', 'cutoff': '2026-06-15T16:00:00Z', 'count': 500, 'last_close': '2026-06-15T16:00:00Z', 'max_close': '2026-06-15T16:00:00Z'}",
+      "passed": true
+    },
+    {
+      "check": "19e. M5 chart: request used M5 provider cutoff",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "19f. M5 chart DOM status shows M5",
+      "detail": "needle='M5'",
+      "passed": true
+    },
+    {
+      "check": "20. replay Back: cutoff previous H1 close",
+      "detail": "actual='2026-06-15T15:00:00Z' expected='2026-06-15T15:00:00Z'",
+      "passed": true
+    },
+    {
+      "check": "20b. replay Back: same provider",
+      "detail": "actual='mt5_xauusd_pro' expected='mt5_xauusd_pro'",
+      "passed": true
+    },
+    {
+      "check": "20c. replay Forward: returns to selected cutoff",
+      "detail": "actual='2026-06-15T16:00:00Z' expected='2026-06-15T16:00:00Z'",
+      "passed": true
+    },
+    {
+      "check": "20d. replay Forward: same provider",
+      "detail": "actual='mt5_xauusd_pro' expected='mt5_xauusd_pro'",
+      "passed": true
+    },
+    {
+      "check": "21. historical statistic refused",
+      "detail": "actual='REFUSAL' expected='REFUSAL'",
+      "passed": true
+    },
+    {
+      "check": "21b. historical statistic refusal code",
+      "detail": "actual='UNRATIFIED_HISTORICAL_STATISTIC' expected='UNRATIFIED_HISTORICAL_STATISTIC'",
+      "passed": true
+    }
+  ],
+  "console_errors": [],
+  "controlled_fixtures": {
+    "ba601_fixture_failed_reload": {
+      "cutoff": "2026-01-06T07:00:00Z",
+      "reason": "No completed break + qualifying revisit without recovery was found at sampled real MT5 cutoffs; controlled H1 fixture imported under a separate provider identity."
+    }
+  },
+  "expected_console_errors": [
+    "Failed to load resource: the server responded with a status of 409 (Conflict)",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "expected_http_failures": [
+    "409 http://127.0.0.1:8443/forge/v1/markets/XAUUSD/bars?timeframe=H1&limit=500"
+  ],
+  "finished_at": "2026-12-30T16:45:30.533331+00:00",
+  "http_failures": [],
+  "passed": true,
+  "requests": [
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/ask/readiness"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/ask/session/verify"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/ask/readiness"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/models"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/research"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/research/statistics"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/structure"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/structure"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/bars?timeframe=H1&limit=500"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/structure?provider=mt5_xauusd_pro"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/bars?timeframe=H1&limit=500&provider=mt5_xauusd_pro"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD&provider=mt5_xauusd_pro"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/structure?provider=mt5_xauusd_pro&as_of=2026-03-12T16%3A00%3A00Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/bars?timeframe=H1&limit=500&provider=mt5_xauusd_pro&as_of=2026-03-12T16%3A00%3A00Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD&as_of=2026-03-12T16%3A00%3A00Z&provider=mt5_xauusd_pro"
+    },
+    {
+      "json": {
+        "as_of": "2026-03-12T16:00:00Z",
+        "detail": null,
+        "instrument_id": "XAUUSD",
+        "provider": "mt5_xauusd_pro",
+        "query": "What is the historical rekey state at this time?"
+      },
+      "method": "POST",
+      "url": "http://127.0.0.1:8443/forge/v1/ask"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/structure?provider=mt5_xauusd_pro&as_of=2026-03-12T16%3A00%3A00Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/bars?timeframe=H1&limit=500&provider=mt5_xauusd_pro&as_of=2026-03-12T16%3A00%3A00Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/structure?provider=mt5_xauusd_pro&as_of=2026-05-05T16%3A00%3A00Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/bars?timeframe=H1&limit=500&provider=mt5_xauusd_pro&as_of=2026-05-05T16%3A00%3A00Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD&as_of=2026-05-05T16%3A00%3A00Z&provider=mt5_xauusd_pro"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/structure?provider=mt5_xauusd_pro&as_of=2026-06-15T16%3A00%3A00Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/bars?timeframe=H1&limit=500&provider=mt5_xauusd_pro&as_of=2026-06-15T16%3A00%3A00Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/ask/session/verify"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/ask/readiness"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD&as_of=2026-06-15T16%3A00%3A00Z&provider=mt5_xauusd_pro"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/structure?provider=ba601_fixture_failed_reload"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/bars?timeframe=H1&limit=500&provider=ba601_fixture_failed_reload"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD&provider=ba601_fixture_failed_reload"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/structure?provider=ba601_fixture_failed_reload&as_of=2026-01-06T07%3A00%3A00Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/bars?timeframe=H1&limit=500&provider=ba601_fixture_failed_reload&as_of=2026-01-06T07%3A00%3A00Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD&as_of=2026-01-06T07%3A00%3A00Z&provider=ba601_fixture_failed_reload"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/structure?provider=mt5_xauusd_pro"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/bars?timeframe=H1&limit=500&provider=mt5_xauusd_pro"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD&provider=mt5_xauusd_pro"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/structure?provider=mt5_xauusd_pro&as_of=2026-10-02T16%3A00%3A00Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/bars?timeframe=H1&limit=500&provider=mt5_xauusd_pro&as_of=2026-10-02T16%3A00%3A00Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD&as_of=2026-10-02T16%3A00%3A00Z&provider=mt5_xauusd_pro"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/structure?provider=mt5_xauusd_pro&as_of=2026-02-10T21%3A00%3A00Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/bars?timeframe=H1&limit=500&provider=mt5_xauusd_pro&as_of=2026-02-10T21%3A00%3A00Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD&as_of=2026-02-10T21%3A00%3A00Z&provider=mt5_xauusd_pro"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/structure?provider=dukascopy"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/bars?timeframe=H1&limit=500&provider=dukascopy"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD&provider=dukascopy"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/structure?provider=dukascopy&as_of=2026-02-10T21%3A00%3A00Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/bars?timeframe=H1&limit=500&provider=dukascopy&as_of=2026-02-10T21%3A00%3A00Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/ask/session/verify"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/ask/readiness"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD&as_of=2026-02-10T21%3A00%3A00Z&provider=dukascopy"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/structure?provider=dukascopy&as_of=2026-02-10T21%3A00%3A00Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD&as_of=2026-02-10T21%3A00%3A00Z&provider=dukascopy"
+    },
+    {
+      "json": {
+        "as_of": "2026-02-10T21:00:00Z",
+        "detail": null,
+        "instrument_id": "XAUUSD",
+        "provider": "dukascopy",
+        "query": "What was Gold's Asian range at this time?"
+      },
+      "method": "POST",
+      "url": "http://127.0.0.1:8443/forge/v1/ask"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/structure?provider=dukascopy&as_of=2026-02-10T21%3A00%3A00Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/bars?timeframe=H1&limit=500&provider=dukascopy&as_of=2026-02-10T21%3A00%3A00Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/structure?provider=mt5_xauusd_pro"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/bars?timeframe=H1&limit=500&provider=mt5_xauusd_pro"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD&provider=mt5_xauusd_pro"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/structure?provider=mt5_xauusd_pro&as_of=2026-02-10T21%3A00%3A00Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/bars?timeframe=H1&limit=500&provider=mt5_xauusd_pro&as_of=2026-02-10T21%3A00%3A00Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD&as_of=2026-02-10T21%3A00%3A00Z&provider=mt5_xauusd_pro"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/structure?provider=mt5_xauusd_pro&as_of=2026-06-15T16%3A00%3A00Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/bars?timeframe=H1&limit=500&provider=mt5_xauusd_pro&as_of=2026-06-15T16%3A00%3A00Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD&as_of=2026-06-15T16%3A00%3A00Z&provider=mt5_xauusd_pro"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD&as_of=2026-06-15T16%3A00%3A00Z&provider=mt5_xauusd_pro"
+    },
+    {
+      "json": {
+        "as_of": "2026-06-15T16:00:00Z",
+        "detail": null,
+        "instrument_id": "XAUUSD",
+        "provider": "mt5_xauusd_pro",
+        "query": "What was Gold's Asian range at this time?"
+      },
+      "method": "POST",
+      "url": "http://127.0.0.1:8443/forge/v1/ask"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/structure?provider=mt5_xauusd_pro&as_of=2026-06-15T16%3A00%3A00Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/bars?timeframe=H1&limit=500&provider=mt5_xauusd_pro&as_of=2026-06-15T16%3A00%3A00Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/structure?provider=mt5_xauusd_pro&as_of=2026-06-15T16%3A00%3A00Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/bars?timeframe=H1&limit=500&provider=mt5_xauusd_pro&as_of=2026-06-15T16%3A00%3A00Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/ask/session/verify"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/ask/readiness"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD&as_of=2026-06-15T16%3A00%3A00Z&provider=mt5_xauusd_pro"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/structure?provider=mt5_xauusd_pro&as_of=2026-06-15T16%3A00%3A00Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/bars?timeframe=M5&limit=500&provider=mt5_xauusd_pro&as_of=2026-06-15T16%3A00%3A00Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/structure?provider=mt5_xauusd_pro&as_of=2026-06-15T15%3A00%3A00Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/bars?timeframe=M5&limit=500&provider=mt5_xauusd_pro&as_of=2026-06-15T15%3A00%3A00Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD&as_of=2026-06-15T15%3A00%3A00Z&provider=mt5_xauusd_pro"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/structure?provider=mt5_xauusd_pro&as_of=2026-06-15T16%3A00%3A00Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD/bars?timeframe=M5&limit=500&provider=mt5_xauusd_pro&as_of=2026-06-15T16%3A00%3A00Z"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/markets/XAUUSD"
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD&as_of=2026-06-15T16%3A00%3A00Z&provider=mt5_xauusd_pro"
+    },
+    {
+      "json": {
+        "as_of": "2026-06-15T16:00:00Z",
+        "detail": null,
+        "instrument_id": "XAUUSD",
+        "provider": "mt5_xauusd_pro",
+        "query": "What is the historical win rate statistic at this time?"
+      },
+      "method": "POST",
+      "url": "http://127.0.0.1:8443/forge/v1/ask"
+    }
+  ],
+  "scenarios": {
+    "completed_rekey": {
+      "cutoff": "2026-06-15T16:00:00Z",
+      "data_class": "REAL_OPERATOR_MT5",
+      "l1": {
+        "asian_range": {
+          "high": "4335.42",
+          "low": "4281.10",
+          "mid": "4308.26",
+          "size": "54.32"
+        },
+        "final_m5_candle": {
+          "close": "4308.16",
+          "close_time": "2026-06-15T07:00:00Z",
+          "high": "4309.80",
+          "low": "4307.01",
+          "open": "4307.57",
+          "open_time": "2026-06-15T06:55:00Z",
+          "open_time_ny": "2026-06-15T02:55:00-04:00"
+        },
+        "source_timeframe": "M5"
+      },
+      "provider": "mt5_xauusd_pro",
+      "rekey": {
+        "basis": [
+          "M1 Seed Reload sequence completed: break, 25-50 revisit, H1 recovery through seed 25"
+        ],
+        "confirmation_evidence": {
+          "candle_close": "2026-04-30T14:00:00Z",
+          "candle_open": "2026-04-30T13:00:00Z",
+          "event": "RELOAD_RECOVERY",
+          "evidence": {
+            "close": "4611.08",
+            "direction": "BEAR",
+            "recovery_25": "4615.42",
+            "same_bar_as_revisit": false
+          },
+          "timestamp": "2026-04-30T14:00:00Z"
+        },
+        "confirmation_observed": true,
+        "confirmation_status": "OBSERVED",
+        "entry_eligibility": "NOT_ELIGIBLE",
+        "entry_eligibility_reason": "L3_STRUCTURAL_STATE_ONLY_REQUIRES_L1_EXECUTION",
+        "invalidation": {
+          "price": "4721.45",
+          "rule": "seed 68%",
+          "status": "DEFINED"
+        },
+        "required_confirmation_timeframe": "H1",
+        "source_state": "L3.SEED_RELOAD",
+        "state": "CONFIRMED",
+        "structural_state": "CONFIRMED"
+      }
+    },
+    "developing_rekey_awaiting_m5": {
+      "cutoff": "2026-03-12T16:00:00Z",
+      "data_class": "REAL_OPERATOR_MT5",
+      "l1": {
+        "action": "M5 RE-ENTRY",
+        "concepts": {
+          "entry_eligibility": "NOT_ELIGIBLE",
+          "entry_eligibility_reason": "M5_CONFIRMATION_REQUIRED_NOT_OBSERVED",
+          "invalidation": {
+            "price": "5091.57",
+            "status": "DEFINED",
+            "timeframe": "M5"
+          },
+          "observed_confirmation_evidence": {
+            "latest_completed_m5_before_cutoff": {
+              "close": "5132.41",
+              "close_time": "2026-03-12T16:00:00Z",
+              "high": "5134.15",
+              "low": "5128.73",
+              "open": "5133.38",
+              "open_time": "2026-03-12T15:55:00Z",
+              "open_time_ny": "2026-03-12T11:55:00-04:00"
+            },
+            "m5_available": true,
+            "m5_observations_after_pattern": 0,
+            "observed": false,
+            "reason": "M5_CONFIRMATION_PREDICATE_UNSPECIFIED_IN_FROZEN_SOURCE_NOT_CONFIRMED",
+            "required_timeframe": "M5",
+            "rule_note": "Frozen Pine names 'M5 RE-ENTRY' but gives no numerical M5 confirmation predicate; H1 structure is never treated as M5 confirmation.",
+            "rule_status": "M5_REENTRY_PREDICATE_UNSPECIFIED_IN_FROZEN_SOURCE",
+            "status": "NOT_OBSERVED"
+          },
+          "required_confirmation_timeframe": "M5",
+          "structural_rekey_status": "STRUCTURAL_CONFIRMED",
+          "structural_setup_recognition": {
+            "action": "M5 RE-ENTRY",
+            "pattern_candle": {
+              "close": "5132.41",
+              "close_time": "2026-03-12T16:00:00Z",
+              "high": "5144.89",
+              "low": "5109.48",
+              "open": "5142.95",
+              "open_time": "2026-03-12T15:00:00Z"
+            },
+            "recognized": true,
+            "setup": "STANDARD REKEY \u2014 LONG"
+          }
+        },
+        "final_m5_candle": {
+          "close": "5166.24",
+          "close_time": "2026-03-12T07:00:00Z",
+          "high": "5168.61",
+          "low": "5165.36",
+          "open": "5168.41",
+          "open_time": "2026-03-12T06:55:00Z",
+          "open_time_ny": "2026-03-12T02:55:00-04:00"
+        },
+        "setup": "STANDARD REKEY \u2014 LONG",
+        "source_timeframe": "M5",
+        "status": "LOCKED"
+      },
+      "provider": "mt5_xauusd_pro",
+      "rekey": {
+        "basis": [
+          "L1 H1 structure recognized STANDARD REKEY \u2014 LONG; this is structural recognition only and not M5 confirmation",
+          "Required confirmation timeframe is M5; observed confirmation evidence is not sufficient and entry eligibility is NOT_ELIGIBLE"
+        ],
+        "confirmation_evidence": {
+          "latest_completed_m5_before_cutoff": {
+            "close": "5132.41",
+            "close_time": "2026-03-12T16:00:00Z",
+            "high": "5134.15",
+            "low": "5128.73",
+            "open": "5133.38",
+            "open_time": "2026-03-12T15:55:00Z",
+            "open_time_ny": "2026-03-12T11:55:00-04:00"
+          },
+          "m5_available": true,
+          "m5_observations_after_pattern": 0,
+          "observed": false,
+          "reason": "M5_CONFIRMATION_PREDICATE_UNSPECIFIED_IN_FROZEN_SOURCE_NOT_CONFIRMED",
+          "required_timeframe": "M5",
+          "rule_note": "Frozen Pine names 'M5 RE-ENTRY' but gives no numerical M5 confirmation predicate; H1 structure is never treated as M5 confirmation.",
+          "rule_status": "M5_REENTRY_PREDICATE_UNSPECIFIED_IN_FROZEN_SOURCE",
+          "status": "NOT_OBSERVED"
+        },
+        "confirmation_observed": false,
+        "confirmation_status": "NOT_OBSERVED",
+        "entry_eligibility": "NOT_ELIGIBLE",
+        "entry_eligibility_reason": "M5_CONFIRMATION_REQUIRED_NOT_OBSERVED",
+        "invalidation": {
+          "price": "5091.57",
+          "status": "DEFINED",
+          "timeframe": "M5"
+        },
+        "required_confirmation_timeframe": "M5",
+        "source_state": "L1",
+        "state": "DEVELOPING",
+        "structural_state": "STRUCTURAL_CONFIRMED"
+      }
+    },
+    "failed_seed_reload": {
+      "cutoff": "2026-01-06T07:00:00Z",
+      "data_class": "CONTROLLED_FIXTURE",
+      "note": "Controlled H1 fixture, explicitly identified by provider id; no failed Seed Reload was found at sampled real MT5 cutoffs.",
+      "provider": "ba601_fixture_failed_reload",
+      "rekey": {
+        "basis": [
+          "M1 Seed Break triggered; reload visit/recovery has not completed"
+        ],
+        "confirmation_evidence": {
+          "candle_close": "2026-01-06T06:00:00Z",
+          "candle_open": "2026-01-06T05:00:00Z",
+          "event": "DIRECTIONAL_BREAK",
+          "evidence": {
+            "close": "3648.00",
+            "direction": "BULL",
+            "directional_edge": "3640.00"
+          },
+          "timestamp": "2026-01-06T06:00:00Z"
+        },
+        "confirmation_observed": false,
+        "confirmation_status": "NOT_CONFIRMED",
+        "entry_eligibility": "NOT_ELIGIBLE",
+        "entry_eligibility_reason": "REKEY_DEVELOPING_NOT_CONFIRMED",
+        "invalidation": {
+          "price": "3620.00",
+          "rule": "frozen setup interface",
+          "status": "DEFINED"
+        },
+        "required_confirmation_timeframe": "H1",
+        "source_state": "L3.SEED_BREAK",
+        "state": "DEVELOPING",
+        "structural_state": "DEVELOPING"
+      },
+      "seed": {
+        "break_triggered": true,
+        "direction": "BULL",
+        "events": [
+          {
+            "candle_close": "2026-01-06T05:00:00Z",
+            "candle_open": "2026-01-06T04:00:00Z",
+            "event": "SEED_ESTABLISHED",
+            "evidence": {
+              "close": "3620.00",
+              "direction": "BULL",
+              "directional_edge": "3640.00",
+              "high": "3640.00",
+              "low": "3600.00",
+              "open": "3610.00",
+              "range": "40.00",
+              "seed_dates": [
+                "2026-01-01",
+                "2026-01-02",
+                "2026-01-05"
+              ]
+            },
+            "timestamp": "2026-01-06T05:00:00Z"
+          },
+          {
+            "candle_close": "2026-01-06T06:00:00Z",
+            "candle_open": "2026-01-06T05:00:00Z",
+            "event": "DIRECTIONAL_BREAK",
+            "evidence": {
+              "close": "3648.00",
+              "direction": "BULL",
+              "directional_edge": "3640.00"
+            },
+            "timestamp": "2026-01-06T06:00:00Z"
+          },
+          {
+            "candle_close": "2026-01-06T07:00:00Z",
+            "candle_open": "2026-01-06T06:00:00Z",
+            "event": "RELOAD_REVISIT",
+            "evidence": {
+              "close": "3622.00",
+              "high": "3635.00",
+              "low": "3622.00",
+              "qualifying_revisit": true,
+              "zone_high": "3630.00",
+              "zone_low": "3620.00"
+            },
+            "timestamp": "2026-01-06T07:00:00Z"
+          }
+        ],
+        "high": "3640.00",
+        "low": "3600.00",
+        "rekey_25": "3630.00",
+        "rekey_50": "3620.00",
+        "reload_triggered": false,
+        "reload_visited": true
+      }
+    },
+    "historical_ask_exact_coordinates": {
+      "cutoff": "2026-06-15T16:00:00Z",
+      "data_class": "REAL_OPERATOR_MT5",
+      "facts": {
+        "asian_range": {
+          "high": "4335.42",
+          "low": "4281.10",
+          "mid": "4308.26",
+          "size": "54.32"
+        },
+        "concepts": {
+          "entry_eligibility": "NOT_ELIGIBLE",
+          "entry_eligibility_reason": "FROZEN_INTERFACE_NOT_TRADE_INSTRUCTION",
+          "invalidation": {
+            "price": "4263.72",
+            "status": "DEFINED",
+            "timeframe": "H1"
+          },
+          "observed_confirmation_evidence": {
+            "latest_completed_m5_before_cutoff": {
+              "close": "4356.27",
+              "close_time": "2026-06-15T16:00:00Z",
+              "high": "4358.84",
+              "low": "4356.21",
+              "open": "4356.71",
+              "open_time": "2026-06-15T15:55:00Z",
+              "open_time_ny": "2026-06-15T11:55:00-04:00"
+            },
+            "m5_available": true,
+            "m5_observations_after_pattern": 0,
+            "observed": true,
+            "reason": "H1_STRUCTURAL_INTERFACE_ONLY_NOT_A_TRADE_INSTRUCTION",
+            "required_timeframe": "H1",
+            "rule_note": "H1 structural evaluation only; never a trade instruction.",
+            "rule_status": "H1_CLOSE_PATTERN",
+            "status": "OBSERVED"
+          },
+          "required_confirmation_timeframe": "H1",
+          "structural_rekey_status": "NOT_ACTIVE",
+          "structural_setup_recognition": {
+            "action": "MID SUPPORT \u2192 AR HIGH",
+            "pattern_candle": {
+              "close": "4356.27",
+              "close_time": "2026-06-15T16:00:00Z",
+              "high": "4360.81",
+              "low": "4349.64",
+              "open": "4356.80",
+              "open_time": "2026-06-15T15:00:00Z"
+            },
+            "recognized": true,
+            "setup": "STANDARD BREATH"
+          }
+        },
+        "final_m5_candle": {
+          "close": "4308.16",
+          "close_time": "2026-06-15T07:00:00Z",
+          "high": "4309.80",
+          "low": "4307.01",
+          "open": "4307.57",
+          "open_time": "2026-06-15T06:55:00Z",
+          "open_time_ny": "2026-06-15T02:55:00-04:00"
+        },
+        "relative_state": "NORMAL",
+        "source_timeframe": "M5",
+        "tier": "L1-T2"
+      },
+      "provider": "mt5_xauusd_pro",
+      "request_context": {
+        "as_of": "2026-06-15T16:00:00Z",
+        "provider": "mt5_xauusd_pro"
+      }
+    },
+    "historical_model_snapshot": {
+      "as_of": "2026-06-15T12:05:00Z",
+      "cutoff": "2026-06-15T16:00:00Z",
+      "data_class": "REAL_OPERATOR_MT5",
+      "data_cutoff": "2026-06-15T12:05:00Z",
+      "input_bar_count": 96,
+      "model_state": "UNRESOLVED",
+      "provenance_class": "FIXTURE_REPLAY",
+      "provider": "mt5_xauusd_pro",
+      "resolution": "FOUND",
+      "seed": {
+        "bar_count": 96,
+        "breakout_return_state": "INSIDE_RANGE",
+        "close_location": "0.7368534020",
+        "consumed_fraction": "0.2200042928",
+        "definition": "RANGE_MEASUREMENT@V1",
+        "direction": "UP",
+        "high": "4347.53",
+        "low": "4300.94",
+        "midpoint": "4324.235",
+        "native_unit": "POINT",
+        "size": "46.59",
+        "window_digest": "2e32d59241c5d9b2875ff9475b43377d0cdd4073305fc82b29d87d0ec5d32a6f"
+      },
+      "snapshot_id": "XAU.GAME.L1_L2_L3.V1@V1:c8e795432868daab",
+      "source_provenance": "mt5_xauusd_pro"
+    },
+    "incomplete_data": {
+      "cutoff": "2026-10-02T16:00:00Z",
+      "data_class": "REAL_OPERATOR_MT5",
+      "l1": {
+        "completeness": {
+          "complete": false,
+          "expected_slots": 96,
+          "missing_slot_samples": [
+            "2026-10-01T23:05:00Z",
+            "2026-10-02T01:55:00Z",
+            "2026-10-02T03:45:00Z",
+            "2026-10-02T04:45:00Z",
+            "2026-10-02T05:00:00Z",
+            "2026-10-02T05:05:00Z",
+            "2026-10-02T05:40:00Z",
+            "2026-10-02T06:05:00Z"
+          ],
+          "missing_slots": 12,
+          "present_slots": 84
+        },
+        "final_m5_candle": null,
+        "m5_refinement": {
+          "asian_session_window": "19:00-03:00 America/New_York",
+          "available": true,
+          "final_candle_expected_open": "2026-10-02T06:55:00Z",
+          "final_candle_expected_open_ny": "02:55",
+          "final_candle_present": false,
+          "session_expected_slots": 96,
+          "session_present_slots": 84,
+          "source_timeframe": "M5"
+        },
+        "reason": "ASIAN_SESSION_M5_INCOMPLETE",
+        "status": "INCOMPLETE"
+      },
+      "missing_required_windows": [
+        {
+          "layer": "L1",
+          "missing_slot_samples": [
+            "2026-10-01T23:05:00Z",
+            "2026-10-02T01:55:00Z",
+            "2026-10-02T03:45:00Z",
+            "2026-10-02T04:45:00Z",
+            "2026-10-02T05:00:00Z",
+            "2026-10-02T05:05:00Z",
+            "2026-10-02T05:40:00Z",
+            "2026-10-02T06:05:00Z"
+          ],
+          "missing_slots": 12,
+          "source_timeframe": "M5",
+          "window": "Asian M5 session 2026-10-02"
+        },
+        {
+          "complete_sessions": 18,
+          "layer": "L1",
+          "missing_session_samples": [],
+          "required_sessions": 20,
+          "sessions_present": 20,
+          "window": "20-session Asian relative lookback"
+        },
+        {
+          "complete_weeks": 3,
+          "layer": "L2",
+          "missing_week_samples": [
+            "2026-04-06",
+            "2026-04-13",
+            "2026-04-20",
+            "2026-04-27",
+            "2026-05-04",
+            "2026-05-11",
+            "2026-05-18",
+            "2026-05-25"
+          ],
+          "prior_weeks_present": 26,
+          "required_weeks": 26,
+          "window": "26 completed weekly ranges"
+        }
+      ],
+      "provider": "mt5_xauusd_pro",
+      "state": "STALE"
+    },
+    "provider_switching": {
+      "ask_dukascopy_context": {
+        "as_of": "2026-02-10T21:00:00Z",
+        "provider": "dukascopy",
+        "source_timeframe": "H1"
+      },
+      "cutoff": "2026-02-10T21:00:00Z",
+      "data_class": "REAL_RECORDED_PROVIDERS",
+      "dukascopy": {
+        "asian_range": {
+          "high": "5450.75",
+          "low": "5111.40",
+          "mid": "5281.08",
+          "size": "339.35"
+        },
+        "l1_source": "H1",
+        "m5_available": false,
+        "provider": "dukascopy",
+        "status": "AVAILABLE"
+      },
+      "mt5": {
+        "asian_range": {
+          "high": "5056.35",
+          "low": "5008.72",
+          "mid": "5032.54",
+          "size": "47.63"
+        },
+        "l1_source": "M5",
+        "m5_available": true,
+        "provider": "mt5_xauusd_pro"
+      }
+    },
+    "valid_seed_reload": {
+      "cutoff": "2026-05-05T16:00:00Z",
+      "data_class": "REAL_OPERATOR_MT5",
+      "provider": "mt5_xauusd_pro",
+      "rekey": {
+        "basis": [
+          "M1 Seed Reload sequence completed: break, 25-50 revisit, H1 recovery through seed 25"
+        ],
+        "confirmation_evidence": {
+          "candle_close": "2026-04-30T14:00:00Z",
+          "candle_open": "2026-04-30T13:00:00Z",
+          "event": "RELOAD_RECOVERY",
+          "evidence": {
+            "close": "4611.08",
+            "direction": "BEAR",
+            "recovery_25": "4615.42",
+            "same_bar_as_revisit": false
+          },
+          "timestamp": "2026-04-30T14:00:00Z"
+        },
+        "confirmation_observed": true,
+        "confirmation_status": "OBSERVED",
+        "entry_eligibility": "NOT_ELIGIBLE",
+        "entry_eligibility_reason": "L3_STRUCTURAL_STATE_ONLY_REQUIRES_L1_EXECUTION",
+        "invalidation": {
+          "price": "4721.45",
+          "rule": "seed 68%",
+          "status": "DEFINED"
+        },
+        "required_confirmation_timeframe": "H1",
+        "source_state": "L3.SEED_RELOAD",
+        "state": "CONFIRMED",
+        "structural_state": "CONFIRMED"
+      },
+      "seed": {
+        "break_triggered": true,
+        "direction": "BEAR",
+        "events": [
+          {
+            "candle_close": "2026-04-07T04:00:00Z",
+            "candle_open": "2026-04-07T03:00:00Z",
+            "event": "SEED_ESTABLISHED",
+            "evidence": {
+              "close": "4649.63",
+              "direction": "BEAR",
+              "directional_edge": "4553.77",
+              "high": "4800.36",
+              "low": "4553.77",
+              "open": "4681.89",
+              "range": "246.59",
+              "seed_dates": [
+                "2026-04-01",
+                "2026-04-02",
+                "2026-04-06"
+              ]
+            },
+            "timestamp": "2026-04-07T04:00:00Z"
+          },
+          {
+            "candle_close": "2026-04-29T13:00:00Z",
+            "candle_open": "2026-04-29T12:00:00Z",
+            "event": "DIRECTIONAL_BREAK",
+            "evidence": {
+              "close": "4544.92",
+              "direction": "BEAR",
+              "directional_edge": "4553.77"
+            },
+            "timestamp": "2026-04-29T13:00:00Z"
+          },
+          {
+            "candle_close": "2026-04-30T09:00:00Z",
+            "candle_open": "2026-04-30T08:00:00Z",
+            "event": "RELOAD_REVISIT",
+            "evidence": {
+              "close": "4616.41",
+              "high": "4629.85",
+              "low": "4597.38",
+              "qualifying_revisit": true,
+              "zone_high": "4677.07",
+              "zone_low": "4615.42"
+            },
+            "timestamp": "2026-04-30T09:00:00Z"
+          },
+          {
+            "candle_close": "2026-04-30T14:00:00Z",
+            "candle_open": "2026-04-30T13:00:00Z",
+            "event": "RELOAD_RECOVERY",
+            "evidence": {
+              "close": "4611.08",
+              "direction": "BEAR",
+              "recovery_25": "4615.42",
+              "same_bar_as_revisit": false
+            },
+            "timestamp": "2026-04-30T14:00:00Z"
+          },
+          {
+            "candle_close": "2026-04-30T14:00:00Z",
+            "candle_open": "2026-04-30T13:00:00Z",
+            "event": "RELOAD_COMPLETED",
+            "evidence": {
+              "close": "4611.08",
+              "recovery_25": "4615.42",
+              "same_bar_as_revisit": false
+            },
+            "timestamp": "2026-04-30T14:00:00Z"
+          }
+        ],
+        "high": "4800.36",
+        "low": "4553.77",
+        "rekey_25": "4615.42",
+        "rekey_50": "4677.07",
+        "reload_triggered": true,
+        "reload_visited": true
+      }
+    }
+  },
+  "screenshots": [
+    "C:\\Users\\wifik\\Desktop\\larger-lab\\cerebus-trader\\implementation\\forge\\book_v\\private_release_candidate_1\\ba601_screenshots\\01_developing_rekey_awaiting_m5.png",
+    "C:\\Users\\wifik\\Desktop\\larger-lab\\cerebus-trader\\implementation\\forge\\book_v\\private_release_candidate_1\\ba601_screenshots\\02_developing_rekey_ask.png",
+    "C:\\Users\\wifik\\Desktop\\larger-lab\\cerebus-trader\\implementation\\forge\\book_v\\private_release_candidate_1\\ba601_screenshots\\03_valid_seed_reload.png",
+    "C:\\Users\\wifik\\Desktop\\larger-lab\\cerebus-trader\\implementation\\forge\\book_v\\private_release_candidate_1\\ba601_screenshots\\04_completed_rekey.png",
+    "C:\\Users\\wifik\\Desktop\\larger-lab\\cerebus-trader\\implementation\\forge\\book_v\\private_release_candidate_1\\ba601_screenshots\\05_failed_seed_reload_fixture.png",
+    "C:\\Users\\wifik\\Desktop\\larger-lab\\cerebus-trader\\implementation\\forge\\book_v\\private_release_candidate_1\\ba601_screenshots\\06_incomplete_m5_data.png",
+    "C:\\Users\\wifik\\Desktop\\larger-lab\\cerebus-trader\\implementation\\forge\\book_v\\private_release_candidate_1\\ba601_screenshots\\07_provider_switching_dukascopy.png",
+    "C:\\Users\\wifik\\Desktop\\larger-lab\\cerebus-trader\\implementation\\forge\\book_v\\private_release_candidate_1\\ba601_screenshots\\08_provider_switching_mt5.png",
+    "C:\\Users\\wifik\\Desktop\\larger-lab\\cerebus-trader\\implementation\\forge\\book_v\\private_release_candidate_1\\ba601_screenshots\\09_historical_model_snapshot.png",
+    "C:\\Users\\wifik\\Desktop\\larger-lab\\cerebus-trader\\implementation\\forge\\book_v\\private_release_candidate_1\\ba601_screenshots\\10_historical_ask_exact_coordinates.png",
+    "C:\\Users\\wifik\\Desktop\\larger-lab\\cerebus-trader\\implementation\\forge\\book_v\\private_release_candidate_1\\ba601_screenshots\\11_m5_timeframe_replay.png",
+    "C:\\Users\\wifik\\Desktop\\larger-lab\\cerebus-trader\\implementation\\forge\\book_v\\private_release_candidate_1\\ba601_screenshots\\12_fail_closed_historical_statistic.png"
+  ],
+  "started_at": "2026-12-30T16:43:43.753686+00:00"
+}

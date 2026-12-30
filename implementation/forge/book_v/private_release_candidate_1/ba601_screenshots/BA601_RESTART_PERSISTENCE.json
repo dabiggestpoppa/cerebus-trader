@@ -1,0 +1,516 @@
+{
+  "after_ask": {
+    "answer": null,
+    "citations": [
+      {
+        "generation": "V1",
+        "source_ref_id": "MOD.XAU.GAME.L1_L2_L3.V1",
+        "source_ref_type": "MODEL",
+        "source_status": "CANONICAL_FROZEN"
+      },
+      {
+        "generation": "V1",
+        "source_ref_id": "XAU.GAME.L1_L2_L3.V1",
+        "source_ref_type": "MODEL_ALIAS",
+        "source_status": "UNPREFIXED_ALIAS"
+      },
+      {
+        "generation": "V1",
+        "source_ref_id": "corpus/models/xau/CEREBUS_XAU_FINAL_MODEL_FREEZE_V1.md",
+        "source_ref_type": "MODEL_FREEZE",
+        "source_status": "FROZEN"
+      },
+      {
+        "generation": "V1",
+        "source_ref_id": "corpus/indicators/xau/CEREBUS_XAU_L1_L2_L3_FINAL_V1.pine",
+        "source_ref_type": "PINE_SOURCE",
+        "source_status": "FROZEN"
+      },
+      {
+        "generation": "V1",
+        "source_ref_id": "corpus/canonical/models/XAU_GAME_L1_L2_L3_MODEL_CARD_V1.md",
+        "source_ref_type": "MODEL_FREEZE",
+        "source_status": "FROZEN"
+      },
+      {
+        "generation": "V1",
+        "source_ref_id": "corpus/canonical/setups/XAU_QUARTER_ZONE_OPERATOR_CARD_V1.md",
+        "source_ref_type": "MODEL_CARD",
+        "source_status": "CANONICAL"
+      },
+      {
+        "generation": "H1",
+        "source_ref_id": "OBS:XAUUSD:H1:mt5_xauusd_pro",
+        "source_ref_type": "RECORDED_OBSERVATIONS",
+        "source_status": "RECORDED_PROVIDER_SLICE"
+      },
+      {
+        "generation": "M5",
+        "source_ref_id": "OBS:XAUUSD:M5:mt5_xauusd_pro",
+        "source_ref_type": "RECORDED_OBSERVATIONS",
+        "source_status": "RECORDED_PROVIDER_SLICE"
+      }
+    ],
+    "claims": [
+      {
+        "claim_status": "OBSERVED_HISTORICAL_STATE",
+        "epistemic_label": "OBSERVED_HISTORICAL_STATE",
+        "layer": "L1",
+        "source_refs": [
+          "MOD.XAU.GAME.L1_L2_L3.V1",
+          "XAU.GAME.L1_L2_L3.V1"
+        ],
+        "text": "At cutoff 2026-06-15T16:00:00Z, the L1 Asian session 2026-06-15 is LOCKED: range 4281.10\u20134335.42 (size 54.32, mid 4308.26), tier L1-T2, relative state NORMAL, range source M5. Final M5 candle opened 2026-06-15T02:55:00-04:00 and closed 2026-06-15T07:00:00Z."
+      }
+    ],
+    "facts": {
+      "action": "MID SUPPORT \u2192 AR HIGH",
+      "asian_range": {
+        "high": "4335.42",
+        "low": "4281.10",
+        "mid": "4308.26",
+        "size": "54.32"
+      },
+      "building_session": null,
+      "capability": "asian_range",
+      "completeness": {
+        "complete": true,
+        "expected_slots": 96,
+        "missing_slot_samples": [],
+        "missing_slots": 0,
+        "present_slots": 96
+      },
+      "concepts": {
+        "entry_eligibility": "NOT_ELIGIBLE",
+        "entry_eligibility_reason": "FROZEN_INTERFACE_NOT_TRADE_INSTRUCTION",
+        "invalidation": {
+          "price": "4263.72",
+          "status": "DEFINED",
+          "timeframe": "H1"
+        },
+        "observed_confirmation_evidence": {
+          "latest_completed_m5_before_cutoff": {
+            "close": "4356.27",
+            "close_time": "2026-06-15T16:00:00Z",
+            "high": "4358.84",
+            "low": "4356.21",
+            "open": "4356.71",
+            "open_time": "2026-06-15T15:55:00Z",
+            "open_time_ny": "2026-06-15T11:55:00-04:00"
+          },
+          "m5_available": true,
+          "m5_observations_after_pattern": 0,
+          "observed": true,
+          "reason": "H1_STRUCTURAL_INTERFACE_ONLY_NOT_A_TRADE_INSTRUCTION",
+          "required_timeframe": "H1",
+          "rule_note": "H1 structural evaluation only; never a trade instruction.",
+          "rule_status": "H1_CLOSE_PATTERN",
+          "status": "OBSERVED"
+        },
+        "required_confirmation_timeframe": "H1",
+        "structural_rekey_status": "NOT_ACTIVE",
+        "structural_setup_recognition": {
+          "action": "MID SUPPORT \u2192 AR HIGH",
+          "pattern_candle": {
+            "close": "4356.27",
+            "close_time": "2026-06-15T16:00:00Z",
+            "high": "4360.81",
+            "low": "4349.64",
+            "open": "4356.80",
+            "open_time": "2026-06-15T15:00:00Z"
+          },
+          "recognized": true,
+          "setup": "STANDARD BREATH"
+        }
+      },
+      "cutoff": "2026-06-15T16:00:00Z",
+      "evaluation_bar": {
+        "bars_in_window": 2630,
+        "close": "4356.27",
+        "close_time": "2026-06-15T16:00:00Z",
+        "first_bar": "2026-01-01T23:00:00Z",
+        "first_bar_close": "2026-01-02T00:00:00Z",
+        "open_time": "2026-06-15T15:00:00Z",
+        "provider": "mt5_xauusd_pro"
+      },
+      "final_m5_candle": {
+        "close": "4308.16",
+        "close_time": "2026-06-15T07:00:00Z",
+        "high": "4309.80",
+        "low": "4307.01",
+        "open": "4307.57",
+        "open_time": "2026-06-15T06:55:00Z",
+        "open_time_ny": "2026-06-15T02:55:00-04:00"
+      },
+      "layer_statuses": {
+        "L1": "LOCKED",
+        "L2": "INCOMPLETE",
+        "L3": "INCOMPLETE"
+      },
+      "locked_session_date": "2026-06-15",
+      "m5_evidence": {
+        "available": true,
+        "bars_completed_by_cutoff": 11553,
+        "final_asian_candle": {
+          "close": "4308.16",
+          "close_time": "2026-06-15T07:00:00Z",
+          "high": "4309.80",
+          "low": "4307.01",
+          "open": "4307.57",
+          "open_time": "2026-06-15T06:55:00Z",
+          "open_time_ny": "2026-06-15T02:55:00-04:00"
+        },
+        "final_asian_candle_rule": "19:00-03:00 America/New_York session; final M5 candle opens at 02:55 NY and closes at 03:00 NY",
+        "first_completed": {
+          "close": "4808.50",
+          "close_time": "2026-04-16T16:05:00Z",
+          "high": "4810.04",
+          "low": "4806.00",
+          "open": "4806.96",
+          "open_time": "2026-04-16T16:00:00Z",
+          "open_time_ny": "2026-04-16T12:00:00-04:00"
+        },
+        "l1_confirmation_rule_status": "H1_CLOSE_PATTERN",
+        "l1_confirmation_status": "OBSERVED",
+        "last_completed": {
+          "close": "4356.27",
+          "close_time": "2026-06-15T16:00:00Z",
+          "high": "4358.84",
+          "low": "4356.21",
+          "open": "4356.71",
+          "open_time": "2026-06-15T15:55:00Z",
+          "open_time_ny": "2026-06-15T11:55:00-04:00"
+        },
+        "note": "M5 bars are used only from the selected provider and only after bar close <= cutoff; no M1 candles are manufactured from M5.",
+        "provider": "mt5_xauusd_pro",
+        "source_timeframe": "M5"
+      },
+      "m5_refinement": {
+        "asian_session_window": "19:00-03:00 America/New_York",
+        "available": true,
+        "final_candle_expected_open": "2026-06-15T06:55:00Z",
+        "final_candle_expected_open_ny": "02:55",
+        "final_candle_present": true,
+        "session_expected_slots": 96,
+        "session_present_slots": 96,
+        "source_timeframe": "M5"
+      },
+      "model_ids": [
+        "MOD.XAU.GAME.L1_L2_L3.V1",
+        "XAU.GAME.L1_L2_L3.V1"
+      ],
+      "provider": "mt5_xauusd_pro",
+      "reason": null,
+      "relative_lookback_complete": true,
+      "relative_lookback_sessions": 20,
+      "relative_ratio": "1.02",
+      "relative_state": "NORMAL",
+      "session_date": "2026-06-15",
+      "setup": "STANDARD BREATH",
+      "source_timeframe": "M5",
+      "state": "INCOMPLETE",
+      "statistics_policy": "UNRATIFIED_STATISTICS_NOT_PROMOTED",
+      "status": "LOCKED",
+      "tier": "L1-T2"
+    },
+    "limitations": [
+      "Calculations use one recorded provider's completed bars; completed M5 bars refine L1 Asian range and final candle when present, otherwise L1 stays H1-based; no live feed.",
+      "The frozen Pine 'M5 RE-ENTRY' label has no numerical M5 confirmation predicate; H1 rekey recognition is structural only and never implies M5 confirmation or entry eligibility.",
+      "Quarter-zone mapping and ladder are not canonically materialised; no quarter-zone entry price is emitted.",
+      "Quarter zone ladder and quarter mapping are not canonically materialised; no quarter-zone entry price is emitted.",
+      "Completion statistics are research context, not trade probabilities.",
+      "Monday London Range is unavailable (canonical gap GAP-2); the Gold Monday Range is never substituted for it.",
+      "This is observed historical model state for the selected cutoff; it is not live data, a trade signal, or a statistical claim.",
+      "Historical statistics are not ratified or promoted on this path."
+    ],
+    "outcome": "ANSWER"
+  },
+  "after_ask_status": 200,
+  "after_counts": {
+    "observations": {
+      "ba601_fixture_failed_reload": {
+        "H1": 1543
+      },
+      "dukascopy": {
+        "D1": 3434,
+        "H1": 38853,
+        "M1": 6840
+      },
+      "mt5_xauusd_pro": {
+        "D1": 242,
+        "H1": 5662,
+        "H4": 1476,
+        "M5": 69908
+      }
+    },
+    "snapshots_total": 257
+  },
+  "after_snapshot_status": 200,
+  "base_url": "http://127.0.0.1:8443",
+  "before_ask": {
+    "answer": null,
+    "citations": [
+      {
+        "generation": "V1",
+        "source_ref_id": "MOD.XAU.GAME.L1_L2_L3.V1",
+        "source_ref_type": "MODEL",
+        "source_status": "CANONICAL_FROZEN"
+      },
+      {
+        "generation": "V1",
+        "source_ref_id": "XAU.GAME.L1_L2_L3.V1",
+        "source_ref_type": "MODEL_ALIAS",
+        "source_status": "UNPREFIXED_ALIAS"
+      },
+      {
+        "generation": "V1",
+        "source_ref_id": "corpus/models/xau/CEREBUS_XAU_FINAL_MODEL_FREEZE_V1.md",
+        "source_ref_type": "MODEL_FREEZE",
+        "source_status": "FROZEN"
+      },
+      {
+        "generation": "V1",
+        "source_ref_id": "corpus/indicators/xau/CEREBUS_XAU_L1_L2_L3_FINAL_V1.pine",
+        "source_ref_type": "PINE_SOURCE",
+        "source_status": "FROZEN"
+      },
+      {
+        "generation": "V1",
+        "source_ref_id": "corpus/canonical/models/XAU_GAME_L1_L2_L3_MODEL_CARD_V1.md",
+        "source_ref_type": "MODEL_FREEZE",
+        "source_status": "FROZEN"
+      },
+      {
+        "generation": "V1",
+        "source_ref_id": "corpus/canonical/setups/XAU_QUARTER_ZONE_OPERATOR_CARD_V1.md",
+        "source_ref_type": "MODEL_CARD",
+        "source_status": "CANONICAL"
+      },
+      {
+        "generation": "H1",
+        "source_ref_id": "OBS:XAUUSD:H1:mt5_xauusd_pro",
+        "source_ref_type": "RECORDED_OBSERVATIONS",
+        "source_status": "RECORDED_PROVIDER_SLICE"
+      },
+      {
+        "generation": "M5",
+        "source_ref_id": "OBS:XAUUSD:M5:mt5_xauusd_pro",
+        "source_ref_type": "RECORDED_OBSERVATIONS",
+        "source_status": "RECORDED_PROVIDER_SLICE"
+      }
+    ],
+    "claims": [
+      {
+        "claim_status": "OBSERVED_HISTORICAL_STATE",
+        "epistemic_label": "OBSERVED_HISTORICAL_STATE",
+        "layer": "L1",
+        "source_refs": [
+          "MOD.XAU.GAME.L1_L2_L3.V1",
+          "XAU.GAME.L1_L2_L3.V1"
+        ],
+        "text": "At cutoff 2026-06-15T16:00:00Z, the L1 Asian session 2026-06-15 is LOCKED: range 4281.10\u20134335.42 (size 54.32, mid 4308.26), tier L1-T2, relative state NORMAL, range source M5. Final M5 candle opened 2026-06-15T02:55:00-04:00 and closed 2026-06-15T07:00:00Z."
+      }
+    ],
+    "facts": {
+      "action": "MID SUPPORT \u2192 AR HIGH",
+      "asian_range": {
+        "high": "4335.42",
+        "low": "4281.10",
+        "mid": "4308.26",
+        "size": "54.32"
+      },
+      "building_session": null,
+      "capability": "asian_range",
+      "completeness": {
+        "complete": true,
+        "expected_slots": 96,
+        "missing_slot_samples": [],
+        "missing_slots": 0,
+        "present_slots": 96
+      },
+      "concepts": {
+        "entry_eligibility": "NOT_ELIGIBLE",
+        "entry_eligibility_reason": "FROZEN_INTERFACE_NOT_TRADE_INSTRUCTION",
+        "invalidation": {
+          "price": "4263.72",
+          "status": "DEFINED",
+          "timeframe": "H1"
+        },
+        "observed_confirmation_evidence": {
+          "latest_completed_m5_before_cutoff": {
+            "close": "4356.27",
+            "close_time": "2026-06-15T16:00:00Z",
+            "high": "4358.84",
+            "low": "4356.21",
+            "open": "4356.71",
+            "open_time": "2026-06-15T15:55:00Z",
+            "open_time_ny": "2026-06-15T11:55:00-04:00"
+          },
+          "m5_available": true,
+          "m5_observations_after_pattern": 0,
+          "observed": true,
+          "reason": "H1_STRUCTURAL_INTERFACE_ONLY_NOT_A_TRADE_INSTRUCTION",
+          "required_timeframe": "H1",
+          "rule_note": "H1 structural evaluation only; never a trade instruction.",
+          "rule_status": "H1_CLOSE_PATTERN",
+          "status": "OBSERVED"
+        },
+        "required_confirmation_timeframe": "H1",
+        "structural_rekey_status": "NOT_ACTIVE",
+        "structural_setup_recognition": {
+          "action": "MID SUPPORT \u2192 AR HIGH",
+          "pattern_candle": {
+            "close": "4356.27",
+            "close_time": "2026-06-15T16:00:00Z",
+            "high": "4360.81",
+            "low": "4349.64",
+            "open": "4356.80",
+            "open_time": "2026-06-15T15:00:00Z"
+          },
+          "recognized": true,
+          "setup": "STANDARD BREATH"
+        }
+      },
+      "cutoff": "2026-06-15T16:00:00Z",
+      "evaluation_bar": {
+        "bars_in_window": 2630,
+        "close": "4356.27",
+        "close_time": "2026-06-15T16:00:00Z",
+        "first_bar": "2026-01-01T23:00:00Z",
+        "first_bar_close": "2026-01-02T00:00:00Z",
+        "open_time": "2026-06-15T15:00:00Z",
+        "provider": "mt5_xauusd_pro"
+      },
+      "final_m5_candle": {
+        "close": "4308.16",
+        "close_time": "2026-06-15T07:00:00Z",
+        "high": "4309.80",
+        "low": "4307.01",
+        "open": "4307.57",
+        "open_time": "2026-06-15T06:55:00Z",
+        "open_time_ny": "2026-06-15T02:55:00-04:00"
+      },
+      "layer_statuses": {
+        "L1": "LOCKED",
+        "L2": "INCOMPLETE",
+        "L3": "INCOMPLETE"
+      },
+      "locked_session_date": "2026-06-15",
+      "m5_evidence": {
+        "available": true,
+        "bars_completed_by_cutoff": 11553,
+        "final_asian_candle": {
+          "close": "4308.16",
+          "close_time": "2026-06-15T07:00:00Z",
+          "high": "4309.80",
+          "low": "4307.01",
+          "open": "4307.57",
+          "open_time": "2026-06-15T06:55:00Z",
+          "open_time_ny": "2026-06-15T02:55:00-04:00"
+        },
+        "final_asian_candle_rule": "19:00-03:00 America/New_York session; final M5 candle opens at 02:55 NY and closes at 03:00 NY",
+        "first_completed": {
+          "close": "4808.50",
+          "close_time": "2026-04-16T16:05:00Z",
+          "high": "4810.04",
+          "low": "4806.00",
+          "open": "4806.96",
+          "open_time": "2026-04-16T16:00:00Z",
+          "open_time_ny": "2026-04-16T12:00:00-04:00"
+        },
+        "l1_confirmation_rule_status": "H1_CLOSE_PATTERN",
+        "l1_confirmation_status": "OBSERVED",
+        "last_completed": {
+          "close": "4356.27",
+          "close_time": "2026-06-15T16:00:00Z",
+          "high": "4358.84",
+          "low": "4356.21",
+          "open": "4356.71",
+          "open_time": "2026-06-15T15:55:00Z",
+          "open_time_ny": "2026-06-15T11:55:00-04:00"
+        },
+        "note": "M5 bars are used only from the selected provider and only after bar close <= cutoff; no M1 candles are manufactured from M5.",
+        "provider": "mt5_xauusd_pro",
+        "source_timeframe": "M5"
+      },
+      "m5_refinement": {
+        "asian_session_window": "19:00-03:00 America/New_York",
+        "available": true,
+        "final_candle_expected_open": "2026-06-15T06:55:00Z",
+        "final_candle_expected_open_ny": "02:55",
+        "final_candle_present": true,
+        "session_expected_slots": 96,
+        "session_present_slots": 96,
+        "source_timeframe": "M5"
+      },
+      "model_ids": [
+        "MOD.XAU.GAME.L1_L2_L3.V1",
+        "XAU.GAME.L1_L2_L3.V1"
+      ],
+      "provider": "mt5_xauusd_pro",
+      "reason": null,
+      "relative_lookback_complete": true,
+      "relative_lookback_sessions": 20,
+      "relative_ratio": "1.02",
+      "relative_state": "NORMAL",
+      "session_date": "2026-06-15",
+      "setup": "STANDARD BREATH",
+      "source_timeframe": "M5",
+      "state": "INCOMPLETE",
+      "statistics_policy": "UNRATIFIED_STATISTICS_NOT_PROMOTED",
+      "status": "LOCKED",
+      "tier": "L1-T2"
+    },
+    "limitations": [
+      "Calculations use one recorded provider's completed bars; completed M5 bars refine L1 Asian range and final candle when present, otherwise L1 stays H1-based; no live feed.",
+      "The frozen Pine 'M5 RE-ENTRY' label has no numerical M5 confirmation predicate; H1 rekey recognition is structural only and never implies M5 confirmation or entry eligibility.",
+      "Quarter-zone mapping and ladder are not canonically materialised; no quarter-zone entry price is emitted.",
+      "Quarter zone ladder and quarter mapping are not canonically materialised; no quarter-zone entry price is emitted.",
+      "Completion statistics are research context, not trade probabilities.",
+      "Monday London Range is unavailable (canonical gap GAP-2); the Gold Monday Range is never substituted for it.",
+      "This is observed historical model state for the selected cutoff; it is not live data, a trade signal, or a statistical claim.",
+      "Historical statistics are not ratified or promoted on this path."
+    ],
+    "outcome": "ANSWER"
+  },
+  "before_ask_status": 200,
+  "before_counts": {
+    "observations": {
+      "ba601_fixture_failed_reload": {
+        "H1": 1543
+      },
+      "dukascopy": {
+        "D1": 3434,
+        "H1": 38853,
+        "M1": 6840
+      },
+      "mt5_xauusd_pro": {
+        "D1": 242,
+        "H1": 5662,
+        "H4": 1476,
+        "M5": 69908
+      }
+    },
+    "snapshots_total": 257
+  },
+  "before_snapshot_status": 200,
+  "checks": {
+    "ask_answer_unchanged": true,
+    "ask_status_same": true,
+    "db_counts_unchanged": true,
+    "dukascopy_counts_unchanged": true,
+    "fixture_counts_unchanged": true,
+    "health_after_restart": true,
+    "mt5_d1_242": true,
+    "mt5_h1_5662": true,
+    "mt5_h4_1476": true,
+    "mt5_m5_69908": true,
+    "snapshot_status_200": true,
+    "snapshot_unchanged": true
+  },
+  "contract": "BA601_RESTART_PERSISTENCE_V1",
+  "cutoff": "2026-06-15T16:00:00Z",
+  "passed": true,
+  "provider": "mt5_xauusd_pro",
+  "snapshot_id": "XAU.GAME.L1_L2_L3.V1@V1:c8e795432868daab"
+}

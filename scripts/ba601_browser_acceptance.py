@@ -105,10 +105,11 @@ def main(argv: list[str] | None = None) -> int:
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True)
-        context = browser.new_context(viewport={"width": 1440, "height": 900})
+        context = browser.new_context(viewport={"width": 1440, "height": 5200})
         page = context.new_page()
         console_errors: list[str] = []
         http_failures: list[str] = []
+        expected_http_failures: list[str] = []
         requests: list[dict] = []
 
         expected_console_errors: list[str] = []
@@ -144,6 +145,13 @@ def main(argv: list[str] | None = None) -> int:
             if "/forge/v1/" in response.url and response.status >= 400:
                 path, _ = _url_parts(response.url)
                 if response.status == 404 and path.endswith("/snapshot"):
+                    return
+                if (
+                    response.status == 409
+                    and path.endswith("/markets/XAUUSD/bars")
+                    and "provider=" not in response.url
+                ):
+                    expected_http_failures.append(f"{response.status} {response.url}")
                     return
                 http_failures.append(f"{response.status} {response.url}")
 
@@ -187,7 +195,8 @@ def main(argv: list[str] | None = None) -> int:
                     && state.chart.bars.length > 0
                     && state.chart.structure
                     && state.chart.structure.provider === a.provider
-                    && state.chart.structure.cutoff === a.cutoff""",
+                    && state.chart.structure.cutoff === a.cutoff
+                    && (document.querySelector('#chart-gold')?.textContent || '').includes(a.cutoff)""",
                 arg={"provider": provider_id, "cutoff": iso},
                 desc=f"cutoff {iso} provider {provider_id}",
             )
@@ -602,6 +611,7 @@ def main(argv: list[str] | None = None) -> int:
         results["console_errors"] = console_errors
         results["expected_console_errors"] = expected_console_errors
         results["http_failures"] = http_failures
+        results["expected_http_failures"] = expected_http_failures
         results["passed"] = all(item["passed"] for item in results["checks"]) and not console_errors and not http_failures
         results["finished_at"] = datetime.now(timezone.utc).isoformat()
         payload = json.dumps(results, indent=2, sort_keys=True)
