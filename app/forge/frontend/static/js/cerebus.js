@@ -832,13 +832,16 @@ function renderModelDetail(modelId, body, snapshotBody, status, snapStatus) {
     </div>
 
     <div class="detail-block">
-      <div class="sub-head">Model state ${snapshot ? `<span class="muted-small">snapshot ${escapeHtml(String(snapshot.snapshot_id).slice(0, 24))}</span>` : ""}</div>
+      <div class="sub-head">Model state ${snapshot ? `<span class="muted-small">snapshot ${escapeHtml(String(snapshot.snapshot_id))}</span>` : ""}</div>
       ${snapshot ? `
         <div class="kv">
+          <span>snapshot id</span><span class="mono" data-model-snapshot-id="${escapeHtml(snapshot.snapshot_id || "")}">${escapeHtml(snapshot.snapshot_id || "—")}</span>
+          <span>source provider</span><span>${escapeHtml(snapshot.source_provenance || "—")}</span>
+          <span>provenance class</span><span>${escapeHtml(snapshot.provenance_class || "—")}</span>
           <span>state</span><span>${escapeHtml(snapshot.model_state || "—")}</span>
           <span>quality</span><span>${escapeHtml(snapshot.quality || "—")}</span>
-          <span>as of</span><span>${escapeHtml(fmtTime(snapshot.as_of))}</span>
-          <span>data cutoff</span><span>${escapeHtml(fmtTime(snapshot.data_cutoff))}</span>
+          <span>as of</span><span>${escapeHtml(fmtTime(snapshot.as_of))} (${escapeHtml(snapshot.as_of || "—")})</span>
+          <span>data cutoff</span><span>${escapeHtml(fmtTime(snapshot.data_cutoff))} (${escapeHtml(snapshot.data_cutoff || "—")})</span>
           <span>input bars</span><span>${escapeHtml(String(snapshot.input_bar_count))}</span>
           <span>layer</span><span>${escapeHtml(snapshot.layer || "—")}</span>
         </div>

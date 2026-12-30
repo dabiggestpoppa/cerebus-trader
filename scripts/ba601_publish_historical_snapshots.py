@@ -237,7 +237,7 @@ def main(argv: list[str] | None = None) -> int:
             resident = snapshot_store.history(args.instrument)
             receipt["resident_snapshots"] = len(resident)
             receipt["retention_state"] = (
-                "ALL_RESIDENT" if len(resident) == published else "TRUNCATED_BY_RETENTION"
+                "ALL_RESIDENT" if len(resident) >= published else "TRUNCATED_BY_RETENTION"
             )
     finally:
         runtime.close()
