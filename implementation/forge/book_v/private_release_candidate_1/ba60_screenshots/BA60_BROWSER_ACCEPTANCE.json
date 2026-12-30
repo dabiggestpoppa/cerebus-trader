@@ -1,0 +1,1765 @@
+{
+  "build": "BA-60",
+  "base_url": "http://127.0.0.1:8443",
+  "started_at": "2026-12-30T14:24:19.880327+00:00",
+  "checks": [
+    {
+      "check": "1. operator signs in",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "2. latest structure HTTP 200",
+      "passed": true,
+      "detail": "actual=200 expected=200"
+    },
+    {
+      "check": "2b. latest bars HTTP 200",
+      "passed": true,
+      "detail": "actual=200 expected=200"
+    },
+    {
+      "check": "3. latest cutoff is deterministic",
+      "passed": true,
+      "detail": "actual='2026-12-01T00:00:00Z' expected='2026-12-01T00:00:00Z'"
+    },
+    {
+      "check": "3b. latest evaluation bar closes at cutoff",
+      "passed": true,
+      "detail": "actual='2026-12-01T00:00:00Z' expected='2026-12-01T00:00:00Z'"
+    },
+    {
+      "check": "3c. latest provider",
+      "passed": true,
+      "detail": "actual='dukascopy' expected='dukascopy'"
+    },
+    {
+      "check": "3d. latest state locked",
+      "passed": true,
+      "detail": "actual='LOCKED' expected='LOCKED'"
+    },
+    {
+      "check": "3e. latest missing windows none",
+      "passed": true,
+      "detail": "actual=0 expected=0"
+    },
+    {
+      "check": "4. latest bars are completed by cutoff and end at evaluation bar",
+      "passed": true,
+      "detail": "count=500"
+    },
+    {
+      "check": "4b. latest DOM cutoff",
+      "passed": true,
+      "detail": "actual='2026-12-01T00:00:00Z' expected='2026-12-01T00:00:00Z'"
+    },
+    {
+      "check": "4c. latest DOM state",
+      "passed": true,
+      "detail": "actual='LOCKED' expected='LOCKED'"
+    },
+    {
+      "check": "4d. latest DOM mode",
+      "passed": true,
+      "detail": "needle='LATEST' "
+    },
+    {
+      "check": "4e. latest DOM provider",
+      "passed": true,
+      "detail": "needle='dukascopy' "
+    },
+    {
+      "check": "4f. visible chart state bars capped by cutoff",
+      "passed": true,
+      "detail": "{'count': 500, 'first': '2026-10-30T01:00:00Z', 'last': '2026-11-30T23:00:00Z', 'max_close': '2026-12-01T00:00:00Z', 'last_close': '2026-12-01T00:00:00Z'}"
+    },
+    {
+      "check": "5. chart canvas rendered pixels",
+      "passed": true,
+      "detail": "canvas_px=53974"
+    },
+    {
+      "check": "6. normal scenario structure HTTP 200",
+      "passed": true,
+      "detail": "actual=200 expected=200"
+    },
+    {
+      "check": "6b. normal scenario bars HTTP 200",
+      "passed": true,
+      "detail": "actual=200 expected=200"
+    },
+    {
+      "check": "7. normal cutoff",
+      "passed": true,
+      "detail": "actual='2026-11-30T23:00:00Z' expected='2026-11-30T23:00:00Z'"
+    },
+    {
+      "check": "7b. normal provider",
+      "passed": true,
+      "detail": "actual='dukascopy' expected='dukascopy'"
+    },
+    {
+      "check": "7c. normal structure status",
+      "passed": true,
+      "detail": "actual='AVAILABLE' expected='AVAILABLE'"
+    },
+    {
+      "check": "7d. normal aggregate state",
+      "passed": true,
+      "detail": "actual='LOCKED' expected='LOCKED'"
+    },
+    {
+      "check": "7e. normal evaluation bar open",
+      "passed": true,
+      "detail": "actual='2026-11-30T21:00:00Z' expected='2026-11-30T21:00:00Z'"
+    },
+    {
+      "check": "7f. normal evaluation bar close",
+      "passed": true,
+      "detail": "actual='2026-11-30T22:00:00Z' expected='2026-11-30T22:00:00Z'"
+    },
+    {
+      "check": "7g. normal evaluation bar close value",
+      "passed": true,
+      "detail": "actual='3627.08' expected='3627.08'"
+    },
+    {
+      "check": "7h. normal missing windows",
+      "passed": true,
+      "detail": "actual=[] expected=[]"
+    },
+    {
+      "check": "8. normal L1 status",
+      "passed": true,
+      "detail": "actual='LOCKED' expected='LOCKED'"
+    },
+    {
+      "check": "8b. normal L1 session",
+      "passed": true,
+      "detail": "actual='2026-11-30' expected='2026-11-30'"
+    },
+    {
+      "check": "8c. normal L1 range",
+      "passed": true,
+      "detail": "actual={'high': '3704.34', 'low': '3646.44', 'mid': '3675.39', 'size': '57.90'} expected={'high': '3704.34', 'low': '3646.44', 'mid': '3675.39', 'size': '57.90'}"
+    },
+    {
+      "check": "8d. normal L1 tier",
+      "passed": true,
+      "detail": "actual='L1-T2' expected='L1-T2'"
+    },
+    {
+      "check": "8e. normal L1 relative state",
+      "passed": true,
+      "detail": "actual='NORMAL' expected='NORMAL'"
+    },
+    {
+      "check": "8f. normal L1 relative ratio",
+      "passed": true,
+      "detail": "actual='0.89' expected='0.89'"
+    },
+    {
+      "check": "8g. normal L1 lookback complete",
+      "passed": true,
+      "detail": "actual=True expected=True"
+    },
+    {
+      "check": "8h. normal L1 slots",
+      "passed": true,
+      "detail": "actual=(8, 8) expected=(8, 8)"
+    },
+    {
+      "check": "9. normal L2 status",
+      "passed": true,
+      "detail": "actual='LOCKED' expected='LOCKED'"
+    },
+    {
+      "check": "9b. normal L2 week",
+      "passed": true,
+      "detail": "actual='2026-11-30' expected='2026-11-30'"
+    },
+    {
+      "check": "9c. normal L2 Monday Range",
+      "passed": true,
+      "detail": "actual=('3608.44', '3704.34', '95.90', '3656.39', 'LOCKED', True, 'W-T3', 23, 23, 23, 23, 0) expected=('3608.44', '3704.34', '95.90', '3656.39', 'LOCKED', True, 'W-T3', 23, 23, 23, 23, 0)"
+    },
+    {
+      "check": "9d. normal L2 tier",
+      "passed": true,
+      "detail": "actual='W-T3' expected='W-T3'"
+    },
+    {
+      "check": "9e. normal L2 pace",
+      "passed": true,
+      "detail": "actual='NORMAL' expected='NORMAL'"
+    },
+    {
+      "check": "9f. normal L2 consumption",
+      "passed": true,
+      "detail": "actual='0.43' expected='0.43'"
+    },
+    {
+      "check": "9g. normal L2 median",
+      "passed": true,
+      "detail": "actual='221.80' expected='221.80'"
+    },
+    {
+      "check": "9h. normal L2 lookback weeks",
+      "passed": true,
+      "detail": "actual=26 expected=26"
+    },
+    {
+      "check": "9i. normal L2 lookback complete",
+      "passed": true,
+      "detail": "actual=True expected=True"
+    },
+    {
+      "check": "9j. normal L2 Tuesday path building",
+      "passed": true,
+      "detail": "actual='BUILDING' expected='BUILDING'"
+    },
+    {
+      "check": "9l. normal Monday London Range stays unavailable canonical gap",
+      "passed": true,
+      "detail": "{'status': 'UNAVAILABLE', 'reason': 'CANONICAL_GAP_LONDON_MLR', 'note': 'Monday London Range has no canonical bounds (GAP-2); Monday Range is not substituted for it.'}"
+    },
+    {
+      "check": "10. normal L3 status",
+      "passed": true,
+      "detail": "actual='LOCKED' expected='LOCKED'"
+    },
+    {
+      "check": "10b. normal L3 seed",
+      "passed": true,
+      "detail": "actual={'status': 'LOCKED', 'direction': 'BEAR', 'range': '122.08', 'directional_edge': '4103.81', 'break_triggered': True, 'reload_triggered': True} expected={'status': 'LOCKED', 'direction': 'BEAR', 'range': '122.08', 'directional_edge': '4103.81', 'break_triggered': True, 'reload_triggered': True}"
+    },
+    {
+      "check": "10c. normal L3 M1",
+      "passed": true,
+      "detail": "actual={'status': 'LOCKED', 'direction': 'BEAR', 'range': '355.91', 'high': '4225.89', 'low': '3869.98'} expected={'status': 'LOCKED', 'direction': 'BEAR', 'range': '355.91', 'high': '4225.89', 'low': '3869.98'}"
+    },
+    {
+      "check": "10d. normal L3 rekey",
+      "passed": true,
+      "detail": "actual={'state': 'CONFIRMED', 'source_state': 'L3.SEED_RELOAD'} expected={'state': 'CONFIRMED', 'source_state': 'L3.SEED_RELOAD'}"
+    },
+    {
+      "check": "10e. normal L3 setup",
+      "passed": true,
+      "detail": "actual='M2 SHAPING' expected='M2 SHAPING'"
+    },
+    {
+      "check": "10f. normal L3 status label",
+      "passed": true,
+      "detail": "actual='TRACK M1 GEOMETRY' expected='TRACK M1 GEOMETRY'"
+    },
+    {
+      "check": "11. normal structural level count",
+      "passed": true,
+      "detail": "actual=38 expected=38"
+    },
+    {
+      "check": "11b. normal key structural level values",
+      "passed": true,
+      "detail": "{'L1.ASIAN_HIGH': '3704.34', 'L1.ASIAN_MID': '3675.39', 'L1.ASIAN_LOW': '3646.44', 'L2.MR_HIGH': '3704.34', 'L2.MR_MID': '3656.39', 'L2.MR_LOW': '3608.44', 'L3.M1_25': '3958.96', 'L3.M1_50': '4047.94', 'L3.M1_68': '4112.00', 'L3.M1_80': '4154.71', 'L3.M1_100': '4225.89', 'L3.M1_132': '4339.78'}"
+    },
+    {
+      "check": "12. normal visible bars completed by cutoff",
+      "passed": true,
+      "detail": "api_count=500 state={'count': 500, 'first': '2026-10-30T00:00:00Z', 'last': '2026-11-30T21:00:00Z', 'max_close': '2026-11-30T22:00:00Z', 'last_close': '2026-11-30T22:00:00Z'}"
+    },
+    {
+      "check": "13. normal DOM replay cutoff",
+      "passed": true,
+      "detail": "actual='2026-11-30T23:00:00Z' expected='2026-11-30T23:00:00Z'"
+    },
+    {
+      "check": "13b. normal DOM state",
+      "passed": true,
+      "detail": "actual='LOCKED' expected='LOCKED'"
+    },
+    {
+      "check": "13c. normal DOM provider",
+      "passed": true,
+      "detail": "actual='dukascopy' expected='dukascopy'"
+    },
+    {
+      "check": "13d. normal DOM layer statuses",
+      "passed": true,
+      "detail": "needle='L1 LOCKED · L2 LOCKED · L3 LOCKED' "
+    },
+    {
+      "check": "13e. normal DOM mode",
+      "passed": true,
+      "detail": "needle='REPLAY' "
+    },
+    {
+      "check": "13f. normal DOM visibility of provider and coverage",
+      "passed": true,
+      "detail": "provider dukascopy · available dukascopy · window 2025-11-02 23:00:00 UTC → 2026-11-30 21:00:00 UTC · eval 2026-11-30 21:00:00 UTC · next 2026-12-01 00:00:00 UTC · stale no · missing windows 0"
+    },
+    {
+      "check": "14. normal chart overlay shows shared replay cursor and identity",
+      "passed": true,
+      "detail": "\n    \n      Shared replay cursor and provider coverage\n      \n        instrumentXAUUSD\n        timeframeH1\n        bars served500\n        providerdukascopy\n        available providersdukascopy\n        replay cutoff2026-11-30 23:00:00 UTC (2026-11-30T23:00:00Z)\n        replay modeREPLAY (selected cutoff)\n        evaluation bar2026-11-30T21:00:00Z → 2026-11-30T22:00:00Z\n        structure stateLOCKED"
+    },
+    {
+      "check": "15. normal structure DOM contains 3646.44",
+      "passed": true,
+      "detail": "needle='3646.44' "
+    },
+    {
+      "check": "15. normal structure DOM contains 3704.34",
+      "passed": true,
+      "detail": "needle='3704.34' "
+    },
+    {
+      "check": "15. normal structure DOM contains 57.90",
+      "passed": true,
+      "detail": "needle='57.90' "
+    },
+    {
+      "check": "15. normal structure DOM contains L1-T2",
+      "passed": true,
+      "detail": "needle='L1-T2' "
+    },
+    {
+      "check": "15. normal structure DOM contains NORMAL",
+      "passed": true,
+      "detail": "needle='NORMAL' "
+    },
+    {
+      "check": "15. normal structure DOM contains 3608.44",
+      "passed": true,
+      "detail": "needle='3608.44' "
+    },
+    {
+      "check": "15. normal structure DOM contains 95.90",
+      "passed": true,
+      "detail": "needle='95.90' "
+    },
+    {
+      "check": "15. normal structure DOM contains W-T3",
+      "passed": true,
+      "detail": "needle='W-T3' "
+    },
+    {
+      "check": "15. normal structure DOM contains 0.43x",
+      "passed": true,
+      "detail": "needle='0.43x' "
+    },
+    {
+      "check": "15. normal structure DOM contains 26/26 complete=true",
+      "passed": true,
+      "detail": "needle='26/26 complete=true' "
+    },
+    {
+      "check": "15. normal structure DOM contains BUILDING",
+      "passed": true,
+      "detail": "needle='BUILDING' "
+    },
+    {
+      "check": "15. normal structure DOM contains 3958.96",
+      "passed": true,
+      "detail": "needle='3958.96' "
+    },
+    {
+      "check": "15. normal structure DOM contains 4047.94",
+      "passed": true,
+      "detail": "needle='4047.94' "
+    },
+    {
+      "check": "15. normal structure DOM contains 4112.00",
+      "passed": true,
+      "detail": "needle='4112.00' "
+    },
+    {
+      "check": "15. normal structure DOM contains 4225.89",
+      "passed": true,
+      "detail": "needle='4225.89' "
+    },
+    {
+      "check": "15. normal structure DOM contains 4339.78",
+      "passed": true,
+      "detail": "needle='4339.78' "
+    },
+    {
+      "check": "15. normal structure DOM contains CONFIRMED",
+      "passed": true,
+      "detail": "needle='CONFIRMED' "
+    },
+    {
+      "check": "15. normal structure DOM contains L3.SEED_RELOAD",
+      "passed": true,
+      "detail": "needle='L3.SEED_RELOAD' "
+    },
+    {
+      "check": "15. normal structure DOM contains M2 SHAPING",
+      "passed": true,
+      "detail": "needle='M2 SHAPING' "
+    },
+    {
+      "check": "15. normal structure DOM contains TRACK M1 GEOMETRY",
+      "passed": true,
+      "detail": "needle='TRACK M1 GEOMETRY' "
+    },
+    {
+      "check": "15. normal structure DOM contains Monday London Range",
+      "passed": true,
+      "detail": "needle='Monday London Range' "
+    },
+    {
+      "check": "15. normal structure DOM contains UNAVAILABLE",
+      "passed": true,
+      "detail": "needle='UNAVAILABLE' "
+    },
+    {
+      "check": "15. normal structure DOM contains GAP-2",
+      "passed": true,
+      "detail": "needle='GAP-2' "
+    },
+    {
+      "check": "16. normal DOM inspectable level count",
+      "passed": true,
+      "detail": "actual=38 expected=38"
+    },
+    {
+      "check": "16b. normal DOM level prices match API",
+      "passed": true,
+      "detail": "{'L1.ASIAN_HIGH': '3704.34', 'L1.ASIAN_MID': '3675.39', 'L1.ASIAN_LOW': '3646.44', 'L2.MR_HIGH': '3704.34', 'L2.MR_MID': '3656.39', 'L2.MR_LOW': '3608.44', 'L3.M1_25': '3958.96', 'L3.M1_50': '4047.94', 'L3.M1_68': '4112.00', 'L3.M1_80': '4154.71', 'L3.M1_100': '4225.89', 'L3.M1_132': '4339.78'}"
+    },
+    {
+      "check": "16c. structural level exposes inspectable label and price",
+      "passed": true,
+      "detail": "L3.M1_68 · L3 · M1 68% = 4112.00"
+    },
+    {
+      "check": "17. L1 layer toggle hides L1 levels",
+      "passed": true,
+      "detail": "actual=33 expected=33"
+    },
+    {
+      "check": "17b. L2 layer toggle hides L2 levels",
+      "passed": true,
+      "detail": "actual=26 expected=26"
+    },
+    {
+      "check": "17c. layers restore all levels",
+      "passed": true,
+      "detail": "actual=38 expected=38"
+    },
+    {
+      "check": "18. chart panning changes viewport offset only",
+      "passed": true,
+      "detail": "offset 440 -> 431 cutoff=2026-11-30T23:00:00Z"
+    },
+    {
+      "check": "18b. Reset pan restores latest viewport without changing replay",
+      "passed": true,
+      "detail": "offset=440 cutoff=2026-11-30T23:00:00Z"
+    },
+    {
+      "check": "18c. crosshair inspection reports candle values",
+      "passed": true,
+      "detail": "2026-11-27 12:00:00 UTC · O 3673.54 H 3674.13 L 3662.94 C 3669.35 V 3.84441"
+    },
+    {
+      "check": "19. Ask shares selected replay cutoff and provider",
+      "passed": true,
+      "detail": "historical state context: XAUUSD @ 2026-11-30T23:00:00Z · provider dukascopy · replay"
+    },
+    {
+      "check": "20. normal Ask Asian HTTP 200",
+      "passed": true,
+      "detail": "actual=200 expected=200"
+    },
+    {
+      "check": "20b. normal Ask Asian request context",
+      "passed": true,
+      "detail": "actual=('XAUUSD', 'dukascopy', '2026-11-30T23:00:00Z') expected=('XAUUSD', 'dukascopy', '2026-11-30T23:00:00Z')"
+    },
+    {
+      "check": "20c. normal Ask Asian is answer with observed historical metadata",
+      "passed": true,
+      "detail": "outcome=ANSWER meta={'contract': 'BA60_HISTORICAL_ASK_V1', 'state_kind': 'OBSERVED_HISTORICAL_STATE', 'statistics_policy': 'UNRATIFIED_STATISTICS_NOT_PROMOTED', 'capability': 'asian_range', 'instrument_id': 'XAUUSD', 'provider': 'dukascopy', 'available_providers': ['dukascopy'], 'cutoff': '2026-11-30T23:00:00Z', 'evaluation_bar': {'open_time': '2026-11-30T21:00:00Z', 'close_time': '2026-11-30T22:00:00Z', 'close': '3627.08', 'bars_in_window': 4899, 'first_bar': '2025-11-02T23:00:00Z', 'first_bar_close': '2025-11-03T00:00:00Z', 'provider': 'dukascopy'}, 'structure_status': 'AVAILABLE', 'structure_state': 'LOCKED', 'layer_statuses': {'L1': 'LOCKED', 'L2': 'LOCKED', 'L3': 'LOCKED'}, 'missing_required_windows': [], 'model_ids': ['MOD.XAU.GAME.L1_L2_L3.V1', 'XAU.GAME.L1_L2_L3.V1'], 'canonical_model_id': 'MOD.XAU.GAME.L1_L2_L3.V1', 'unprefixed_model_id': 'XAU.GAME.L1_L2_L3.V1', 'context': {'as_of_requested': '2026-11-30T23:00:00Z', 'provider_requested': 'dukascopy', 'instrument_id': 'XAUUSD'}, 'facts_capability': 'asian_range'}"
+    },
+    {
+      "check": "20d. normal Ask Asian reports actual locked values",
+      "passed": true,
+      "detail": "At cutoff 2026-11-30T23:00:00Z, the L1 Asian session 2026-11-30 is LOCKED: range 3646.44–3704.34 (size 57.90, mid 3675.39), tier L1-T2, relative state NORMAL."
+    },
+    {
+      "check": "20e. normal Ask Asian carries model, data and Pine citations",
+      "passed": true,
+      "detail": "['MOD.XAU.GAME.L1_L2_L3.V1', 'XAU.GAME.L1_L2_L3.V1', 'corpus/models/xau/CEREBUS_XAU_FINAL_MODEL_FREEZE_V1.md', 'corpus/indicators/xau/CEREBUS_XAU_L1_L2_L3_FINAL_V1.pine', 'corpus/canonical/models/XAU_GAME_L1_L2_L3_MODEL_CARD_V1.md', 'corpus/canonical/setups/XAU_QUARTER_ZONE_OPERATOR_CARD_V1.md', 'OBS:XAUUSD:H1:dukascopy']"
+    },
+    {
+      "check": "20f. normal Ask Asian DOM shows values, cutoff and unratified statistics",
+      "passed": true,
+      "detail": "\n    VALIDATED HISTORICAL-STATE ANSWER\n    inference: deterministic-offline\n    observed state · cutoff 2026-11-30T23:00:00Z · dukascopy\n    statistics: unratified / not promoted\n    \n    request_id: fg-ui-1798640668713\n  \n      \n        L1 Asian range (locked)\n        session 2026-11-30 · low 3646.44 · high 3704.34 · size 57.90 · mid 3675.39tier L1-T2 · relative NORMAL (lookback 20/20 complete=true)frozen Pine interface state: STANDARD BREATH / MID RESIST → AR LOW\n      Claims\n      \n        \n "
+    },
+    {
+      "check": "21. normal Ask weekly tier reports W-T3 and locked Monday Range values",
+      "passed": true,
+      "detail": "At cutoff 2026-11-30T23:00:00Z, the L2 weekly tier for week 2026-11-30 is W-T3 (Monday Range 3608.44–3704.34, size 95.90, LOCKED). Weekly pace is NORMAL against a 26-week median of 221.80."
+    },
+    {
+      "check": "22. normal Ask structural levels reports 38 levels with actual prices",
+      "passed": true,
+      "detail": "At cutoff 2026-11-30T23:00:00Z, 38 structural levels are available from the complete required windows (L1 5, L2 7, L3 26)."
+    },
+    {
+      "check": "23. normal Ask model conditions reports actual satisfied frozen conditions",
+      "passed": true,
+      "detail": "At cutoff 2026-11-30T23:00:00Z, 7 frozen model condition(s) are satisfied: Asian session LOCKED (L1); Monday Range LOCKED (L2); D1-D3 seed LOCKED (L3); M1 Seed Break triggered (L3); M1 Seed Reload triggered (L3); D2-D11 quarter prior LOCKED (L3); Full M1 LOCKED (L3)."
+    },
+    {
+      "check": "24. intelligence workspace uses shared cutoff/provider and shows actual values",
+      "passed": true,
+      "detail": "requests=['http://127.0.0.1:8443/forge/v1/markets/XAUUSD/structure?provider=dukascopy&as_of=2026-11-30T23%3A00%3A00Z']"
+    },
+    {
+      "check": "25. model workspace resolves snapshot at shared cutoff and aliases",
+      "passed": true,
+      "detail": "snapshot_requests=['http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD&as_of=2026-11-30T23%3A00%3A00Z'] context=replay: 2026-11-30T23:00:00Z · dukascopy"
+    },
+    {
+      "check": "26.architecture BA-59 research ANSWER with claims and citations preserved",
+      "passed": true,
+      "detail": "outcome=ANSWER claims=11 citations=7 route=ask-cerebus-offline"
+    },
+    {
+      "check": "26.seed BA-59 research ANSWER with claims and citations preserved",
+      "passed": true,
+      "detail": "outcome=ANSWER claims=11 citations=7 route=ask-cerebus-offline"
+    },
+    {
+      "check": "26.promotion BA-59 research ANSWER with claims and citations preserved",
+      "passed": true,
+      "detail": "outcome=ANSWER claims=10 citations=7 route=ask-cerebus-offline"
+    },
+    {
+      "check": "26.tuesday BA-59 research ANSWER with claims and citations preserved",
+      "passed": true,
+      "detail": "outcome=ANSWER claims=11 citations=7 route=ask-cerebus-offline"
+    },
+    {
+      "check": "26.quarter_zone BA-59 research ANSWER with claims and citations preserved",
+      "passed": true,
+      "detail": "outcome=ANSWER claims=11 citations=7 route=ask-cerebus-offline"
+    },
+    {
+      "check": "26.parked BA-59 research ANSWER with claims and citations preserved",
+      "passed": true,
+      "detail": "outcome=ANSWER claims=11 citations=7 route=ask-cerebus-offline"
+    },
+    {
+      "check": "27. normal replay cursor previous cutoff",
+      "passed": true,
+      "detail": "actual='2026-11-30T21:00:00Z' expected='2026-11-30T21:00:00Z'"
+    },
+    {
+      "check": "27b. normal replay cursor next cutoff",
+      "passed": true,
+      "detail": "actual='2026-12-01T00:00:00Z' expected='2026-12-01T00:00:00Z'"
+    },
+    {
+      "check": "28. Back recalculates an earlier evaluation without future Monday Range lock",
+      "passed": true,
+      "detail": "state=BUILDING l2=BUILDING mr={'canonical_name': 'Monday Range', 'window': 'Sunday 17:00 → Monday 17:00 America/New_York', 'status': 'BUILDING', 'week_key': '2026-11-30', 'high': '3704.34', 'low': '3608.44', 'mid': '3656.39', 'size': '95.90', 'locked': False, 'tier': None, 'completeness': {'expected_slots': 23, 'present_slots': 22, 'missing_slots': 1, 'complete': False, 'missing_slot_samples': ['2026-11-30T21:00:00Z']}, 'observed_mr_slots': 22, 'expected_mr_slots': 23}"
+    },
+    {
+      "check": "28b. Back DOM shows BUILDING Monday Range, not the later locked tier",
+      "passed": true,
+      "detail": "\n    \n      Gold historical evaluation BUILDING\n      \n        contractBA60_GOLD_STRUCTURE_V1\n        cutoff2026-11-30T21:00:00Z\n        evaluation bar2026-11-30T20:00:00Z → 2026-11-30T21:00:00Z (close 3625.47)\n        providerdukascopy · available dukascopy\n        bars in window4898\n        replay modeREPLAY (selected cutoff)\n        data qualitystale=false · missing required windows=0\n      \n      No missing required H1 window was detected at this cutoff.\n      Recorded dukascopy H1 bars; imp"
+    },
+    {
+      "check": "28c. Back visible bars are capped at the earlier cutoff",
+      "passed": true,
+      "detail": "count=500 state={'count': 500, 'first': '2026-10-29T23:00:00Z', 'last': '2026-11-30T20:00:00Z', 'max_close': '2026-11-30T21:00:00Z', 'last_close': '2026-11-30T21:00:00Z'}"
+    },
+    {
+      "check": "29. Back cursor next is 22:00Z",
+      "passed": true,
+      "detail": "actual='2026-11-30T22:00:00Z' expected='2026-11-30T22:00:00Z'"
+    },
+    {
+      "check": "29b. Forward completes Monday Range and locks W-T3 at 22:00Z",
+      "passed": true,
+      "detail": "state=LOCKED l2=LOCKED mr={'canonical_name': 'Monday Range', 'window': 'Sunday 17:00 → Monday 17:00 America/New_York', 'status': 'LOCKED', 'week_key': '2026-11-30', 'high': '3704.34', 'low': '3608.44', 'mid': '3656.39', 'size': '95.90', 'locked': True, 'tier': 'W-T3', 'completeness': {'expected_slots': 23, 'present_slots': 23, 'missing_slots': 0, 'complete': True, 'missing_slot_samples': []}, 'observed_mr_slots': 23, 'expected_mr_slots': 23}"
+    },
+    {
+      "check": "30. Forward cursor next is 2026-12-01T00:00Z",
+      "passed": true,
+      "detail": "actual='2026-12-01T00:00:00Z' expected='2026-12-01T00:00:00Z'"
+    },
+    {
+      "check": "30b. Forward to latest bar cutoff keeps locked evaluation",
+      "passed": true,
+      "detail": "cutoff=2026-12-01T00:00:00Z state=LOCKED"
+    },
+    {
+      "check": "31. Latest/Reset returns to unrequested latest recorded cutoff",
+      "passed": true,
+      "detail": "cutoff=2026-12-01T00:00:00Z mode=cutoff 2026-12-01T00:00:00Z · LATEST · state LOCKED · L1 LOCKED · L2 LOCKED · L3 LOCKED ok=True snap={'count': 500, 'first': '2026-10-30T01:00:00Z', 'last': '2026-11-30T23:00:00Z', 'max_close': '2026-12-01T00:00:00Z', 'last_close': '2026-12-01T00:00:00Z'} inspect='crosshair: move over the chart'"
+    },
+    {
+      "check": "32. rekey scenario structure HTTP 200",
+      "passed": true,
+      "detail": "actual=200 expected=200"
+    },
+    {
+      "check": "32b. rekey scenario bars HTTP 200",
+      "passed": true,
+      "detail": "actual=200 expected=200"
+    },
+    {
+      "check": "32c. rekey cutoff",
+      "passed": true,
+      "detail": "actual='2026-10-07T23:00:00Z' expected='2026-10-07T23:00:00Z'"
+    },
+    {
+      "check": "32d. rekey provider",
+      "passed": true,
+      "detail": "actual='dukascopy' expected='dukascopy'"
+    },
+    {
+      "check": "32e. rekey state",
+      "passed": true,
+      "detail": "actual='LOCKED' expected='LOCKED'"
+    },
+    {
+      "check": "32f. rekey evaluation bar",
+      "passed": true,
+      "detail": "actual=('2026-10-07T22:00:00Z', '2026-10-07T23:00:00Z', '4106.26') expected=('2026-10-07T22:00:00Z', '2026-10-07T23:00:00Z', '4106.26')"
+    },
+    {
+      "check": "32g. rekey missing windows",
+      "passed": true,
+      "detail": "actual=[] expected=[]"
+    },
+    {
+      "check": "33. rekey L1 values",
+      "passed": true,
+      "detail": "actual=('LOCKED', '2026-10-07', 'L1-T2', 'NORMAL', '4126.69', '4169.89', '43.20') expected=('LOCKED', '2026-10-07', 'L1-T2', 'NORMAL', '4126.69', '4169.89', '43.20')"
+    },
+    {
+      "check": "33b. rekey L2 values",
+      "passed": true,
+      "detail": "actual=('LOCKED', '2026-10-05', 'W-T2', 'NORMAL', '4122.97', '4170.14', '47.17', '4146.56', 'LOCKED', True, 'LONG PATH') expected=('LOCKED', '2026-10-05', 'W-T2', 'NORMAL', '4122.97', '4170.14', '47.17', '4146.56', 'LOCKED', True, 'LONG PATH')"
+    },
+    {
+      "check": "34. rekey L3 developing seed-break state",
+      "passed": true,
+      "detail": "actual=('LOCKED', 'LOCKED', 'BEAR', '122.08', '4103.81', True, False, 'DEVELOPING', 'L3.SEED_BREAK', 'M1 SEED BREAK', 'ACTIVE', 'BUILDING') expected=('LOCKED', 'LOCKED', 'BEAR', '122.08', '4103.81', True, False, 'DEVELOPING', 'L3.SEED_BREAK', 'M1 SEED BREAK', 'ACTIVE', 'BUILDING')"
+    },
+    {
+      "check": "35. rekey level count has no M1 levels",
+      "passed": true,
+      "detail": "actual=19 expected=19"
+    },
+    {
+      "check": "35b. rekey key level values",
+      "passed": true,
+      "detail": "actual={'L1.ASIAN_HIGH': '4169.89', 'L1.ASIAN_MID': '4148.29', 'L1.ASIAN_LOW': '4126.69', 'L2.MR_HIGH': '4170.14', 'L2.MR_MID': '4146.56', 'L2.MR_LOW': '4122.97', 'L3.SEED_25': '4134.33', 'L3.SEED_50': '4164.85'} expected={'L1.ASIAN_HIGH': '4169.89', 'L1.ASIAN_MID': '4148.29', 'L1.ASIAN_LOW': '4126.69', 'L2.MR_HIGH': '4170.14', 'L2.MR_MID': '4146.56', 'L2.MR_LOW': '4122.97', 'L3.SEED_25': '4134.33', 'L3.SEED_50': '4164.85'}"
+    },
+    {
+      "check": "36. rekey visible bars complete by cutoff",
+      "passed": true,
+      "detail": "count=500 state={'count': 500, 'first': '2026-09-08T05:00:00Z', 'last': '2026-10-07T22:00:00Z', 'max_close': '2026-10-07T23:00:00Z', 'last_close': '2026-10-07T23:00:00Z'}"
+    },
+    {
+      "check": "36b. rekey DOM shows developing rekey and actual values",
+      "passed": true,
+      "detail": "\n    \n      Gold historical evaluation LOCKED\n      \n        contractBA60_GOLD_STRUCTURE_V1\n        cutoff2026-10-07T23:00:00Z\n        evaluation bar2026-10-07T22:00:00Z → 2026-10-07T23:00:00Z (close 4106.26)\n        providerdukascopy · available dukascopy\n        bars in window4030\n        replay modeREPLAY (selected cutoff)\n        data qualitystale=false · missing required windows=0\n      \n      No missing required H1 window was detected at this cutoff.\n      Recorded dukascopy H1 bars; imported window 2025-11-02T23:00:00Z .. 2026-10-07T22:00:00Z; cutoff 2026-10-07T23:00:00Z.\n    \n    \n    "
+    },
+    {
+      "check": "37. rekey DOM level rows",
+      "passed": true,
+      "detail": "actual=19 expected=19"
+    },
+    {
+      "check": "37b. replay change clears the previous cutoff crosshair readout",
+      "passed": true,
+      "detail": "crosshair: move over the chart"
+    },
+    {
+      "check": "38. rekey intelligence workspace shares developing rekey and actual values",
+      "passed": true,
+      "detail": "\n    \n    \n      Shared replay context · historical Gold state at selected cutoff REPLAY\n      \n        replay cutoff2026-10-07T23:00:00Z\n        providerdukascopy\n        available providersdukascopy\n        structure statusLOCKED · L1 LOCKED · L2 LOCKED · L3 LOCKED\n        evaluation bar2026-10-07T22:00:00Z → 2026-10-07T23:00:00Z\n        L1 Asian range4126.69 – 4169.89 · tier L1-T2 · LOCKED\n        L2 weekly tierW-T2 · Monday Range LOCKED · LOCKED\n        L3 rekey / seedrekey DEVELOPING · seed LOCKED · LOCKED\n        missing required windows0\n      \n      Historical values are computed from "
+    },
+    {
+      "check": "39. rekey Ask distinguishes developing from confirmed with actual evidence",
+      "passed": true,
+      "detail": "Rekey state at cutoff 2026-10-07T23:00:00Z is DEVELOPING, not confirmed. Basis: M1 Seed Break triggered; reload visit/recovery has not completed."
+    },
+    {
+      "check": "40. incomplete scenario structure HTTP 200",
+      "passed": true,
+      "detail": "actual=200 expected=200"
+    },
+    {
+      "check": "40b. incomplete scenario bars HTTP 200",
+      "passed": true,
+      "detail": "actual=200 expected=200"
+    },
+    {
+      "check": "40c. incomplete cutoff",
+      "passed": true,
+      "detail": "actual='2026-01-15T20:00:00Z' expected='2026-01-15T20:00:00Z'"
+    },
+    {
+      "check": "40d. incomplete provider",
+      "passed": true,
+      "detail": "actual='dukascopy' expected='dukascopy'"
+    },
+    {
+      "check": "40e. incomplete structure status",
+      "passed": true,
+      "detail": "actual='AVAILABLE' expected='AVAILABLE'"
+    },
+    {
+      "check": "40f. incomplete aggregate state",
+      "passed": true,
+      "detail": "actual='INCOMPLETE' expected='INCOMPLETE'"
+    },
+    {
+      "check": "40g. incomplete evaluation bar",
+      "passed": true,
+      "detail": "actual=('2026-01-15T19:00:00Z', '2026-01-15T20:00:00Z', '4615.64') expected=('2026-01-15T19:00:00Z', '2026-01-15T20:00:00Z', '4615.64')"
+    },
+    {
+      "check": "41. incomplete L1 layer status and reason",
+      "passed": true,
+      "detail": "actual=('INCOMPLETE', 'ASIAN_RELATIVE_LOOKBACK_INCOMPLETE') expected=('INCOMPLETE', 'ASIAN_RELATIVE_LOOKBACK_INCOMPLETE')"
+    },
+    {
+      "check": "41b. incomplete L1 observed session values",
+      "passed": true,
+      "detail": "actual=('2026-01-15', 'L1-T2', 'INCOMPLETE', False, None, '4580.82', '4617.92', '37.10') expected=('2026-01-15', 'L1-T2', 'INCOMPLETE', False, None, '4580.82', '4617.92', '37.10')"
+    },
+    {
+      "check": "41c. incomplete L1 20-session lookback gap",
+      "passed": true,
+      "detail": "actual=(10, 8, 8) expected=(10, 8, 8)"
+    },
+    {
+      "check": "42. incomplete L2 layer status and reason",
+      "passed": true,
+      "detail": "actual=('INCOMPLETE', 'WEEKLY_LOOKBACK_INCOMPLETE') expected=('INCOMPLETE', 'WEEKLY_LOOKBACK_INCOMPLETE')"
+    },
+    {
+      "check": "42b. incomplete L2 Monday Range values",
+      "passed": true,
+      "detail": "actual=('2026-01-12', 'W-T3', '4511.90', '4629.98', '118.08', '4570.94', 'LOCKED') expected=('2026-01-12', 'W-T3', '4511.90', '4629.98', '118.08', '4570.94', 'LOCKED')"
+    },
+    {
+      "check": "42c. incomplete L2 lookback not complete",
+      "passed": true,
+      "detail": "actual=(False, 'INCOMPLETE', None) expected=(False, 'INCOMPLETE', None)"
+    },
+    {
+      "check": "42d. incomplete L2 lookback weeks below 26",
+      "passed": true,
+      "detail": "actual=True expected=True"
+    },
+    {
+      "check": "43. incomplete L3 remains independently locked",
+      "passed": true,
+      "detail": "actual=('LOCKED', 'LOCKED', 'BULL', '158.66', '4468.28', True, True, 'CONFIRMED', 'L3.SEED_RELOAD', 'M1 SEED RELOAD', 'ACTIVE', 'BUILDING') expected=('LOCKED', 'LOCKED', 'BULL', '158.66', '4468.28', True, True, 'CONFIRMED', 'L3.SEED_RELOAD', 'M1 SEED RELOAD', 'ACTIVE', 'BUILDING')"
+    },
+    {
+      "check": "44. incomplete missing required windows has L1 and L2",
+      "passed": true,
+      "detail": "actual=['L1', 'L2'] expected=['L1', 'L2']"
+    },
+    {
+      "check": "44b. incomplete missing windows carry contiguous gap evidence",
+      "passed": true,
+      "detail": "L1={'layer': 'L1', 'window': '20-session Asian relative lookback', 'sessions_present': 10, 'required_sessions': 20, 'complete_sessions': 10, 'missing_session_samples': ['2025-12-18', '2025-12-19', '2025-12-22', '2025-12-23', '2025-12-24', '2025-12-26', '2025-12-29', '2025-12-30']} L2={'layer': 'L2', 'window': '26 completed weekly ranges', 'complete_weeks': 12, 'required_weeks': 26, 'prior_weeks_present': 15, 'missing_week_samples': ['2025-09-01', '2025-09-08', '2025-09-15', '2025-09-22', '2025-09-29', '2025-10-06', '2025-10-13', '2025-10-20']}"
+    },
+    {
+      "check": "44c. incomplete level count",
+      "passed": true,
+      "detail": "actual=19 expected=19"
+    },
+    {
+      "check": "44d. incomplete observed L1/L2/L3 level values",
+      "passed": true,
+      "detail": "actual={'L1.ASIAN_LOW': '4580.82', 'L1.ASIAN_HIGH': '4617.92', 'L2.MR_LOW': '4511.90', 'L2.MR_HIGH': '4629.98', 'L3.SEED_25': '4428.62', 'L3.SEED_50': '4388.95'} expected={'L1.ASIAN_LOW': '4580.82', 'L1.ASIAN_HIGH': '4617.92', 'L2.MR_LOW': '4511.90', 'L2.MR_HIGH': '4629.98', 'L3.SEED_25': '4428.62', 'L3.SEED_50': '4388.95'}"
+    },
+    {
+      "check": "45. incomplete visible bars complete by cutoff",
+      "passed": true,
+      "detail": "count=500 state={'count': 500, 'first': '2025-11-13T00:00:00Z', 'last': '2026-01-15T19:00:00Z', 'max_close': '2026-01-15T20:00:00Z', 'last_close': '2026-01-15T20:00:00Z'}"
+    },
+    {
+      "check": "45b. incomplete DOM exposes INCOMPLETE state and reasons",
+      "passed": true,
+      "detail": "status=cutoff 2026-01-15T20:00:00Z · REPLAY · state INCOMPLETE · L1 INCOMPLETE · L2 INCOMPLETE · L3 LOCKED coverage=provider dukascopy · available dukascopy · window 2025-01-01 23:00:00 UTC → 2026-01-15 19:00:00 UTC · eval 2026-01-15 19:00:00 UTC · next 2026-01-15 21:00:00 UTC · stale no · missing windows 2"
+    },
+    {
+      "check": "45c. incomplete DOM shows observed values without finalizing missing windows",
+      "passed": true,
+      "detail": "\n    \n      Gold historical evaluation INCOMPLETE\n      \n        contractBA60_GOLD_STRUCTURE_V1\n        cutoff2026-01-15T20:00:00Z\n        evaluation bar2026-01-15T19:00:00Z → 2026-01-15T20:00:00Z (close 4615.64)\n        providerdukascopy · available dukascopy\n        bars in window4106\n        replay modeREPLAY (selected cutoff)\n        data qualitystale=false · missing required windows=2\n      \n      Missing required windowsL1 · 20-session Asian relative lookback — sessions present 10/20, complete sessions 10 — missing sessions e.g. 2025-12-18, 2025-12-19, 2025-12-22, 2025-12-23L2 · 26 compl"
+    },
+    {
+      "check": "46. incomplete DOM level rows",
+      "passed": true,
+      "detail": "actual=19 expected=19"
+    },
+    {
+      "check": "47. incomplete Ask shares selected replay cutoff and provider",
+      "passed": true,
+      "detail": "historical state context: XAUUSD @ 2026-01-15T20:00:00Z · provider dukascopy · replay"
+    },
+    {
+      "check": "48. incomplete Ask Asian reports observed range and missing lookback without finalizing relative state",
+      "passed": true,
+      "detail": "At cutoff 2026-01-15T20:00:00Z, the L1 session 2026-01-15 completed 8/8 expected H1 slots and its observed Asian range is 4580.82–4617.92 (size 37.10, mid 4599.37, tier L1-T2). The L1 layer is INCOMPLETE because the required 20-session Asian relative lookback is not complete (10/20 sessions present); relative state is not finalized. The setup/action fields are the frozen Pine interface computed from the observed session and are not a trade signal. Missing required sessions include 2025-12-18, 2025-12-19, 2025-12-22, 2025-12-23."
+    },
+    {
+      "check": "49. incomplete Ask missing-data names both missing windows and reasons",
+      "passed": true,
+      "detail": "cutoff 2026-01-15T20:00:00Z · evaluation bar 2026-01-15T19:00:00Z · last bar close 2026-01-15T20:00:00Z · stale=false L1: INCOMPLETE — ASIAN_RELATIVE_LOOKBACK_INCOMPLETE L2: INCOMPLETE — WEEKLY_LOOKBACK_INCOMPLETE L3: LOCKED missing required window L1 · 20-session Asian relative lookback: sessions present 10/20, complete sessions 10 (e.g. missing sessions 2025-12-18, 2025-12-19, 2025-12-22, 2025-12-23, 2025-12-24, 2025-12-26, 2025-12-29, 2025-12-30) missing required window L2 · 26 completed weekly ranges: complete weeks 12/26 (required prior weeks present 15) (e.g. missing weeks 2025-09-01, 2025-09-08, 2025-09-15, 2025-09-22, 2025-09-29, 2025-10-06, 2025-10-13, 2025-10-20) disclosed evidence not evaluated/missing: Calculations use one recorded provider's completed H1 bars only; no intrabar"
+    },
+    {
+      "check": "50. unratified historical statistic fails closed without numbers or citations",
+      "passed": true,
+      "detail": "\n    GOVERNED REFUSAL / ERROR\n    inference: deterministic-offline\n    \n    statistics: unratified / not promoted\n    \n    request_id: fg-ui-1798640685547\n  \n      UNRATIFIED_HISTORICAL_STATISTIC\n      Historical statistics are not ratified for promotion on this path and remain distinct from observed historical runtime states; no statistic is produced.\n      \n      \n    "
+    },
+    {
+      "check": "51. unsupported historical question fails closed with explanation",
+      "passed": true,
+      "detail": "\n    GOVERNED REFUSAL / ERROR\n    inference: deterministic-offline\n    \n    statistics: unratified / not promoted\n    \n    request_id: fg-ui-1798640685796\n  \n      UNSUPPORTED_HISTORICAL_STATE_QUESTION\n      Only six historical-state capabilities are supported: Asian range, weekly tier, structural levels, satisfied model conditions, rekey state and missing data/evidence.\n      \n      \n    "
+    },
+    {
+      "check": "52. no unexpected browser console errors",
+      "passed": true,
+      "detail": "errors=[] expected_snapshot_404s=12"
+    },
+    {
+      "check": "53. no unexpected HTTP 4xx/5xx responses during acceptance",
+      "passed": true,
+      "detail": "failures=[] expected_snapshot_404s=['http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD&as_of=2026-11-30T23%3A00%3A00Z', 'http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD&as_of=2026-11-30T23%3A00%3A00Z', 'http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD&as_of=2026-11-30T23%3A00%3A00Z']"
+    },
+    {
+      "check": "54. model snapshot 404 is explicitly explained and not silently substituted",
+      "passed": true,
+      "detail": "snapshot_404_count=12 detail_has_resolution=True"
+    }
+  ],
+  "screenshots": [
+    "C:\\Users\\wifik\\Desktop\\larger-lab\\cerebus-trader\\implementation\\forge\\book_v\\private_release_candidate_1\\ba60_screenshots\\00_latest_baseline.png",
+    "C:\\Users\\wifik\\Desktop\\larger-lab\\cerebus-trader\\implementation\\forge\\book_v\\private_release_candidate_1\\ba60_screenshots\\01_normal_chart_2026-11-30.png",
+    "C:\\Users\\wifik\\Desktop\\larger-lab\\cerebus-trader\\implementation\\forge\\book_v\\private_release_candidate_1\\ba60_screenshots\\02_normal_ask_asian_range.png",
+    "C:\\Users\\wifik\\Desktop\\larger-lab\\cerebus-trader\\implementation\\forge\\book_v\\private_release_candidate_1\\ba60_screenshots\\03_normal_intelligence_shared_context.png",
+    "C:\\Users\\wifik\\Desktop\\larger-lab\\cerebus-trader\\implementation\\forge\\book_v\\private_release_candidate_1\\ba60_screenshots\\04_normal_model_shared_context.png",
+    "C:\\Users\\wifik\\Desktop\\larger-lab\\cerebus-trader\\implementation\\forge\\book_v\\private_release_candidate_1\\ba60_screenshots\\05_normal_back_building_21z.png",
+    "C:\\Users\\wifik\\Desktop\\larger-lab\\cerebus-trader\\implementation\\forge\\book_v\\private_release_candidate_1\\ba60_screenshots\\06_rekey_chart_2026-10-07.png",
+    "C:\\Users\\wifik\\Desktop\\larger-lab\\cerebus-trader\\implementation\\forge\\book_v\\private_release_candidate_1\\ba60_screenshots\\07_rekey_intelligence_shared_context.png",
+    "C:\\Users\\wifik\\Desktop\\larger-lab\\cerebus-trader\\implementation\\forge\\book_v\\private_release_candidate_1\\ba60_screenshots\\08_rekey_ask_rekey_state.png",
+    "C:\\Users\\wifik\\Desktop\\larger-lab\\cerebus-trader\\implementation\\forge\\book_v\\private_release_candidate_1\\ba60_screenshots\\09_incomplete_chart_2026-01-15.png",
+    "C:\\Users\\wifik\\Desktop\\larger-lab\\cerebus-trader\\implementation\\forge\\book_v\\private_release_candidate_1\\ba60_screenshots\\10_incomplete_ask_asian_range.png",
+    "C:\\Users\\wifik\\Desktop\\larger-lab\\cerebus-trader\\implementation\\forge\\book_v\\private_release_candidate_1\\ba60_screenshots\\11_incomplete_ask_missing_data.png",
+    "C:\\Users\\wifik\\Desktop\\larger-lab\\cerebus-trader\\implementation\\forge\\book_v\\private_release_candidate_1\\ba60_screenshots\\12_fail_closed_historical_statistic.png"
+  ],
+  "scenarios": {
+    "normal": {
+      "cutoff": "2026-11-30T23:00:00Z",
+      "state": "LOCKED",
+      "evaluation_bar": {
+        "open_time": "2026-11-30T21:00:00Z",
+        "close_time": "2026-11-30T22:00:00Z",
+        "close": "3627.08",
+        "bars_in_window": 4899,
+        "first_bar": "2025-11-02T23:00:00Z",
+        "first_bar_close": "2025-11-03T00:00:00Z",
+        "provider": "dukascopy"
+      },
+      "L1": {
+        "status": "LOCKED",
+        "session_date": "2026-11-30",
+        "asian_range": {
+          "high": "3704.34",
+          "low": "3646.44",
+          "mid": "3675.39",
+          "size": "57.90"
+        },
+        "tier": "L1-T2",
+        "relative_state": "NORMAL",
+        "relative_ratio": "0.89"
+      },
+      "L2": {
+        "status": "LOCKED",
+        "tier": "W-T3",
+        "monday_range": {
+          "canonical_name": "Monday Range",
+          "window": "Sunday 17:00 → Monday 17:00 America/New_York",
+          "status": "LOCKED",
+          "week_key": "2026-11-30",
+          "high": "3704.34",
+          "low": "3608.44",
+          "mid": "3656.39",
+          "size": "95.90",
+          "locked": true,
+          "tier": "W-T3",
+          "completeness": {
+            "expected_slots": 23,
+            "present_slots": 23,
+            "missing_slots": 0,
+            "complete": true,
+            "missing_slot_samples": []
+          },
+          "observed_mr_slots": 23,
+          "expected_mr_slots": 23
+        },
+        "weekly_pace": "NORMAL",
+        "weekly_consumption": "0.43",
+        "normal_week_median": "221.80",
+        "normal_week_lookback_weeks": 26,
+        "tuesday_path_status": "BUILDING"
+      },
+      "L3": {
+        "status": "LOCKED",
+        "rekey": {
+          "state": "CONFIRMED",
+          "basis": [
+            "M1 Seed Reload sequence completed: break, 25-50 revisit, H1 recovery through seed 25"
+          ],
+          "source_state": "L3.SEED_RELOAD"
+        },
+        "setup": "M2 SHAPING",
+        "status_label": "TRACK M1 GEOMETRY",
+        "seed": {
+          "status": "LOCKED",
+          "high": "4225.89",
+          "low": "4103.81",
+          "open": "4175.03",
+          "close": "4128.19",
+          "range": "122.08",
+          "direction": "BEAR",
+          "directional_edge": "4103.81",
+          "opposite_edge": "4225.89",
+          "rekey_25": "4134.33",
+          "rekey_50": "4164.85",
+          "rekey_68": "4186.82",
+          "target_025": "4073.29",
+          "target_050": "4042.77",
+          "break_triggered": true,
+          "reload_visited": true,
+          "reload_triggered": true,
+          "completeness": {
+            "expected_slots": 63,
+            "present_slots": 63,
+            "missing_slots": 0,
+            "complete": true,
+            "missing_slot_samples": []
+          },
+          "required_window": "D1-D3 of quarter first month"
+        },
+        "m1": {
+          "status": "LOCKED",
+          "high": "4225.89",
+          "low": "3869.98",
+          "range": "355.91",
+          "open": "4175.03",
+          "close": "3874.59",
+          "direction": "BEAR",
+          "directional_edge": "3869.98",
+          "opposite_edge": "4225.89",
+          "orientation": "0% = M1 directional extreme; 100% = opposite M1 extreme; negative = continuation; positive = rekey/pullback",
+          "levels": {
+            "25": "3958.96",
+            "50": "4047.94",
+            "68": "4112.00",
+            "80": "4154.71",
+            "100": "4225.89",
+            "110": "4261.48",
+            "120": "4297.07",
+            "132": "4339.78",
+            "168": "4467.91",
+            "-25": "3781.00",
+            "-50": "3692.03",
+            "-85": "3567.46"
+          },
+          "completeness": {
+            "expected_slots": 476,
+            "present_slots": 476,
+            "missing_slots": 0,
+            "complete": true,
+            "missing_slot_samples": []
+          },
+          "required_window": "Full M1 month 2026-10"
+        }
+      },
+      "levels_count": 38,
+      "key_levels": {
+        "L1.ASIAN_HIGH": "3704.34",
+        "L1.ASIAN_MID": "3675.39",
+        "L1.ASIAN_LOW": "3646.44",
+        "L2.MR_HIGH": "3704.34",
+        "L2.MR_MID": "3656.39",
+        "L2.MR_LOW": "3608.44",
+        "L3.M1_25": "3958.96",
+        "L3.M1_50": "4047.94",
+        "L3.M1_68": "4112.00",
+        "L3.M1_80": "4154.71",
+        "L3.M1_100": "4225.89",
+        "L3.M1_132": "4339.78"
+      }
+    },
+    "rekey": {
+      "cutoff": "2026-10-07T23:00:00Z",
+      "state": "LOCKED",
+      "evaluation_bar": {
+        "open_time": "2026-10-07T22:00:00Z",
+        "close_time": "2026-10-07T23:00:00Z",
+        "close": "4106.26",
+        "bars_in_window": 4030,
+        "first_bar": "2025-11-02T23:00:00Z",
+        "first_bar_close": "2025-11-03T00:00:00Z",
+        "provider": "dukascopy"
+      },
+      "L1": {
+        "status": "LOCKED",
+        "session_date": "2026-10-07",
+        "asian_range": {
+          "high": "4169.89",
+          "low": "4126.69",
+          "mid": "4148.29",
+          "size": "43.20"
+        },
+        "tier": "L1-T2",
+        "relative_state": "NORMAL"
+      },
+      "L2": {
+        "status": "LOCKED",
+        "week_start": "2026-10-05",
+        "tier": "W-T2",
+        "weekly_pace": "NORMAL",
+        "monday_range": {
+          "canonical_name": "Monday Range",
+          "window": "Sunday 17:00 → Monday 17:00 America/New_York",
+          "status": "LOCKED",
+          "week_key": "2026-10-05",
+          "high": "4170.14",
+          "low": "4122.97",
+          "mid": "4146.56",
+          "size": "47.17",
+          "locked": true,
+          "tier": "W-T2",
+          "completeness": {
+            "expected_slots": 23,
+            "present_slots": 23,
+            "missing_slots": 0,
+            "complete": true,
+            "missing_slot_samples": []
+          },
+          "observed_mr_slots": 23,
+          "expected_mr_slots": 23
+        },
+        "tuesday_path": {
+          "checkpoint": "Tuesday 15:00 NY",
+          "status": "LOCKED",
+          "locked": true,
+          "pace_at_lock": "UNDER",
+          "location_at_lock": "UPPER THIRD",
+          "direction": "LONG PATH",
+          "range_left_reference": "148.28",
+          "completeness": {
+            "expected_slots": 45,
+            "present_slots": 45,
+            "missing_slots": 0,
+            "complete": true,
+            "missing_slot_samples": []
+          }
+        }
+      },
+      "L3": {
+        "status": "LOCKED",
+        "rekey": {
+          "state": "DEVELOPING",
+          "basis": [
+            "M1 Seed Break triggered; reload visit/recovery has not completed"
+          ],
+          "source_state": "L3.SEED_BREAK"
+        },
+        "setup": "M1 SEED BREAK",
+        "status_label": "ACTIVE",
+        "seed": {
+          "status": "LOCKED",
+          "high": "4225.89",
+          "low": "4103.81",
+          "open": "4175.03",
+          "close": "4128.19",
+          "range": "122.08",
+          "direction": "BEAR",
+          "directional_edge": "4103.81",
+          "opposite_edge": "4225.89",
+          "rekey_25": "4134.33",
+          "rekey_50": "4164.85",
+          "rekey_68": "4186.82",
+          "target_025": "4073.29",
+          "target_050": "4042.77",
+          "break_triggered": true,
+          "reload_visited": false,
+          "reload_triggered": false,
+          "completeness": {
+            "expected_slots": 63,
+            "present_slots": 63,
+            "missing_slots": 0,
+            "complete": true,
+            "missing_slot_samples": []
+          },
+          "required_window": "D1-D3 of quarter first month"
+        },
+        "m1": {
+          "status": "BUILDING",
+          "high": null,
+          "low": null,
+          "range": null,
+          "open": "4175.03",
+          "close": null,
+          "direction": "—",
+          "directional_edge": null,
+          "opposite_edge": null,
+          "orientation": "0% = M1 directional extreme; 100% = opposite M1 extreme; negative = continuation; positive = rekey/pullback",
+          "levels": {},
+          "completeness": {
+            "expected_slots": 476,
+            "present_slots": 104,
+            "missing_slots": 372,
+            "complete": false,
+            "missing_slot_samples": [
+              "2026-10-07T23:00:00Z",
+              "2026-10-08T00:00:00Z",
+              "2026-10-08T01:00:00Z",
+              "2026-10-08T02:00:00Z",
+              "2026-10-08T03:00:00Z",
+              "2026-10-08T04:00:00Z",
+              "2026-10-08T05:00:00Z",
+              "2026-10-08T06:00:00Z"
+            ]
+          },
+          "required_window": "Full M1 month 2026-10"
+        }
+      },
+      "levels_count": 19,
+      "key_levels": {
+        "L1.ASIAN_HIGH": "4169.89",
+        "L1.ASIAN_MID": "4148.29",
+        "L1.ASIAN_LOW": "4126.69",
+        "L2.MR_HIGH": "4170.14",
+        "L2.MR_MID": "4146.56",
+        "L2.MR_LOW": "4122.97",
+        "L3.SEED_25": "4134.33",
+        "L3.SEED_50": "4164.85"
+      }
+    },
+    "incomplete": {
+      "cutoff": "2026-01-15T20:00:00Z",
+      "state": "INCOMPLETE",
+      "evaluation_bar": {
+        "open_time": "2026-01-15T19:00:00Z",
+        "close_time": "2026-01-15T20:00:00Z",
+        "close": "4615.64",
+        "bars_in_window": 4106,
+        "first_bar": "2025-01-01T23:00:00Z",
+        "first_bar_close": "2025-01-02T00:00:00Z",
+        "provider": "dukascopy"
+      },
+      "L1": {
+        "status": "INCOMPLETE",
+        "reason": "ASIAN_RELATIVE_LOOKBACK_INCOMPLETE",
+        "session_date": "2026-01-15",
+        "asian_range": {
+          "high": "4617.92",
+          "low": "4580.82",
+          "mid": "4599.37",
+          "size": "37.10"
+        },
+        "tier": "L1-T2",
+        "relative_state": "INCOMPLETE",
+        "relative_lookback_sessions": 10,
+        "relative_lookback_complete": false,
+        "completeness": {
+          "expected_slots": 8,
+          "present_slots": 8,
+          "missing_slots": 0,
+          "complete": true,
+          "missing_slot_samples": []
+        }
+      },
+      "L2": {
+        "status": "INCOMPLETE",
+        "reason": "WEEKLY_LOOKBACK_INCOMPLETE",
+        "week_start": "2026-01-12",
+        "tier": "W-T3",
+        "monday_range": {
+          "canonical_name": "Monday Range",
+          "window": "Sunday 17:00 → Monday 17:00 America/New_York",
+          "status": "LOCKED",
+          "week_key": "2026-01-12",
+          "high": "4629.98",
+          "low": "4511.90",
+          "mid": "4570.94",
+          "size": "118.08",
+          "locked": true,
+          "tier": "W-T3",
+          "completeness": {
+            "expected_slots": 23,
+            "present_slots": 23,
+            "missing_slots": 0,
+            "complete": true,
+            "missing_slot_samples": []
+          },
+          "observed_mr_slots": 23,
+          "expected_mr_slots": 23
+        },
+        "normal_week_lookback_weeks": 12,
+        "normal_week_lookback_complete": false,
+        "weekly_pace": "INCOMPLETE",
+        "weekly_consumption": null
+      },
+      "L3": {
+        "status": "LOCKED",
+        "rekey": {
+          "state": "CONFIRMED",
+          "basis": [
+            "M1 Seed Reload sequence completed: break, 25-50 revisit, H1 recovery through seed 25"
+          ],
+          "source_state": "L3.SEED_RELOAD"
+        },
+        "setup": "M1 SEED RELOAD",
+        "status_label": "ACTIVE",
+        "seed": {
+          "status": "LOCKED",
+          "high": "4468.28",
+          "low": "4309.62",
+          "open": "4323.70",
+          "close": "4467.21",
+          "range": "158.66",
+          "direction": "BULL",
+          "directional_edge": "4468.28",
+          "opposite_edge": "4309.62",
+          "rekey_25": "4428.62",
+          "rekey_50": "4388.95",
+          "rekey_68": "4360.39",
+          "target_025": "4507.95",
+          "target_050": "4547.61",
+          "break_triggered": true,
+          "reload_visited": true,
+          "reload_triggered": true,
+          "completeness": {
+            "expected_slots": 46,
+            "present_slots": 46,
+            "missing_slots": 0,
+            "complete": true,
+            "missing_slot_samples": []
+          },
+          "required_window": "D1-D3 of quarter first month"
+        },
+        "m1": {
+          "status": "BUILDING",
+          "high": null,
+          "low": null,
+          "range": null,
+          "open": "4323.70",
+          "close": null,
+          "direction": "—",
+          "directional_edge": null,
+          "opposite_edge": null,
+          "orientation": "0% = M1 directional extreme; 100% = opposite M1 extreme; negative = continuation; positive = rekey/pullback",
+          "levels": {},
+          "completeness": {
+            "expected_slots": 457,
+            "present_slots": 216,
+            "missing_slots": 241,
+            "complete": false,
+            "missing_slot_samples": [
+              "2026-01-15T20:00:00Z",
+              "2026-01-15T21:00:00Z",
+              "2026-01-15T23:00:00Z",
+              "2026-01-16T00:00:00Z",
+              "2026-01-16T01:00:00Z",
+              "2026-01-16T02:00:00Z",
+              "2026-01-16T03:00:00Z",
+              "2026-01-16T04:00:00Z"
+            ]
+          },
+          "required_window": "Full M1 month 2026-01"
+        }
+      },
+      "missing_required_windows": [
+        {
+          "layer": "L1",
+          "window": "20-session Asian relative lookback",
+          "sessions_present": 10,
+          "required_sessions": 20,
+          "complete_sessions": 10,
+          "missing_session_samples": [
+            "2025-12-18",
+            "2025-12-19",
+            "2025-12-22",
+            "2025-12-23",
+            "2025-12-24",
+            "2025-12-26",
+            "2025-12-29",
+            "2025-12-30"
+          ]
+        },
+        {
+          "layer": "L2",
+          "window": "26 completed weekly ranges",
+          "complete_weeks": 12,
+          "required_weeks": 26,
+          "prior_weeks_present": 15,
+          "missing_week_samples": [
+            "2025-09-01",
+            "2025-09-08",
+            "2025-09-15",
+            "2025-09-22",
+            "2025-09-29",
+            "2025-10-06",
+            "2025-10-13",
+            "2025-10-20"
+          ]
+        }
+      ],
+      "levels_count": 19,
+      "key_levels": {
+        "L1.ASIAN_LOW": "4580.82",
+        "L1.ASIAN_HIGH": "4617.92",
+        "L2.MR_LOW": "4511.90",
+        "L2.MR_HIGH": "4629.98",
+        "L3.SEED_25": "4428.62",
+        "L3.SEED_50": "4388.95"
+      }
+    }
+  },
+  "ask": {
+    "normal_asian_range": {
+      "request": {
+        "query": "What was Gold's Asian range at this time?",
+        "detail": null,
+        "instrument_id": "XAUUSD",
+        "provider": "dukascopy",
+        "as_of": "2026-11-30T23:00:00Z"
+      },
+      "outcome": "ANSWER",
+      "meta": {
+        "contract": "BA60_HISTORICAL_ASK_V1",
+        "state_kind": "OBSERVED_HISTORICAL_STATE",
+        "statistics_policy": "UNRATIFIED_STATISTICS_NOT_PROMOTED",
+        "capability": "asian_range",
+        "instrument_id": "XAUUSD",
+        "provider": "dukascopy",
+        "available_providers": [
+          "dukascopy"
+        ],
+        "cutoff": "2026-11-30T23:00:00Z",
+        "evaluation_bar": {
+          "open_time": "2026-11-30T21:00:00Z",
+          "close_time": "2026-11-30T22:00:00Z",
+          "close": "3627.08",
+          "bars_in_window": 4899,
+          "first_bar": "2025-11-02T23:00:00Z",
+          "first_bar_close": "2025-11-03T00:00:00Z",
+          "provider": "dukascopy"
+        },
+        "structure_status": "AVAILABLE",
+        "structure_state": "LOCKED",
+        "layer_statuses": {
+          "L1": "LOCKED",
+          "L2": "LOCKED",
+          "L3": "LOCKED"
+        },
+        "missing_required_windows": [],
+        "model_ids": [
+          "MOD.XAU.GAME.L1_L2_L3.V1",
+          "XAU.GAME.L1_L2_L3.V1"
+        ],
+        "canonical_model_id": "MOD.XAU.GAME.L1_L2_L3.V1",
+        "unprefixed_model_id": "XAU.GAME.L1_L2_L3.V1",
+        "context": {
+          "as_of_requested": "2026-11-30T23:00:00Z",
+          "provider_requested": "dukascopy",
+          "instrument_id": "XAUUSD"
+        },
+        "facts_capability": "asian_range"
+      },
+      "claim": "At cutoff 2026-11-30T23:00:00Z, the L1 Asian session 2026-11-30 is LOCKED: range 3646.44–3704.34 (size 57.90, mid 3675.39), tier L1-T2, relative state NORMAL.",
+      "citations": [
+        "MOD.XAU.GAME.L1_L2_L3.V1",
+        "XAU.GAME.L1_L2_L3.V1",
+        "corpus/models/xau/CEREBUS_XAU_FINAL_MODEL_FREEZE_V1.md",
+        "corpus/indicators/xau/CEREBUS_XAU_L1_L2_L3_FINAL_V1.pine",
+        "corpus/canonical/models/XAU_GAME_L1_L2_L3_MODEL_CARD_V1.md",
+        "corpus/canonical/setups/XAU_QUARTER_ZONE_OPERATOR_CARD_V1.md",
+        "OBS:XAUUSD:H1:dukascopy"
+      ]
+    },
+    "normal_weekly_tier": {
+      "outcome": "ANSWER",
+      "claim": "At cutoff 2026-11-30T23:00:00Z, the L2 weekly tier for week 2026-11-30 is W-T3 (Monday Range 3608.44–3704.34, size 95.90, LOCKED). Weekly pace is NORMAL against a 26-week median of 221.80."
+    },
+    "normal_structural_levels": {
+      "outcome": "ANSWER",
+      "claim": "At cutoff 2026-11-30T23:00:00Z, 38 structural levels are available from the complete required windows (L1 5, L2 7, L3 26)."
+    },
+    "normal_model_conditions": {
+      "outcome": "ANSWER",
+      "claim": "At cutoff 2026-11-30T23:00:00Z, 7 frozen model condition(s) are satisfied: Asian session LOCKED (L1); Monday Range LOCKED (L2); D1-D3 seed LOCKED (L3); M1 Seed Break triggered (L3); M1 Seed Reload triggered (L3); D2-D11 quarter prior LOCKED (L3); Full M1 LOCKED (L3)."
+    },
+    "rekey": {
+      "request": {
+        "query": "Was a rekey confirmed or still developing?",
+        "detail": null,
+        "instrument_id": "XAUUSD",
+        "provider": "dukascopy",
+        "as_of": "2026-10-07T23:00:00Z"
+      },
+      "outcome": "ANSWER",
+      "meta": {
+        "contract": "BA60_HISTORICAL_ASK_V1",
+        "state_kind": "OBSERVED_HISTORICAL_STATE",
+        "statistics_policy": "UNRATIFIED_STATISTICS_NOT_PROMOTED",
+        "capability": "rekey",
+        "instrument_id": "XAUUSD",
+        "provider": "dukascopy",
+        "available_providers": [
+          "dukascopy"
+        ],
+        "cutoff": "2026-10-07T23:00:00Z",
+        "evaluation_bar": {
+          "open_time": "2026-10-07T22:00:00Z",
+          "close_time": "2026-10-07T23:00:00Z",
+          "close": "4106.26",
+          "bars_in_window": 4030,
+          "first_bar": "2025-11-02T23:00:00Z",
+          "first_bar_close": "2025-11-03T00:00:00Z",
+          "provider": "dukascopy"
+        },
+        "structure_status": "AVAILABLE",
+        "structure_state": "LOCKED",
+        "layer_statuses": {
+          "L1": "LOCKED",
+          "L2": "LOCKED",
+          "L3": "LOCKED"
+        },
+        "missing_required_windows": [],
+        "model_ids": [
+          "MOD.XAU.GAME.L1_L2_L3.V1",
+          "XAU.GAME.L1_L2_L3.V1"
+        ],
+        "canonical_model_id": "MOD.XAU.GAME.L1_L2_L3.V1",
+        "unprefixed_model_id": "XAU.GAME.L1_L2_L3.V1",
+        "context": {
+          "as_of_requested": "2026-10-07T23:00:00Z",
+          "provider_requested": "dukascopy",
+          "instrument_id": "XAUUSD"
+        },
+        "facts_capability": "rekey"
+      },
+      "claim": "Rekey state at cutoff 2026-10-07T23:00:00Z is DEVELOPING, not confirmed. Basis: M1 Seed Break triggered; reload visit/recovery has not completed.",
+      "section": "state DEVELOPING · source L3.SEED_BREAK basis: M1 Seed Break triggered; reload visit/recovery has not completed seed break True · reload visited False · reload triggered False M1 25/50/68: — / — / — · close 4106.26"
+    },
+    "incomplete_asian_range": {
+      "request": {
+        "query": "What was Gold's Asian range at this time?",
+        "detail": null,
+        "instrument_id": "XAUUSD",
+        "provider": "dukascopy",
+        "as_of": "2026-01-15T20:00:00Z"
+      },
+      "outcome": "ANSWER",
+      "meta": {
+        "contract": "BA60_HISTORICAL_ASK_V1",
+        "state_kind": "OBSERVED_HISTORICAL_STATE",
+        "statistics_policy": "UNRATIFIED_STATISTICS_NOT_PROMOTED",
+        "capability": "asian_range",
+        "instrument_id": "XAUUSD",
+        "provider": "dukascopy",
+        "available_providers": [
+          "dukascopy"
+        ],
+        "cutoff": "2026-01-15T20:00:00Z",
+        "evaluation_bar": {
+          "open_time": "2026-01-15T19:00:00Z",
+          "close_time": "2026-01-15T20:00:00Z",
+          "close": "4615.64",
+          "bars_in_window": 4106,
+          "first_bar": "2025-01-01T23:00:00Z",
+          "first_bar_close": "2025-01-02T00:00:00Z",
+          "provider": "dukascopy"
+        },
+        "structure_status": "AVAILABLE",
+        "structure_state": "INCOMPLETE",
+        "layer_statuses": {
+          "L1": "INCOMPLETE",
+          "L2": "INCOMPLETE",
+          "L3": "LOCKED"
+        },
+        "missing_required_windows": [
+          {
+            "layer": "L1",
+            "window": "20-session Asian relative lookback",
+            "sessions_present": 10,
+            "required_sessions": 20,
+            "complete_sessions": 10,
+            "missing_session_samples": [
+              "2025-12-18",
+              "2025-12-19",
+              "2025-12-22",
+              "2025-12-23",
+              "2025-12-24",
+              "2025-12-26",
+              "2025-12-29",
+              "2025-12-30"
+            ]
+          },
+          {
+            "layer": "L2",
+            "window": "26 completed weekly ranges",
+            "complete_weeks": 12,
+            "required_weeks": 26,
+            "prior_weeks_present": 15,
+            "missing_week_samples": [
+              "2025-09-01",
+              "2025-09-08",
+              "2025-09-15",
+              "2025-09-22",
+              "2025-09-29",
+              "2025-10-06",
+              "2025-10-13",
+              "2025-10-20"
+            ]
+          }
+        ],
+        "model_ids": [
+          "MOD.XAU.GAME.L1_L2_L3.V1",
+          "XAU.GAME.L1_L2_L3.V1"
+        ],
+        "canonical_model_id": "MOD.XAU.GAME.L1_L2_L3.V1",
+        "unprefixed_model_id": "XAU.GAME.L1_L2_L3.V1",
+        "context": {
+          "as_of_requested": "2026-01-15T20:00:00Z",
+          "provider_requested": "dukascopy",
+          "instrument_id": "XAUUSD"
+        },
+        "facts_capability": "asian_range"
+      },
+      "claim": {
+        "epistemic_label": "INCOMPLETE_DATA",
+        "layer": "L1",
+        "source_refs": [
+          "MOD.XAU.GAME.L1_L2_L3.V1",
+          "XAU.GAME.L1_L2_L3.V1"
+        ],
+        "text": "At cutoff 2026-01-15T20:00:00Z, the L1 session 2026-01-15 completed 8/8 expected H1 slots and its observed Asian range is 4580.82–4617.92 (size 37.10, mid 4599.37, tier L1-T2). The L1 layer is INCOMPLETE because the required 20-session Asian relative lookback is not complete (10/20 sessions present); relative state is not finalized. The setup/action fields are the frozen Pine interface computed from the observed session and are not a trade signal. Missing required sessions include 2025-12-18, 2025-12-19, 2025-12-22, 2025-12-23.",
+        "claim_status": "OBSERVED_HISTORICAL_STATE"
+      },
+      "section": "session 2026-01-15 · observed 4580.82–4617.92 · size 37.10 · tier L1-T2 session completeness 8/8 · missing 0 20-session relative lookback: sessions present 10/20 · complete=false missing required sessions (sample): 2025-12-18, 2025-12-19, 2025-12-22, 2025-12-23, 2025-12-24, 2025-12-26"
+    },
+    "incomplete_missing_data": {
+      "outcome": "ANSWER",
+      "meta": {
+        "contract": "BA60_HISTORICAL_ASK_V1",
+        "state_kind": "OBSERVED_HISTORICAL_STATE",
+        "statistics_policy": "UNRATIFIED_STATISTICS_NOT_PROMOTED",
+        "capability": "missing_data",
+        "instrument_id": "XAUUSD",
+        "provider": "dukascopy",
+        "available_providers": [
+          "dukascopy"
+        ],
+        "cutoff": "2026-01-15T20:00:00Z",
+        "evaluation_bar": {
+          "open_time": "2026-01-15T19:00:00Z",
+          "close_time": "2026-01-15T20:00:00Z",
+          "close": "4615.64",
+          "bars_in_window": 4106,
+          "first_bar": "2025-01-01T23:00:00Z",
+          "first_bar_close": "2025-01-02T00:00:00Z",
+          "provider": "dukascopy"
+        },
+        "structure_status": "AVAILABLE",
+        "structure_state": "INCOMPLETE",
+        "layer_statuses": {
+          "L1": "INCOMPLETE",
+          "L2": "INCOMPLETE",
+          "L3": "LOCKED"
+        },
+        "missing_required_windows": [
+          {
+            "layer": "L1",
+            "window": "20-session Asian relative lookback",
+            "sessions_present": 10,
+            "required_sessions": 20,
+            "complete_sessions": 10,
+            "missing_session_samples": [
+              "2025-12-18",
+              "2025-12-19",
+              "2025-12-22",
+              "2025-12-23",
+              "2025-12-24",
+              "2025-12-26",
+              "2025-12-29",
+              "2025-12-30"
+            ]
+          },
+          {
+            "layer": "L2",
+            "window": "26 completed weekly ranges",
+            "complete_weeks": 12,
+            "required_weeks": 26,
+            "prior_weeks_present": 15,
+            "missing_week_samples": [
+              "2025-09-01",
+              "2025-09-08",
+              "2025-09-15",
+              "2025-09-22",
+              "2025-09-29",
+              "2025-10-06",
+              "2025-10-13",
+              "2025-10-20"
+            ]
+          }
+        ],
+        "model_ids": [
+          "MOD.XAU.GAME.L1_L2_L3.V1",
+          "XAU.GAME.L1_L2_L3.V1"
+        ],
+        "canonical_model_id": "MOD.XAU.GAME.L1_L2_L3.V1",
+        "unprefixed_model_id": "XAU.GAME.L1_L2_L3.V1",
+        "context": {
+          "as_of_requested": "2026-01-15T20:00:00Z",
+          "provider_requested": "dukascopy",
+          "instrument_id": "XAUUSD"
+        },
+        "facts_capability": "missing_data"
+      },
+      "claim": "Missing data/evidence at cutoff 2026-01-15T20:00:00Z: cutoff 2026-01-15T20:00:00Z · evaluation bar 2026-01-15T19:00:00Z · last bar close 2026-01-15T20:00:00Z · stale=false; L1: INCOMPLETE — ASIAN_RELATIVE_LOOKBACK_INCOMPLETE; L2: INCOMPLETE — WEEKLY_LOOKBACK_INCOMPLETE; L3: LOCKED",
+      "section": "cutoff 2026-01-15T20:00:00Z · evaluation bar 2026-01-15T19:00:00Z · last bar close 2026-01-15T20:00:00Z · stale=false L1: INCOMPLETE — ASIAN_RELATIVE_LOOKBACK_INCOMPLETE L2: INCOMPLETE — WEEKLY_LOOKBACK_INCOMPLETE L3: LOCKED missing required window L1 · 20-session Asian relative lookback: sessions present 10/20, complete sessions 10 (e.g. missing sessions 2025-12-18, 2025-12-19, 2025-12-22, 2025-12-23, 2025-12-24, 2025-12-26, 2025-12-29, 2025-12-30) missing required window L2 · 26 completed weekly ranges: complete weeks 12/26 (required prior weeks present 15) (e.g. missing weeks 2025-09-01, 2025-09-08, 2025-09-15, 2025-09-22, 2025-09-29, 2025-10-06, 2025-10-13, 2025-10-20) disclosed evidence not evaluated/missing: Calculations use one recorded provider's completed H1 bars only; no intrabar M5 refinement and no live feed. disclosed evidence not evaluated/missing: M5-required entry confirmations are documented but not evaluated from H1 data. disclosed evidence not evaluated/missing: Monday London Range is unavailable (canonical gap GAP-2); the Gold Monday Range is never substituted for it.",
+      "missing_required_windows": [
+        {
+          "layer": "L1",
+          "window": "20-session Asian relative lookback",
+          "sessions_present": 10,
+          "required_sessions": 20,
+          "complete_sessions": 10,
+          "missing_session_samples": [
+            "2025-12-18",
+            "2025-12-19",
+            "2025-12-22",
+            "2025-12-23",
+            "2025-12-24",
+            "2025-12-26",
+            "2025-12-29",
+            "2025-12-30"
+          ]
+        },
+        {
+          "layer": "L2",
+          "window": "26 completed weekly ranges",
+          "complete_weeks": 12,
+          "required_weeks": 26,
+          "prior_weeks_present": 15,
+          "missing_week_samples": [
+            "2025-09-01",
+            "2025-09-08",
+            "2025-09-15",
+            "2025-09-22",
+            "2025-09-29",
+            "2025-10-06",
+            "2025-10-13",
+            "2025-10-20"
+          ]
+        }
+      ]
+    },
+    "unsupported_statistic": {
+      "outcome": "REFUSAL",
+      "code": "UNRATIFIED_HISTORICAL_STATISTIC",
+      "detail": "Historical statistics are not ratified for promotion on this path and remain distinct from observed historical runtime states; no statistic is produced.",
+      "meta": {
+        "state_kind": "OBSERVED_HISTORICAL_STATE",
+        "statistics_policy": "UNRATIFIED_STATISTICS_NOT_PROMOTED"
+      }
+    },
+    "unsupported_question": {
+      "outcome": "REFUSAL",
+      "code": "UNSUPPORTED_HISTORICAL_STATE_QUESTION",
+      "detail": "Only six historical-state capabilities are supported: Asian range, weekly tier, structural levels, satisfied model conditions, rekey state and missing data/evidence."
+    }
+  },
+  "research": {
+    "architecture": {
+      "question": "Explain the Gold Game architecture.",
+      "outcome": "ANSWER",
+      "claims": 11,
+      "citations": 7,
+      "route_id": "ask-cerebus-offline",
+      "rendered_chars": 7935
+    },
+    "seed": {
+      "question": "Explain M1 Seed Break and Seed Reload.",
+      "outcome": "ANSWER",
+      "claims": 11,
+      "citations": 7,
+      "route_id": "ask-cerebus-offline",
+      "rendered_chars": 8004
+    },
+    "promotion": {
+      "question": "Explain the 68-to-80 acceptance state.",
+      "outcome": "ANSWER",
+      "claims": 10,
+      "citations": 7,
+      "route_id": "ask-cerebus-offline",
+      "rendered_chars": 7143
+    },
+    "tuesday": {
+      "question": "Explain the Tuesday path model.",
+      "outcome": "ANSWER",
+      "claims": 11,
+      "citations": 7,
+      "route_id": "ask-cerebus-offline",
+      "rendered_chars": 7591
+    },
+    "quarter_zone": {
+      "question": "Explain quarter-zone entry conditions.",
+      "outcome": "ANSWER",
+      "claims": 11,
+      "citations": 7,
+      "route_id": "ask-cerebus-offline",
+      "rendered_chars": 7895
+    },
+    "parked": {
+      "question": "Explain why 132-to-168 was parked.",
+      "outcome": "ANSWER",
+      "claims": 11,
+      "citations": 7,
+      "route_id": "ask-cerebus-offline",
+      "rendered_chars": 7839
+    }
+  },
+  "console_errors": [],
+  "http_failures": [],
+  "expected_snapshot_404s": [
+    "http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD&as_of=2026-11-30T23%3A00%3A00Z",
+    "http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD&as_of=2026-11-30T23%3A00%3A00Z",
+    "http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD&as_of=2026-11-30T23%3A00%3A00Z",
+    "http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD&as_of=2026-11-30T23%3A00%3A00Z",
+    "http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD&as_of=2026-11-30T23%3A00%3A00Z",
+    "http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD&as_of=2026-11-30T21%3A00%3A00Z",
+    "http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD&as_of=2026-11-30T22%3A00%3A00Z",
+    "http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD&as_of=2026-12-01T00%3A00%3A00Z",
+    "http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD&as_of=2026-10-07T23%3A00%3A00Z",
+    "http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD&as_of=2026-10-07T23%3A00%3A00Z",
+    "http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD&as_of=2026-10-07T23%3A00%3A00Z",
+    "http://127.0.0.1:8443/forge/v1/models/XAU.GAME.L1_L2_L3.V1/snapshot?instrument_id=XAUUSD&as_of=2026-01-15T20%3A00%3A00Z"
+  ],
+  "passed": true,
+  "finished_at": "2026-12-30T14:24:45.988245+00:00"
+}
