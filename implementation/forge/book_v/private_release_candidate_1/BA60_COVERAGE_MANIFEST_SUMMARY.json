@@ -1,0 +1,154 @@
+{
+  "contract": "BA60_COVERAGE_MANIFEST_SUMMARY_V1",
+  "manifest_contract": "BA60_COVERAGE_MANIFEST_V1",
+  "manifest_file": "data/ba60_coverage_manifest.json (operator-local, outside Git)",
+  "manifest_sha256": "1853bf8fef2940c258b13e2f7630f9b5f355eb201614dca3a51d4af12f82fa0e",
+  "manifest_generated_at": "2026-12-30T13:47:58.029699Z",
+  "instrument_id": "XAUUSD",
+  "provider_id": "dukascopy",
+  "source": "Dukascopy public historical datafeed (BID candles .bi5)",
+  "raw_cache_location": "outside Git (operator-local cache)",
+  "cache_manifest": {
+    "entries": 286,
+    "status_counts": {
+      "EMPTY": 2,
+      "FAILED": 188,
+      "OK": 96
+    }
+  },
+  "timeframes": {
+    "D1": {
+      "actual_bars": 3434,
+      "bars_inside_expected_open_slots": 3422,
+      "bars_outside_expected_slots": 12,
+      "first_open": "2004-01-01T00:00:00Z",
+      "last_open": "2025-12-31T00:00:00Z",
+      "range": {
+        "end": "2026-01-01T00:00:00Z",
+        "start": "2004-01-01T00:00:00Z"
+      },
+      "expected_open_slots": 6848,
+      "missing_expected_slots": 3426,
+      "coverage_ratio_of_expected_open_slots": 0.499708,
+      "contiguous_block_count": 582,
+      "unexpected_gap_count": 6,
+      "recent_unexpected_gaps": [
+        {
+          "end": "2007-01-01T00:00:00Z",
+          "missing_slots": 312,
+          "start": "2006-01-01T00:00:00Z"
+        },
+        {
+          "end": "2015-01-01T00:00:00Z",
+          "missing_slots": 1555,
+          "start": "2010-01-03T00:00:00Z"
+        },
+        {
+          "end": "2019-01-01T00:00:00Z",
+          "missing_slots": 934,
+          "start": "2016-01-03T00:00:00Z"
+        },
+        {
+          "end": "2021-01-01T00:00:00Z",
+          "missing_slots": 312,
+          "start": "2020-01-01T00:00:00Z"
+        },
+        {
+          "end": "2022-12-26T00:00:00Z",
+          "missing_slots": 1,
+          "start": "2022-12-25T00:00:00Z"
+        },
+        {
+          "end": "2024-01-01T00:00:00Z",
+          "missing_slots": 312,
+          "start": "2023-01-01T00:00:00Z"
+        }
+      ],
+      "expected_closure_count": 1157,
+      "expected_closure_units": {
+        "holiday": 1188
+      },
+      "decoded_partition_count": 11,
+      "not_acquired_partition_count": 12
+    },
+    "H1": {
+      "actual_bars": 38853,
+      "bars_inside_expected_open_slots": 38785,
+      "bars_outside_expected_slots": 68,
+      "first_open": "2010-06-01T00:00:00Z",
+      "last_open": "2026-11-30T23:00:00Z",
+      "range": {
+        "end": "2026-12-01T00:00:00Z",
+        "start": "2010-06-01T00:00:00Z"
+      },
+      "expected_open_slots": 97724,
+      "missing_expected_slots": 58939,
+      "coverage_ratio_of_expected_open_slots": 0.396883,
+      "contiguous_block_count": 1705,
+      "unexpected_gap_count": 46,
+      "recent_unexpected_gaps": [
+        {
+          "end": "2024-08-01T00:00:00Z",
+          "missing_slots": 527,
+          "start": "2024-07-01T00:00:00Z"
+        },
+        {
+          "end": "2025-01-01T05:00:00Z",
+          "missing_slots": 1489,
+          "start": "2024-10-01T00:00:00Z"
+        },
+        {
+          "end": "2025-05-30T21:00:00Z",
+          "missing_slots": 502,
+          "start": "2025-05-01T00:00:00Z"
+        },
+        {
+          "end": "2025-10-31T21:00:00Z",
+          "missing_slots": 1031,
+          "start": "2025-09-01T00:00:00Z"
+        },
+        {
+          "end": "2026-01-01T05:00:00Z",
+          "missing_slots": 505,
+          "start": "2025-12-01T00:00:00Z"
+        },
+        {
+          "end": "2026-04-01T00:00:00Z",
+          "missing_slots": 966,
+          "start": "2026-02-01T23:00:00Z"
+        }
+      ],
+      "expected_closure_count": 4352,
+      "expected_closure_units": {
+        "daily_break": 3496,
+        "holiday": 1567,
+        "weekend": 41861
+      },
+      "decoded_partition_count": 79,
+      "not_acquired_partition_count": 178
+    },
+    "M1": {
+      "actual_bars": 6840,
+      "bars_inside_expected_open_slots": 6840,
+      "bars_outside_expected_slots": 0,
+      "first_open": "2026-12-07T00:00:00Z",
+      "last_open": "2026-12-11T21:59:00Z",
+      "range": {
+        "end": "2026-12-11T22:00:00Z",
+        "start": "2026-12-07T00:00:00Z"
+      },
+      "expected_open_slots": 6840,
+      "missing_expected_slots": 0,
+      "coverage_ratio_of_expected_open_slots": 1.0,
+      "contiguous_block_count": 5,
+      "unexpected_gap_count": 0,
+      "recent_unexpected_gaps": [],
+      "expected_closure_count": 4,
+      "expected_closure_units": {
+        "daily_break": 240
+      },
+      "decoded_partition_count": 6,
+      "not_acquired_partition_count": 0
+    }
+  }
+}

@@ -1,0 +1,225 @@
+{
+  "base_url": "http://127.0.0.1:8443",
+  "build": "BA-58",
+  "checks": [
+    {
+      "check": "wrong credential is refused and never reaches the shell",
+      "detail": "status='Credential rejected by the server: it is missing, invalid, expired or revoked.'",
+      "passed": true
+    },
+    {
+      "check": "the refusal message leaks no credential",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "1. operator signs in and reaches the shell",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "2.1 Ask click posts exactly one request (What is the gold game model?\u2026)",
+      "detail": "posts=1",
+      "passed": true
+    },
+    {
+      "check": "2. Ask returns a substantive source-backed answer, not a refusal",
+      "detail": "outcome=ANSWER code=None",
+      "passed": true
+    },
+    {
+      "check": "2b. the answer carries claims and citations",
+      "detail": "claims=1 citations=1",
+      "passed": true
+    },
+    {
+      "check": "2c. the rendered answer shows real claim text, not a template",
+      "detail": "rendered_chars=711",
+      "passed": true
+    },
+    {
+      "check": "2d. submission did not reload the page or lose the session",
+      "detail": "url=http://127.0.0.1:8443/cerebus",
+      "passed": true
+    },
+    {
+      "check": "3. pressing Enter submits exactly one governed request",
+      "detail": "posts=1 outcome=ANSWER",
+      "passed": true
+    },
+    {
+      "check": "3b. Enter submission renders an outcome",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "4. a follow-up question is accepted after an answer",
+      "detail": "outcome=REFUSAL",
+      "passed": true
+    },
+    {
+      "check": "4b. conversation history keeps every question",
+      "detail": "history=3",
+      "passed": true
+    },
+    {
+      "check": "16. unsupported information returns a justified governed refusal",
+      "detail": "outcome=REFUSAL code=INSUFFICIENT_EVIDENCE",
+      "passed": true
+    },
+    {
+      "check": "16b. the refusal is rendered with its bounded code",
+      "detail": "rendered='GOVERNED REFUSAL / ERROR\\n    inference: deterministic-offline\\n    plan: PLAN.5d8'",
+      "passed": true
+    },
+    {
+      "check": "5. model registry renders selectable rows",
+      "detail": "rows=8",
+      "passed": true
+    },
+    {
+      "check": "5b. search and layer filters narrow the registry",
+      "detail": "total=8 search=1 layer=5",
+      "passed": true
+    },
+    {
+      "check": "6. selecting a model opens its workspace with details",
+      "detail": "model=XAU.GAME.L1_L2_L3.V1",
+      "passed": true
+    },
+    {
+      "check": "6b. the workspace exposes state, levels and eligibility or names the gap",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "11. a historical cutoff resolves a snapshot or names the resolution code",
+      "detail": "result='resolution FOUND \u00b7 state RANGE_SEED_ONLY \u00b7\\n        as of 2026-12-08 18:00:00 UTC \u00b7 cutoff '",
+      "passed": true
+    },
+    {
+      "check": "12. the resolved model state is shown with its cutoff",
+      "detail": "result='resolution FOUND \u00b7 state RANGE_SEED_ONLY \u00b7\\n        as of 2026-12-08 18:00:00 UTC \u00b7 cutoff '",
+      "passed": true
+    },
+    {
+      "check": "7. intelligence screen renders the selected instrument",
+      "detail": "chars=1597",
+      "passed": true
+    },
+    {
+      "check": "7b. intelligence shows layered state, bias and named missing dependencies",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "7c. switching instrument loads that instrument's governed view",
+      "detail": "chars=245",
+      "passed": true
+    },
+    {
+      "check": "8. changing the chart timeframe issues a new governed request",
+      "detail": "status='no bars \u00b7 XAUUSD H1 \u00b7 feed_registered_no_verified_window'",
+      "passed": true
+    },
+    {
+      "check": "9. no bars are served, so the chart states the dependency instead of fabricating prices",
+      "detail": "status='no bars \u00b7 XAUUSD H1 \u00b7 feed_registered_no_verified_window'",
+      "passed": true
+    },
+    {
+      "check": "10. pan, zoom and inspection remain available but report the empty window",
+      "detail": "canvas_px=21578",
+      "passed": true
+    },
+    {
+      "check": "13. research inventory renders evidence rows",
+      "detail": "rows=10",
+      "passed": true
+    },
+    {
+      "check": "13b. research search narrows the inventory",
+      "detail": "all=10 searched=6",
+      "passed": true
+    },
+    {
+      "check": "14. an evidence detail opens with study identity",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "14b. missing fields are explained, not silently omitted",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "15. asking about the selected evidence sends one governed question",
+      "detail": "posts=1 outcome=REFUSAL",
+      "passed": true
+    },
+    {
+      "check": "17. no browser console or page errors during the session",
+      "detail": "errors=[]",
+      "passed": true
+    },
+    {
+      "check": "18. the session survived every interaction (still signed in)",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "18b. the credential is still valid at the end of the run",
+      "detail": "verify=200",
+      "passed": true
+    },
+    {
+      "check": "19. inference mode and provider availability are visible in the UI",
+      "detail": "mode=deterministic-offline badge='inference: deterministic-offline \u00b7 offline'",
+      "passed": true
+    },
+    {
+      "check": "19b. live inference is not claimed when it is not activated",
+      "detail": "selected=offline available=True",
+      "passed": true
+    },
+    {
+      "check": "20. logout returns to the login screen",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "21. mobile navigation opens the models workspace",
+      "detail": "",
+      "passed": true
+    },
+    {
+      "check": "22. the credential is not persisted in browser storage",
+      "detail": "",
+      "passed": true
+    }
+  ],
+  "console_errors": [],
+  "finished_at": "2026-12-11T15:17:42.212505+00:00",
+  "passed": true,
+  "positive_answer": {
+    "citations": 1,
+    "claims": 1,
+    "outcome": "ANSWER"
+  },
+  "screenshots": [
+    "C:\\Users\\wifik\\AppData\\Local\\Temp\\ba58-shots\\01_ask_signed_in.png",
+    "C:\\Users\\wifik\\AppData\\Local\\Temp\\ba58-shots\\02_positive_answer.png",
+    "C:\\Users\\wifik\\AppData\\Local\\Temp\\ba58-shots\\03_enter_submit.png",
+    "C:\\Users\\wifik\\AppData\\Local\\Temp\\ba58-shots\\04_follow_up.png",
+    "C:\\Users\\wifik\\AppData\\Local\\Temp\\ba58-shots\\05_justified_refusal.png",
+    "C:\\Users\\wifik\\AppData\\Local\\Temp\\ba58-shots\\06_model_workspace.png",
+    "C:\\Users\\wifik\\AppData\\Local\\Temp\\ba58-shots\\07_snapshot_asof.png",
+    "C:\\Users\\wifik\\AppData\\Local\\Temp\\ba58-shots\\08_intelligence.png",
+    "C:\\Users\\wifik\\AppData\\Local\\Temp\\ba58-shots\\09_chart.png",
+    "C:\\Users\\wifik\\AppData\\Local\\Temp\\ba58-shots\\10_evidence_detail.png",
+    "C:\\Users\\wifik\\AppData\\Local\\Temp\\ba58-shots\\11_ask_about_evidence.png",
+    "C:\\Users\\wifik\\AppData\\Local\\Temp\\ba58-shots\\12_mobile_models.png"
+  ],
+  "started_at": "2026-12-11T15:11:19.900786+00:00",
+  "unexpected_http_failures": []
+}

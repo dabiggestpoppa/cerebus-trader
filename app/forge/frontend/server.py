@@ -1,4 +1,4 @@
-"""CEREBUS frontend server (BA-52).
+"""CEREBUS frontend server (BA-52, amended by BA-58).
 
 Serves the same-origin browser application that connects to the governed
 Ask CEREBUS endpoint. Static HTML/CSS/JS only — no build step, no framework,
@@ -7,6 +7,14 @@ no fabricated market data, no live inference.
 Mounted on the existing FastAPI application at ``/cerebus`` with static
 assets under ``/static``. All requests are same-origin; the frontend reuses
 the bearer session credential issued by the local authentication service.
+
+BA-58 correction: this module used to inject a ``<script>`` block into the
+served HTML. The application's own Content-Security-Policy is
+``script-src 'self'``, so every load produced a CSP violation in the browser
+console. The injection is gone: the browser application derives its runtime
+configuration from ``window.location.origin`` and fixed same-origin paths, so
+the served document is now byte-identical to the template and no inline
+script is executed.
 """
 
 from __future__ import annotations
@@ -27,17 +35,6 @@ _TEMPLATE_DIR = _PACKAGE_DIR / "templates"
 #: Path to the application shell template.
 _INDEX_TEMPLATE = _TEMPLATE_DIR / "index.html"
 
-#: Injected runtime configuration for the browser application.
-_CONFIG_JS = (
-    "<script>\n"
-    "window.__CEREBUS_CONFIG__ = { "
-    'base: "", '
-    'askPath: "/forge/v1/ask", '
-    'readinessPath: "/forge/v1/ask/readiness" '
-    "};\n"
-    "</script>\n"
-)
-
 
 def _read_index_html() -> str:
     """Read the application shell template."""
@@ -48,15 +45,10 @@ def _read_index_html() -> str:
 async def cerebus_shell(_: Request) -> HTMLResponse:
     """Serve the CEREBUS intelligence terminal application shell.
 
-    The template is served verbatim with the runtime configuration block
-    injected just before the application script. No template engine is used
-    so there is no server-side rendering of user data.
+    The template is served verbatim. No inline script and no template engine
+    is used, so there is no server-side rendering of user data either.
     """
-    html = _read_index_html()
-    # Inject the config block before the closing </head> so the application
-    # script can read window.__CEREBUS_CONFIG__.
-    html = html.replace("</head>", _CONFIG_JS + "</head>")
-    return HTMLResponse(content=html, status_code=200)
+    return HTMLResponse(content=_read_index_html(), status_code=200)
 
 
 #: Static file router for CSS, JS and other frontend assets.

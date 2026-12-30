@@ -173,7 +173,9 @@ def _attach_connected_surfaces() -> None:
     app.include_router(create_ask_router(bundle=composition.ask))
     app.include_router(
         create_market_router(
-            feed=composition.feed, authentication=composition.authentication
+            feed=composition.feed,
+            authentication=composition.authentication,
+            structure=composition.gold_structure,
         )
     )
     app.include_router(create_models_router(composition=composition))

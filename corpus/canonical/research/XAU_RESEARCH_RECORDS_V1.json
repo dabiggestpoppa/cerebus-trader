@@ -1,0 +1,190 @@
+{
+  "version": "XAU_RESEARCH_RECORDS_V1",
+  "source_document": "corpus/models/xau/CEREBUS_XAU_FINAL_MODEL_FREEZE_V1.md",
+  "description": "Source-backed XAU research records for Ask CEREBUS compiled from the frozen model document. Statistics, sample sizes, statuses and limitations are preserved; no value is invented where the source does not state it.",
+  "claims": [
+    {
+      "claim_id": "CL.XAU.PROMOTION.68_80",
+      "model_id": "XAU.GAME.L1_L2_L3.V1",
+      "claim_text": "68+8h state promotes path toward80 in 42/48 cases = 87.5%",
+      "evidence_id": "EV.XAU.PROMOTION.68_80.V1",
+      "reported_status": "VALIDATED_SMALL_N",
+      "layer": "L2",
+      "override": true
+    },
+    {
+      "claim_id": "CL.XAU.PROMOTION.120_132",
+      "model_id": "XAU.GAME.L1_L2_L3.V1",
+      "claim_text": "120+8h state promotes path toward132 in 24/25 cases = 96.0%",
+      "evidence_id": "EV.XAU.PROMOTION.120_132.V1",
+      "reported_status": "RESEARCH_FLAG_SMALL_N",
+      "layer": "L2",
+      "override": true
+    },
+    {
+      "claim_id": "CL.XAU.M1.SEED_BREAK",
+      "model_id": "XAU.GAME.L1_L2_L3.V1",
+      "claim_text": "M1 Seed Break: first H1 close beyond the D1-D3 directional edge; +0.25x target before the 50% D1-D3 rekey in 61/76 cases = 80.3%; +0.50x runner = 61.8%",
+      "evidence_id": "EV.XAU.M1.SEED_BREAK.V1",
+      "reported_status": "VALIDATED_SMALL_N",
+      "layer": "L3"
+    },
+    {
+      "claim_id": "CL.XAU.M1.SEED_RELOAD",
+      "model_id": "XAU.GAME.L1_L2_L3.V1",
+      "claim_text": "M1 Seed Reload: revisit of the 25-50% D1-D3 reload region, then H1 recovery through the 25% node in the seed direction; 68% invalidation; return to the seed edge in 46/55 cases = 83.6%",
+      "evidence_id": "EV.XAU.M1.SEED_RELOAD.V1",
+      "reported_status": "VALIDATED_SMALL_N",
+      "layer": "L3"
+    },
+    {
+      "claim_id": "CL.XAU.TUESDAY.PATH",
+      "model_id": "XAU.GAME.L1_L2_L3.V1",
+      "claim_text": "Tuesday path state: at the Tuesday 15:00 New York checkpoint, Upper or Lower Third with UNDER or NORMAL pace gave another same-side weekly extreme in 95.4% of N=109 cases; 2022-2024 = 93.6% N=78; 2025+ = 100% N=31",
+      "evidence_id": "EV.XAU.TUESDAY.PATH.V1",
+      "reported_status": "VALIDATED_SMALL_N",
+      "layer": "L2"
+    },
+    {
+      "claim_id": "CL.XAU.RANGE.132_168_PARKED",
+      "model_id": "XAU.GAME.L1_L2_L3.V1",
+      "claim_text": "Automatic 132-to-168 promotion is PARKED: the frozen source reports only ~35% at 132+8h and ~53% at 24h acceptance, and 168 requires additional evidence or context",
+      "evidence_id": "EV.XAU.RANGE.132_168_PARKED.V1",
+      "reported_status": "PARKED",
+      "layer": "L3"
+    }
+  ],
+  "evidence": [
+    {
+      "evidence_id": "EV.XAU.M1.SEED_BREAK.V1",
+      "claim_id": "CL.XAU.M1.SEED_BREAK",
+      "title": "XAU M1 Seed Break",
+      "status": "VALIDATED_SMALL_N",
+      "evidence_type": "SCIENTIFIC_RETEST",
+      "source_generation": "XAU final model freeze V1",
+      "market": "XAUUSD",
+      "sample_n": 76,
+      "sample_n_label": "76 eligible source cases",
+      "numerator": 61,
+      "denominator": 76,
+      "reported_rate": "80.3%",
+      "measure": "CONDITIONAL_COMPLETION",
+      "units": "RATIO",
+      "study_period": "Full source sample; pre-2019 development and 2019+ validation splits stated",
+      "data_cutoff": "2025 Q4 (XAU final model freeze V1)",
+      "population": "XAUUSD M1 Seed Break cases under the frozen source definition",
+      "conditioning_event": "First H1 close beyond the D1-D3 directional edge while the D1-D3 path seed is active",
+      "oos_status": "SPLIT_VALIDATION_ONLY",
+      "exact_claim": "Under the M1 Seed Break trigger (first H1 close beyond the D1-D3 directional edge), the primary +0.25x D1-D3 target was reached before the 50% D1-D3 rekey stop in 61 of 76 cases.",
+      "limitations": [
+        "80.3% trade WR is not supported; this is a conditional target-before-stop result.",
+        "Guaranteed target completion and universal XAUUSD applicability outside the source definition are not supported.",
+        "Canonical lifecycle bucket VALIDATED_SMALL_N because the source sample is small (N=76)."
+      ],
+      "quotes": [
+        "Under the M1 Seed Break trigger (first H1 close beyond the D1-D3 directional edge), the primary +0.25x D1-D3 target was reached before the 50% D1-D3 rekey stop in 61 of 76 cases.",
+        "Freeze status PROMOTED as an L3 direct H1 trigger setup. Primary target is +0.25x D1-D3; +0.50x remains a runner and is not a frozen default target.",
+        "Canonical lifecycle bucket VALIDATED_SMALL_N because the source sample is small (N=76)."
+      ]
+    },
+    {
+      "evidence_id": "EV.XAU.M1.SEED_RELOAD.V1",
+      "claim_id": "CL.XAU.M1.SEED_RELOAD",
+      "title": "XAU M1 Seed Reload",
+      "status": "VALIDATED_SMALL_N",
+      "evidence_type": "SCIENTIFIC_RETEST",
+      "source_generation": "XAU final model freeze V1",
+      "market": "XAUUSD",
+      "sample_n": 55,
+      "sample_n_label": "55 eligible source cases",
+      "numerator": 46,
+      "denominator": 55,
+      "reported_rate": "83.6%",
+      "measure": "CONDITIONAL_COMPLETION",
+      "units": "RATIO",
+      "study_period": "Full source sample; pre-2019 development and 2019+ validation splits stated",
+      "data_cutoff": "2025 Q4 (XAU final model freeze V1)",
+      "population": "XAUUSD M1 Seed Reload cases under the frozen source definition",
+      "conditioning_event": "D1-D3 directional break, revisit of the 25-50% D1-D3 reload region, then H1 recovery through the 25% node in the original seed direction",
+      "oos_status": "SPLIT_VALIDATION_ONLY",
+      "exact_claim": "After a D1-D3 directional break and a revisit of the 25-50% D1-D3 reload region, H1 recovery through the 25% node in the original seed direction reached the D1-D3 directional edge before the 68% invalidation in 46 of 55 cases.",
+      "limitations": [
+        "83.6% trade WR and automatic entry on a revisit of the reload region are not supported.",
+        "The +0.25x extension is optional runner only, not a frozen default target.",
+        "Canonical lifecycle bucket VALIDATED_SMALL_N because the source sample is small (N=55)."
+      ],
+      "quotes": [
+        "After a D1-D3 directional break and a revisit of the 25-50% D1-D3 reload region, H1 recovery through the 25% node in the original seed direction reached the D1-D3 directional edge before the 68% invalidation in 46 of 55 cases.",
+        "Freeze status PROMOTED.",
+        "Do not blind-limit the reload region; require H1 recovery through the 25% node.",
+        "Canonical lifecycle bucket VALIDATED_SMALL_N because the source sample is small (N=55).",
+        "Freeze status PROMOTED. The D1-D3 directional edge is the primary target."
+      ]
+    },
+    {
+      "evidence_id": "EV.XAU.TUESDAY.PATH.V1",
+      "claim_id": "CL.XAU.TUESDAY.PATH",
+      "title": "XAU Tuesday path state",
+      "status": "VALIDATED_SMALL_N",
+      "evidence_type": "SCIENTIFIC_RETEST",
+      "source_generation": "XAU final model freeze V1",
+      "market": "XAUUSD",
+      "sample_n": 109,
+      "sample_n_label": "109 eligible source cases",
+      "numerator": null,
+      "denominator": null,
+      "reported_rate": "95.4%",
+      "measure": null,
+      "units": null,
+      "study_period": "Full source sample; chronological splits 2022-2024 and 2025+ stated",
+      "data_cutoff": "2025 Q4 (XAU final model freeze V1)",
+      "population": "XAUUSD weekly sessions under the Tuesday path state",
+      "conditioning_event": "Tuesday 12:00-18:00 New York window, best tested checkpoint near 15:00 NY; price in Upper or Lower Third and weekly pace UNDER or NORMAL",
+      "oos_status": "CHRONOLOGICAL_SPLIT_REPORTED",
+      "exact_claim": "At the Tuesday 15:00 New York checkpoint, when price is in the Upper or Lower Third and weekly pace is UNDER or NORMAL, another same-side weekly extreme followed in 109 cases at a reported rate of 95.4%.",
+      "limitations": [
+        "A blind Tuesday entry, a trade win rate and automatic promotion of the path state are not supported.",
+        "The 2025+ split is small (N=31) and is reported separately from 2022-2024.",
+        "Numerator is not stated in the frozen source; only the reported rate and N are preserved."
+      ],
+      "quotes": [
+        "Freeze status PROMOTED as a primary L2 path state. The Tuesday path state is not a blind Tuesday entry; L1 must supply execution.",
+        "Tuesday UNDER frequently catches up and is not equivalent to a slow week.",
+        "Canonical lifecycle bucket VALIDATED_SMALL_N because the source sample is small (N=109).",
+        "Median remaining directional range was approximately0.283x a normal week. Subcells: Upper+UNDER 100%, N=12; Upper+NORMAL 89.1%, N=46; Lower+UNDER 100%, N=15; Lower+NORMAL 100%, N=36."
+      ]
+    },
+    {
+      "evidence_id": "EV.XAU.RANGE.132_168_PARKED.V1",
+      "claim_id": "CL.XAU.RANGE.132_168_PARKED",
+      "title": "XAU 132 to 168 parked state",
+      "status": "PARKED",
+      "evidence_type": "SCIENTIFIC_RETEST",
+      "source_generation": "XAU final model freeze V1",
+      "market": "XAUUSD",
+      "sample_n": null,
+      "sample_n_label": null,
+      "numerator": null,
+      "denominator": null,
+      "reported_rate": "35%",
+      "measure": null,
+      "units": null,
+      "study_period": "Full source sample",
+      "data_cutoff": "2025 Q4 (XAU final model freeze V1)",
+      "population": "XAUUSD deep rekey states from 132 toward 168",
+      "conditioning_event": "132 state with 8h or 24h acceptance attempting 168 before recovery",
+      "oos_status": "UNAVAILABLE",
+      "exact_claim": "The frozen source records that automatic 132-to-168 promotion was parked: 132 + 8h to 168 before recovery was only about 35%, and 24h acceptance improved to only about 53%.",
+      "limitations": [
+        "No sample size, numerator or denominator is stated in the frozen source for this parked state.",
+        "The rates are approximate as stated by the source and remain parked research context.",
+        "Automatic 132-to-168 promotion and a trade entry at 168 are not supported."
+      ],
+      "quotes": [
+        "Freeze status PARKED. 132 is a deep decision state. 168 is not automatically promoted and requires additional evidence or context.",
+        "The frozen source records that automatic 132-to-168 promotion was parked: 132 + 8h to 168 before recovery was only about 35%, and 24h acceptance improved to only about 53%.",
+        "No sample size, numerator or denominator is stated in the frozen source for this parked state."
+      ]
+    }
+  ]
+}

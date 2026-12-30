@@ -125,6 +125,8 @@ class AppComposition:
     #: Whether the snapshot and observation stores are durable.
     snapshots_durable: bool = False
     observations_durable: bool = False
+    #: BA-59: read-only Gold structural calculations over recorded history.
+    gold_structure: Any = None
     notes: tuple[str, ...] = ()
 
     # -- shared authority --------------------------------------------------
@@ -430,7 +432,11 @@ def build_app_composition(
         snapshot_store = snapshots
         snapshots_durable = isinstance(snapshot_store, SqlGovernedSnapshotStore)
     elif durable_ready:
-        snapshot_store = SqlGovernedSnapshotStore(runtime.connection, lock=runtime.lock)
+        snapshot_store = SqlGovernedSnapshotStore(
+            runtime.connection,
+            lock=runtime.lock,
+            max_history=max(1, _int_env(env, "CEREBUS_SNAPSHOT_MAX_HISTORY", 32)),
+        )
         try:
             snapshot_store.verify_ready()
             snapshots_durable = True
@@ -473,24 +479,51 @@ def build_app_composition(
         notes.append(
             "development operator not provisioned: durable persistence is not ready"
         )
+    # -- observations ------------------------------------------------------
+    gold_structure: Any = None
+    if durable_ready:
+        observations = SqlObservationStore(runtime.connection, lock=runtime.lock)
+    else:
+        observations = InMemoryObservationStore()
+        if rules.durable_persistence_required:
+            notes.append("market observation store is in-memory because persistence is not ready")
+    # BA-59/BA-60: recorded historical observations are served read-only as
+    # RECORDED_REPLAY.  They never qualify a live feed.  The same provider-
+    # scoped service backs the structure endpoint, replay edition and
+    # historical Ask; the in-memory fallback keeps development identical.
+    from app.forge.service.gold_structure import GoldStructureService
+    from app.forge.service.historical_bars import HistoricalBarHistory
+
+    feed.attach_history(HistoricalBarHistory(observations))
+    gold_structure = GoldStructureService(observations)
+
+    # BA-60: historical Ask answers resolve the selected replay cutoff through
+    # the same read-only GoldStructureService, never a live feed.
+    def _historical_state_provider(
+        *, instrument_id: str, as_of: Any, provider: str | None
+    ) -> dict[str, Any]:
+        if gold_structure is None:
+            return {
+                "status": "UNAVAILABLE",
+                "reason": "HISTORICAL_STORE_UNAVAILABLE",
+                "reason_text": "No durable observation store is available for historical evaluation.",
+                "provider": None,
+                "available_providers": [],
+                "layers": {},
+                "limitations": [],
+            }
+        return gold_structure.compute(
+            as_of=as_of,
+            provider=provider,
+        )
+
     ask = build_bundle(
         corpus=corpus,
         store=gateway,
         snapshot_provider=snapshot_provider,
         provision_dev_operator=provision_dev_operator,
+        historical_state_provider=_historical_state_provider,
     )
-
-    # -- observations ------------------------------------------------------
-    if durable_ready:
-        observations = SqlObservationStore(runtime.connection, lock=runtime.lock)
-    else:
-        observations = (
-            InMemoryObservationStore()
-            if not rules.durable_persistence_required
-            else InMemoryObservationStore()
-        )
-        if rules.durable_persistence_required:
-            notes.append("market observation store is in-memory because persistence is not ready")
 
     return AppComposition(
         corpus=corpus,
@@ -507,6 +540,7 @@ def build_app_composition(
         generation_outcome=generation_outcome,
         observations=observations,
         observations_durable=isinstance(observations, SqlObservationStore),
+        gold_structure=gold_structure,
         inference=inference,
         security=security,
         snapshots_durable=snapshots_durable,

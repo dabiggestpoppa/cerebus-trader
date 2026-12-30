@@ -223,6 +223,7 @@ def create_models_router(*, composition: AppComposition) -> APIRouter:
         as_of: str | None = None,
         snapshot_id: str | None = None,
         model_version: str | None = None,
+        provider: str | None = None,
         authorization: str | None = Header(default=None, alias="Authorization"),
         x_request_id: str | None = Header(default=None, alias="X-Request-Id"),
     ) -> JSONResponse:
@@ -256,6 +257,21 @@ def create_models_router(*, composition: AppComposition) -> APIRouter:
             historical=as_of is not None,
         )
         if resolution.snapshot is not None:
+            snapshot = resolution.snapshot
+            if provider:
+                provenance = {
+                    part.strip()
+                    for part in str(snapshot.source_provenance or "").split(",")
+                    if part.strip()
+                }
+                if provider not in provenance:
+                    return _error(
+                        request_id,
+                        404,
+                        "SNAPSHOT_UNAVAILABLE",
+                        "PROVIDER_MISMATCH",
+                        "the resolved governed snapshot belongs to a different provider",
+                    )
             return _envelope(
                 request_id,
                 200,
@@ -263,7 +279,8 @@ def create_models_router(*, composition: AppComposition) -> APIRouter:
                     "outcome": "OK",
                     "resolution": resolution.code,
                     "requested_as_of": as_of,
-                    "snapshot": resolution.snapshot.to_dict(),
+                    "requested_provider": provider,
+                    "snapshot": snapshot.to_dict(),
                 },
             )
         return _error(

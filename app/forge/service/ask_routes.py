@@ -39,6 +39,11 @@ ASK_CONTRACT = "FORGE_ASK_CEREBUS_HTTP_V1"
 class AskRequestBody(BaseModel):
     query: str = Field(min_length=1, max_length=2000)
     detail: str | None = Field(default=None, max_length=64)
+    # BA-60: selected historical replay context. Optional so existing callers
+    # are unchanged; required only for explicit historical-state questions.
+    instrument_id: str | None = Field(default=None, max_length=32)
+    provider: str | None = Field(default=None, max_length=128)
+    as_of: str | None = Field(default=None, max_length=64)
 
 
 def create_ask_router(*, bundle: AskBundle) -> APIRouter:
@@ -83,12 +88,20 @@ def create_ask_router(*, bundle: AskBundle) -> APIRouter:
                     request_id, 422, {"outcome": "MALFORMED_REQUEST"}
                 )
 
+            historical_context = None
+            if body.instrument_id or body.provider or body.as_of:
+                historical_context = {
+                    "instrument_id": body.instrument_id,
+                    "provider": body.provider,
+                    "as_of": body.as_of,
+                }
             try:
                 outcome = bundle.application.answer(
                     query,
                     principal=principal,
                     context=context,
                     correlation_id=request_id,
+                    historical_context=historical_context,
                 )
             except Exception as exc:  # safe envelope only
                 logger.error("ask failed: %s", type(exc).__name__)

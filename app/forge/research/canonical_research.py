@@ -23,17 +23,21 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, Mapping
 
-from app.forge.canonical import EvidenceStatus
+from app.forge.backfill import mappings as _legacy_mappings
+from app.forge.canonical import EvidenceStatus, ObjectType, ProductExposure, SetupClass
 
 __all__ = [
     "CANONICAL_RESEARCH_ROOT",
     "CLAIM_REGISTRY_PATH",
+    "SETUP_CARDS_DIR",
     "EvidenceRecord",
     "ClaimRecord",
     "ModelRecord",
+    "SetupRecord",
     "CanonicalResearchBundle",
     "load_canonical_research",
     "parse_evidence_card",
+    "parse_setup_card",
     "digest_text",
 ]
 
@@ -44,6 +48,7 @@ CANONICAL_RESEARCH_ROOT = "corpus/canonical"
 CLAIM_REGISTRY_PATH = "corpus/canonical/CLAIM_REGISTRY_V1.md"
 MODEL_CARDS_DIR = "corpus/canonical/models"
 EVIDENCE_DIR = "corpus/canonical/evidence"
+SETUP_CARDS_DIR = "corpus/canonical/setups"
 
 #: Card ``status:`` spelling -> Book I evidence lifecycle vocabulary.  The
 #: original spelling is preserved verbatim in ``reported_status``; this map
@@ -74,6 +79,7 @@ _SAMPLE_N = re.compile(r"(\d+)\s*(?:eligible\s+)?(?:source\s+)?(?:cases|samples|
 _FRACTION = re.compile(r"(?<![\d.])(\d{1,6})\s*/\s*(\d{1,6})(?![\d.])")
 _PERCENT = re.compile(r"(\d{1,3}(?:\.\d+)?)\s*%")
 _SECTION = re.compile(r"^##\s+(.+?)\s*$")
+_EV_ID_RE = re.compile(r"^(EV\.[A-Za-z0-9_.\-]+)")
 
 
 def digest_text(text: str) -> str:
@@ -238,6 +244,65 @@ class ModelRecord:
 
 
 @dataclass(frozen=True)
+class SetupRecord:
+    """One canonical setup/operator card, parsed without inference.
+
+    Identity, status and references resolve through the same frozen legacy
+    registry the I.3 backfill uses (``SET.``-prefixed canonical ids, downward
+    status projection).  Anything the card does not state in a resolvable
+    form stays ``None`` with the verbatim spelling preserved alongside, so a
+    partial card can never be mistaken for a complete one.
+    """
+
+    setup_id: str
+    canonical_id: str
+    title: str
+    version: str
+    source_path: str
+    content_digest: str
+    market_scope: tuple[str, ...]
+    execution_class: SetupClass | None
+    reported_execution_class: str | None
+    status: EvidenceStatus | None
+    reported_status: str | None
+    product_exposure: ProductExposure | None
+    reported_exposure: str | None
+    parent_model_ids: tuple[str, ...] = ()
+    parent_model_ids_verbatim: tuple[str, ...] = ()
+    purpose: str | None = None
+    #: Kept ``## Section`` bodies as ``(name, text)`` pairs (tuple, not dict,
+    #: so the frozen record stays hashable).
+    sections: tuple[tuple[str, str], ...] = ()
+    evidence_ids: tuple[str, ...] = ()
+
+    def to_dict(self) -> dict:
+        return {
+            "setup_id": self.setup_id,
+            "canonical_id": self.canonical_id,
+            "title": self.title,
+            "version": self.version,
+            "source_path": self.source_path,
+            "content_digest": self.content_digest,
+            "market_scope": list(self.market_scope),
+            "execution_class": (
+                self.execution_class.value if self.execution_class else None
+            ),
+            "reported_execution_class": self.reported_execution_class,
+            "status": self.status.value if self.status else None,
+            "reported_status": self.reported_status,
+            "product_exposure": (
+                self.product_exposure.value if self.product_exposure else None
+            ),
+            "reported_exposure": self.reported_exposure,
+            "parent_model_ids": list(self.parent_model_ids),
+            "parent_model_ids_verbatim": list(self.parent_model_ids_verbatim),
+            "purpose": self.purpose,
+            "sections": {name: body for name, body in self.sections},
+            "evidence_ids": list(self.evidence_ids),
+        }
+
+
+@dataclass(frozen=True)
 class CanonicalResearchBundle:
     """Everything the canonical corpus actually contains."""
 
@@ -245,12 +310,19 @@ class CanonicalResearchBundle:
     evidence: tuple[EvidenceRecord, ...]
     claims: tuple[ClaimRecord, ...]
     models: tuple[ModelRecord, ...]
+    setups: tuple[SetupRecord, ...] = ()
     missing_sources: tuple[str, ...] = ()
     notes: tuple[str, ...] = field(default=())
 
     def evidence_by_id(self, evidence_id: str) -> EvidenceRecord | None:
         for record in self.evidence:
             if record.evidence_id == evidence_id:
+                return record
+        return None
+
+    def setup_by_id(self, setup_id: str) -> SetupRecord | None:
+        for record in self.setups:
+            if setup_id in (record.setup_id, record.canonical_id):
                 return record
         return None
 
@@ -499,6 +571,135 @@ def _parse_model_card(
     )
 
 
+#: Setup ``## Section`` bodies kept on the record.  The canonicalizer's
+#: alternate spellings are included; anything else stays in the card file.
+_SETUP_SECTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("eligibility", ("eligibility",)),
+    ("entry", ("entry", "entry lineage")),
+    ("invalidation", ("invalidation", "invalidation / targets")),
+    ("targets", ("targets",)),
+    ("no_go", ("no-go", "no-go / stand-down")),
+    ("evidence", ("evidence",)),
+    ("ask_cerebus", ("ask cerebus",)),
+)
+
+
+def _setup_section_text(
+    sections: dict[str, str], names: tuple[str, ...]
+) -> str | None:
+    for name in names:
+        body = sections.get(name)
+        if body and body.strip():
+            return body.strip()
+    return None
+
+
+def parse_setup_card(path: Path, *, repo_root: Path) -> SetupRecord | None:
+    """Parse one canonical setup/operator card.  Nothing is inferred.
+
+    Identity, status and references resolve through the frozen legacy
+    registry (the same ``SET.`` ids and downward status projection the I.3
+    backfill uses).  Returns ``None`` when the card carries no resolvable
+    canonical identity; every other gap stays ``None`` on the record with
+    the verbatim spelling preserved beside it.
+    """
+
+    text = path.read_text(encoding="utf-8")
+    header, sections = _split_sections(text)
+    relative = path.relative_to(repo_root).as_posix()
+
+    title = ""
+    for line in text.splitlines():
+        if line.startswith("# "):
+            title = line[2:].strip()
+            break
+
+    legacy_id = (header.get("setup_id") or "").strip()
+    try:
+        canonical_id = (
+            _legacy_mappings.resolve_canonical_id(legacy_id, ObjectType.SETUP)
+            if legacy_id
+            else None
+        )
+    except ValueError:
+        canonical_id = None
+    if canonical_id is None:
+        return None
+
+    resolved_status = _legacy_mappings.resolve_status(header.get("status", ""))
+    status = resolved_status[0] if resolved_status is not None else None
+
+    try:
+        execution_class = SetupClass(header.get("execution_class", "").strip())
+    except ValueError:
+        execution_class = None
+    try:
+        exposure = ProductExposure(header.get("product_exposure", "").strip())
+    except ValueError:
+        exposure = None
+
+    scope = header.get("market_scope", "")
+    market_scope = tuple(
+        part.strip() for part in re.split(r"[,;\s]+", scope) if part.strip()
+    )
+
+    parent_verbatim = tuple(
+        part.strip()
+        for part in re.split(r"[,\s]+", header.get("parent_model_ids", ""))
+        if part.strip()
+    )
+    parent_model_ids: list[str] = []
+    for pid in parent_verbatim:
+        try:
+            parent_model_ids.append(
+                _legacy_mappings.resolve_canonical_id(pid, ObjectType.MODEL)
+            )
+        except ValueError:
+            continue
+
+    evidence_ids: list[str] = []
+    evidence_text = _setup_section_text(sections, ("evidence",)) or ""
+    for line in evidence_text.splitlines():
+        match = _EV_ID_RE.match(line.strip())
+        if match is None:
+            continue
+        try:
+            evidence_ids.append(
+                _legacy_mappings.resolve_canonical_id(
+                    match.group(1).rstrip("."), ObjectType.EVIDENCE
+                )
+            )
+        except ValueError:
+            continue
+
+    kept: list[tuple[str, str]] = []
+    for key, names in _SETUP_SECTIONS:
+        body = _setup_section_text(sections, names)
+        if body:
+            kept.append((key, body))
+
+    return SetupRecord(
+        setup_id=legacy_id,
+        canonical_id=canonical_id,
+        title=title or canonical_id,
+        version=(header.get("version") or "").strip() or "V1",
+        source_path=relative,
+        content_digest=digest_text(text),
+        market_scope=market_scope,
+        execution_class=execution_class,
+        reported_execution_class=header.get("execution_class"),
+        status=status,
+        reported_status=header.get("status"),
+        product_exposure=exposure,
+        reported_exposure=header.get("product_exposure"),
+        parent_model_ids=tuple(parent_model_ids),
+        parent_model_ids_verbatim=parent_verbatim,
+        purpose=_first_sentence(sections.get("purpose")),
+        sections=tuple(kept),
+        evidence_ids=tuple(evidence_ids),
+    )
+
+
 def _registry_index() -> dict[str, tuple[str, str]]:
     """model_id -> (model_version, layer) from the frozen III.3 registry."""
 
@@ -545,6 +746,21 @@ def load_canonical_research(repo_root: Path | str | None = None) -> CanonicalRes
     else:
         missing.append(MODEL_CARDS_DIR)
 
+    setups: list[SetupRecord] = []
+    setup_dir = root / SETUP_CARDS_DIR
+    if setup_dir.is_dir():
+        for path in sorted(setup_dir.glob("*.md")):
+            parsed = parse_setup_card(path, repo_root=root)
+            if parsed is None:
+                notes.append(
+                    "setup card without resolvable canonical identity "
+                    f"skipped: {path.name}"
+                )
+                continue
+            setups.append(parsed)
+    else:
+        missing.append(SETUP_CARDS_DIR)
+
     if not canonical.is_dir():
         notes.append(f"canonical corpus directory {CANONICAL_RESEARCH_ROOT} not found")
     incomplete = [record.evidence_id for record in evidence if not record.is_complete]
@@ -559,6 +775,7 @@ def load_canonical_research(repo_root: Path | str | None = None) -> CanonicalRes
         evidence=tuple(evidence),
         claims=claims,
         models=tuple(models),
+        setups=tuple(setups),
         missing_sources=tuple(sorted(set(missing))),
         notes=tuple(notes),
     )

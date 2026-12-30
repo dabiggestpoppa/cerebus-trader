@@ -28,7 +28,9 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from app.forge.market_data.errors import UnknownAliasError
+from app.forge.service.gold_structure import GOLD_STRUCTURE_CONTRACT
 from app.forge.service.market_feed import BarSummary, MarketDataFeed, MarketView
+from app.forge.service.observation_store import ProviderSelectionRequired
 from app.forge.policy import (
     CAPABILITY_CORPUS_READ_MEMBER,
     AuthorizationContext,
@@ -124,12 +126,16 @@ def _error(
     outcome: str,
     code: str,
     detail: str,
+    extra: dict[str, Any] | None = None,
 ) -> JSONResponse:
-    return _envelope(
-        request_id,
-        status_code,
-        {"outcome": outcome, "code": code, "detail": detail},
-    )
+    body: dict[str, Any] = {"outcome": outcome, "code": code, "detail": detail}
+    if extra:
+        body.update(extra)
+    return _envelope(request_id, status_code, body)
+
+
+def _iso(moment: datetime) -> str:
+    return moment.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def _effective_request_id(inbound: str | None) -> str:
@@ -167,6 +173,7 @@ def create_market_router(
     *,
     feed: MarketDataFeed,
     authentication: Any,
+    structure: Any = None,
 ) -> APIRouter:
     """Explicit router factory: composition is intentional, not implicit."""
     router = APIRouter(prefix="/forge/v1", tags=["forge-markets"])
@@ -318,9 +325,11 @@ def create_market_router(
     @router.get("/markets/{instrument_id}/bars", response_model=None)
     def market_bars(
         instrument_id: str,
-        timeframe: str = Query(default="M5"),
+        timeframe: str | None = Query(default=None),
         start: str | None = Query(default=None),
         end: str | None = Query(default=None),
+        as_of: str | None = Query(default=None),
+        provider: str | None = Query(default=None),
         limit: int = Query(default=100, ge=1, le=500),
         authorization: str | None = Header(default=None, alias="Authorization"),
         x_request_id: str | None = Header(default=None, alias="X-Request-Id"),
@@ -344,13 +353,24 @@ def create_market_router(
                 "CAPABILITY_REQUIRED",
                 "authenticated, but this session lacks the corpus.read.member capability",
             )
-        if timeframe not in ADMITTED_TIMEFRAMES:
+        history_timeframes = set(feed.history_timeframes(instrument_id))
+        if timeframe is None:
+            # BA-59: a bare bars request resolves to recorded M1 history when
+            # present, so the default surface is nonzero for imported Gold.
+            if "M1" in history_timeframes:
+                timeframe = "M1"
+            elif history_timeframes:
+                timeframe = sorted(history_timeframes)[0]
+            else:
+                timeframe = "M5"
+        admitted = set(ADMITTED_TIMEFRAMES) | history_timeframes
+        if timeframe not in admitted:
             return _error(
                 request_id,
                 422,
                 "UNADMITTED_RESOLUTION",
                 "UNADMITTED_RESOLUTION",
-                f"timeframe {timeframe!r} is not admitted; admitted: {sorted(ADMITTED_TIMEFRAMES)}",
+                f"timeframe {timeframe!r} is not admitted; admitted: {sorted(admitted)}",
             )
         if not feed.instrument_serves_timeframe(instrument_id, timeframe):
             return _error(
@@ -363,7 +383,49 @@ def create_market_router(
 
         start_dt: datetime | None = None
         end_dt: datetime | None = None
+        as_of_dt: datetime | None = None
         now = feed.clock() or datetime(1970, 1, 1, tzinfo=timezone.utc)
+        if as_of is not None:
+            try:
+                as_of_dt = datetime.fromisoformat(as_of.replace("Z", "+00:00"))
+                if as_of_dt.tzinfo is None:
+                    return _error(
+                        request_id, 422, "MALFORMED_REQUEST", "MALFORMED_REQUEST", "as_of must be timezone-aware"
+                    )
+            except ValueError:
+                return _error(
+                    request_id, 422, "MALFORMED_REQUEST", "MALFORMED_REQUEST", "as_of is not an ISO-8601 timestamp"
+                )
+        history_tfs = set(feed.history_timeframes(instrument_id))
+        available_providers: list[str] = []
+        selected_provider: str | None = None
+        if timeframe in history_tfs:
+            coverage_rows = feed.history_providers(instrument_id, timeframe)
+            available_providers = sorted(
+                {str(row.get("provider_id")) for row in coverage_rows if row.get("provider_id")}
+            )
+            if provider is not None:
+                if provider not in available_providers:
+                    return _error(
+                        request_id,
+                        422,
+                        "PROVIDER_NOT_AVAILABLE",
+                        "PROVIDER_NOT_AVAILABLE",
+                        f"provider {provider!r} has no recorded {timeframe} observations",
+                        {"available_providers": available_providers},
+                    )
+                selected_provider = provider
+            elif len(available_providers) > 1:
+                return _error(
+                    request_id,
+                    409,
+                    "PROVIDER_SELECTION_REQUIRED",
+                    "PROVIDER_SELECTION_REQUIRED",
+                    "multiple historical providers exist for this series; select one explicitly",
+                    {"available_providers": available_providers, "timeframe": timeframe},
+                )
+            elif available_providers:
+                selected_provider = available_providers[0]
         if start is not None:
             try:
                 start_dt = datetime.fromisoformat(start.replace("Z", "+00:00"))
@@ -402,13 +464,63 @@ def create_market_router(
                 "WINDOW_TOO_LARGE",
                 f"historical window exceeds {MAX_HISTORICAL_WINDOW.days} days",
             )
+        if as_of_dt is not None:
+            if end_dt is not None and end_dt > as_of_dt:
+                end_dt = as_of_dt
+            elif end_dt is None:
+                end_dt = as_of_dt
+        if end_dt is None and start is None:
+            # BA-59/BA-60: anchor the default window to the newest recorded
+            # bar of the selected provider so recorded history remains visible
+            # when the latest bar is older than the wall-clock window.
+            try:
+                recorded_end = feed.latest_recorded_close(
+                    instrument_id, timeframe, provider=selected_provider
+                )
+            except ProviderSelectionRequired as exc:
+                return _error(
+                    request_id,
+                    409,
+                    "PROVIDER_SELECTION_REQUIRED",
+                    "PROVIDER_SELECTION_REQUIRED",
+                    str(exc),
+                    {"available_providers": list(exc.providers), "timeframe": timeframe},
+                )
+            if recorded_end is not None:
+                end_dt = recorded_end
         if end_dt is None:
             end_dt = now
         if start_dt is None:
-            start_dt = end_dt - timedelta(days=30)
+            default_days = {
+                "M1": 3,
+                "M5": 7,
+                "M15": 14,
+                "M30": 21,
+                "H1": 90,
+                "H4": 365,
+                "D1": 365 * 4,
+            }.get(timeframe, 30)
+            start_dt = end_dt - timedelta(days=default_days)
 
         try:
-            bars = feed.bars_for(instrument_id, timeframe, start=start_dt, end=end_dt, limit=limit)
+            bars = feed.bars_for(
+                instrument_id,
+                timeframe,
+                start=start_dt,
+                end=end_dt,
+                limit=limit,
+                provider=selected_provider,
+                as_of=as_of_dt,
+            )
+        except ProviderSelectionRequired as exc:
+            return _error(
+                request_id,
+                409,
+                "PROVIDER_SELECTION_REQUIRED",
+                "PROVIDER_SELECTION_REQUIRED",
+                str(exc),
+                {"available_providers": list(exc.providers), "timeframe": timeframe},
+            )
         except Exception as exc:  # feed not configured for instrument
             return _error(request_id, 422, "FEED_UNAVAILABLE", "FEED_UNAVAILABLE", str(exc))
 
@@ -419,6 +531,9 @@ def create_market_router(
                 "outcome": "OK",
                 "instrument_id": instrument_id,
                 "timeframe": timeframe,
+                "provider": selected_provider,
+                "available_providers": available_providers,
+                "cutoff": _iso(as_of_dt or end_dt),
                 "count": len(bars),
                 "bars": [
                     BarSummaryResponse(
@@ -439,6 +554,102 @@ def create_market_router(
                     for b in bars
                 ],
                 "as_of": now.isoformat().replace("+00:00", "Z"),
+            },
+        )
+
+    @router.get("/markets/{instrument_id}/structure", response_model=None)
+    def market_structure(
+        instrument_id: str,
+        as_of: str | None = Query(default=None),
+        provider: str | None = Query(default=None),
+        authorization: str | None = Header(default=None, alias="Authorization"),
+        x_request_id: str | None = Header(default=None, alias="X-Request-Id"),
+    ) -> JSONResponse:
+        """Gold L1/L2/L3 structural calculations over recorded bars.
+
+        Every value is calculated chronologically from recorded H1 bars and
+        carries its source citation.  Unsupported or unavailable calculations
+        stay explicitly unavailable.  No entry signal or advice is emitted.
+        """
+        request_id = _effective_request_id(x_request_id)
+        principal = _authenticate(authorization, authentication)
+        if principal is None:
+            return _error(
+                request_id,
+                401,
+                "AUTHENTICATION_REQUIRED",
+                "AUTHENTICATION_REQUIRED",
+                "session credential is missing, invalid, expired or revoked",
+            )
+        context = _context_for(principal)
+        if not context.has(CAPABILITY_CORPUS_READ_MEMBER):
+            return _error(
+                request_id,
+                403,
+                "CAPABILITY_REQUIRED",
+                "CAPABILITY_REQUIRED",
+                "authenticated, but this session lacks the corpus.read.member capability",
+            )
+        try:
+            feed._registry.get(instrument_id)
+        except UnknownAliasError:
+            return _error(
+                request_id,
+                404,
+                "UNKNOWN_INSTRUMENT",
+                "UNKNOWN_INSTRUMENT",
+                f"instrument {instrument_id!r} is not authorized",
+            )
+        as_of_dt: datetime | None = None
+        if as_of is not None:
+            try:
+                as_of_dt = datetime.fromisoformat(as_of.replace("Z", "+00:00"))
+                if as_of_dt.tzinfo is None:
+                    return _error(
+                        request_id, 422, "MALFORMED_REQUEST", "MALFORMED_REQUEST", "as_of must be timezone-aware"
+                    )
+            except ValueError:
+                return _error(
+                    request_id, 422, "MALFORMED_REQUEST", "MALFORMED_REQUEST", "as_of is not an ISO-8601 timestamp"
+                )
+        if instrument_id != "XAUUSD":
+            return _envelope(
+                request_id,
+                200,
+                {
+                    "outcome": "OK",
+                    "instrument_id": instrument_id,
+                    "structure": {
+                        "contract": GOLD_STRUCTURE_CONTRACT,
+                        "status": "UNAVAILABLE",
+                        "state": "UNAVAILABLE",
+                        "reason": "NO_CANONICAL_GOLD_MODEL_FOR_INSTRUMENT",
+                    },
+                },
+            )
+        if structure is None:
+            return _envelope(
+                request_id,
+                200,
+                {
+                    "outcome": "OK",
+                    "instrument_id": instrument_id,
+                    "structure": {
+                        "contract": GOLD_STRUCTURE_CONTRACT,
+                        "status": "UNAVAILABLE",
+                        "state": "UNAVAILABLE",
+                        "reason": "STRUCTURE_SERVICE_NOT_ATTACHED",
+                    },
+                },
+            )
+        payload = structure.compute(as_of=as_of_dt, provider=provider)
+        return _envelope(
+            request_id,
+            200,
+            {
+                "outcome": "OK",
+                "instrument_id": instrument_id,
+                "structure": payload,
             },
         )
 

@@ -1,0 +1,169 @@
+{
+  "build": "BA-59",
+  "base_url": "http://127.0.0.1:8443",
+  "started_at": "2026-12-16T17:01:21.417852+00:00",
+  "checks": [
+    {
+      "check": "1. operator signs in",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "2. H1 chart serves nonzero recorded XAUUSD bars",
+      "passed": true,
+      "detail": "http=200 count=500 status='60 candles · XAUUSD H1 · SOURCE_SLICE · provider dukascopy · window 1–60 of 500'"
+    },
+    {
+      "check": "3. chart shows historical provenance",
+      "passed": true,
+      "detail": "overlays='\\n    \\n      Historical provenance\\n      \\n        instrumentXAUUSD\\n        timeframeH1\\n        bars served500\\n        providerdukascopy\\n        data sourceRECORDED_REPLAY RECORDED H'"
+    },
+    {
+      "check": "4. Gold structure panel exposes L1/L2/L3 states and levels",
+      "passed": true,
+      "detail": "gold_chars=4110"
+    },
+    {
+      "check": "4b. shared identity uses the recorded structure evaluation bar",
+      "passed": true,
+      "detail": "overlays='\\n    \\n      Historical provenance\\n      \\n        instrumentXAUUSD\\n        timeframeH1\\n        bars served500\\n        providerdukascopy\\n        data sourceRECORDED_REPLAY RECORDED HISTORY\\n        feed coverageM1/H1/D1\\n        last observation2026-12-11 22:00:00'"
+    },
+    {
+      "check": "5. chart canvas rendered pixels",
+      "passed": true,
+      "detail": "canvas_px=39846"
+    },
+    {
+      "check": "6. M1 timeframe serves nonzero real observations",
+      "passed": true,
+      "detail": "count=500 status='60 candles · XAUUSD M1 · SOURCE_SLICE · provider dukascopy · window 1–60 of 500'"
+    },
+    {
+      "check": "7. D1 timeframe serves nonzero real observations",
+      "passed": true,
+      "detail": "count=500"
+    },
+    {
+      "check": "8. historical replay shifts the visible window",
+      "passed": true,
+      "detail": "'60 candles · XAUUSD H1 · SOURCE_SLICE · provider dukascopy ·' -> '60 candles · XAUUSD H1 · SOURCE_SLICE · provider dukascopy ·'"
+    },
+    {
+      "check": "9. Gold model row is present in the registry",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "10. Gold model workspace exposes inspectable state",
+      "passed": true,
+      "detail": "chars=1701"
+    },
+    {
+      "check": "11.architecture returns a substantive ANSWER with claims and citations",
+      "passed": true,
+      "detail": "outcome=ANSWER claims=11 citations=7 chars=7920"
+    },
+    {
+      "check": "11.seed returns a substantive ANSWER with claims and citations",
+      "passed": true,
+      "detail": "outcome=ANSWER claims=11 citations=7 chars=7989"
+    },
+    {
+      "check": "11.promotion returns a substantive ANSWER with claims and citations",
+      "passed": true,
+      "detail": "outcome=ANSWER claims=10 citations=7 chars=7128"
+    },
+    {
+      "check": "11.tuesday returns a substantive ANSWER with claims and citations",
+      "passed": true,
+      "detail": "outcome=ANSWER claims=11 citations=7 chars=7576"
+    },
+    {
+      "check": "11.quarter_zone returns a substantive ANSWER with claims and citations",
+      "passed": true,
+      "detail": "outcome=ANSWER claims=11 citations=7 chars=7880"
+    },
+    {
+      "check": "11.parked returns a substantive ANSWER with claims and citations",
+      "passed": true,
+      "detail": "outcome=ANSWER claims=11 citations=7 chars=7824"
+    },
+    {
+      "check": "12. no browser console errors",
+      "passed": true,
+      "detail": "errors=[]"
+    },
+    {
+      "check": "13. no server 5xx responses during acceptance",
+      "passed": true,
+      "detail": "failures=[]"
+    }
+  ],
+  "screenshots": [
+    "C:\\Users\\wifik\\Desktop\\larger-lab\\cerebus-trader\\implementation\\forge\\book_v\\private_release_candidate_1\\ba59_screenshots\\01_chart_h1_structure.png",
+    "C:\\Users\\wifik\\Desktop\\larger-lab\\cerebus-trader\\implementation\\forge\\book_v\\private_release_candidate_1\\ba59_screenshots\\02_chart_m1.png",
+    "C:\\Users\\wifik\\Desktop\\larger-lab\\cerebus-trader\\implementation\\forge\\book_v\\private_release_candidate_1\\ba59_screenshots\\03_chart_d1.png",
+    "C:\\Users\\wifik\\Desktop\\larger-lab\\cerebus-trader\\implementation\\forge\\book_v\\private_release_candidate_1\\ba59_screenshots\\04_chart_replay.png",
+    "C:\\Users\\wifik\\Desktop\\larger-lab\\cerebus-trader\\implementation\\forge\\book_v\\private_release_candidate_1\\ba59_screenshots\\05_gold_model_workspace.png",
+    "C:\\Users\\wifik\\Desktop\\larger-lab\\cerebus-trader\\implementation\\forge\\book_v\\private_release_candidate_1\\ba59_screenshots\\06_ask_architecture.png",
+    "C:\\Users\\wifik\\Desktop\\larger-lab\\cerebus-trader\\implementation\\forge\\book_v\\private_release_candidate_1\\ba59_screenshots\\06_ask_seed.png",
+    "C:\\Users\\wifik\\Desktop\\larger-lab\\cerebus-trader\\implementation\\forge\\book_v\\private_release_candidate_1\\ba59_screenshots\\06_ask_promotion.png",
+    "C:\\Users\\wifik\\Desktop\\larger-lab\\cerebus-trader\\implementation\\forge\\book_v\\private_release_candidate_1\\ba59_screenshots\\06_ask_tuesday.png",
+    "C:\\Users\\wifik\\Desktop\\larger-lab\\cerebus-trader\\implementation\\forge\\book_v\\private_release_candidate_1\\ba59_screenshots\\06_ask_quarter_zone.png",
+    "C:\\Users\\wifik\\Desktop\\larger-lab\\cerebus-trader\\implementation\\forge\\book_v\\private_release_candidate_1\\ba59_screenshots\\06_ask_parked.png"
+  ],
+  "console_errors": [],
+  "http_failures": [],
+  "ask": {
+    "architecture": {
+      "question": "Explain the Gold Game architecture.",
+      "outcome": "ANSWER",
+      "claims": 11,
+      "citations": 7,
+      "rendered_chars": 7920,
+      "snippet": "VALIDATED SOURCE-BACKED ANSWER\n    inference: deterministic-offline\n    plan: PLAN.941895612399d…\n    request_id: fg-ui-1797440489056\n  \n      \n        WHAT IT MEANS\n        The authorized claim CL.XAU.M1.SEED_BREAK carries status CANDIDATE with join status VERIFIED. It reports result M1 Seed Break: first H1 close beyond the D1-D3 directional edge; +0.25x target before the 50% D1-D3 rekey in 61/76 cases = 80.3%; +0.50x runner = 61.8%.The authorized claim CL.XAU.M1.SEED_RELOAD carries status CAND"
+    },
+    "seed": {
+      "question": "Explain M1 Seed Break and Seed Reload.",
+      "outcome": "ANSWER",
+      "claims": 11,
+      "citations": 7,
+      "rendered_chars": 7989,
+      "snippet": "VALIDATED SOURCE-BACKED ANSWER\n    inference: deterministic-offline\n    plan: PLAN.c63eb2e4b0911…\n    request_id: fg-ui-1797440490071\n  \n      \n        WHAT IT MEANS\n        The authorized claim CL.XAU.M1.SEED_BREAK carries status CANDIDATE with join status VERIFIED. It reports result M1 Seed Break: first H1 close beyond the D1-D3 directional edge; +0.25x target before the 50% D1-D3 rekey in 61/76 cases = 80.3%; +0.50x runner = 61.8%.The authorized claim CL.XAU.M1.SEED_RELOAD carries status CAND"
+    },
+    "promotion": {
+      "question": "Explain the 68-to-80 acceptance state.",
+      "outcome": "ANSWER",
+      "claims": 10,
+      "citations": 7,
+      "rendered_chars": 7128,
+      "snippet": "VALIDATED SOURCE-BACKED ANSWER\n    inference: deterministic-offline\n    plan: PLAN.23d60670cf9b3…\n    request_id: fg-ui-1797440491035\n  \n      \n        WHAT IT MEANS\n        The authorized claim CL.XAU.M1.SEED_BREAK carries status CANDIDATE with join status VERIFIED. It reports result M1 Seed Break: first H1 close beyond the D1-D3 directional edge; +0.25x target before the 50% D1-D3 rekey in 61/76 cases = 80.3%; +0.50x runner = 61.8%.The authorized claim CL.XAU.M1.SEED_RELOAD carries status CAND"
+    },
+    "tuesday": {
+      "question": "Explain the Tuesday path model.",
+      "outcome": "ANSWER",
+      "claims": 11,
+      "citations": 7,
+      "rendered_chars": 7576,
+      "snippet": "VALIDATED SOURCE-BACKED ANSWER\n    inference: deterministic-offline\n    plan: PLAN.8d0ea7f961e15…\n    request_id: fg-ui-1797440491964\n  \n      \n        WHAT IT MEANS\n        The authorized claim CL.XAU.M1.SEED_BREAK carries status CANDIDATE with join status VERIFIED. It reports result M1 Seed Break: first H1 close beyond the D1-D3 directional edge; +0.25x target before the 50% D1-D3 rekey in 61/76 cases = 80.3%; +0.50x runner = 61.8%.The authorized claim CL.XAU.M1.SEED_RELOAD carries status CAND"
+    },
+    "quarter_zone": {
+      "question": "Explain quarter-zone entry conditions.",
+      "outcome": "ANSWER",
+      "claims": 11,
+      "citations": 7,
+      "rendered_chars": 7880,
+      "snippet": "VALIDATED SOURCE-BACKED ANSWER\n    inference: deterministic-offline\n    plan: PLAN.d7a805390c0b4…\n    request_id: fg-ui-1797440492882\n  \n      \n        WHAT IT MEANS\n        The authorized claim CL.XAU.M1.SEED_BREAK carries status CANDIDATE with join status VERIFIED. It reports result M1 Seed Break: first H1 close beyond the D1-D3 directional edge; +0.25x target before the 50% D1-D3 rekey in 61/76 cases = 80.3%; +0.50x runner = 61.8%.The authorized claim CL.XAU.M1.SEED_RELOAD carries status CAND"
+    },
+    "parked": {
+      "question": "Explain why 132-to-168 was parked.",
+      "outcome": "ANSWER",
+      "claims": 11,
+      "citations": 7,
+      "rendered_chars": 7824,
+      "snippet": "VALIDATED SOURCE-BACKED ANSWER\n    inference: deterministic-offline\n    plan: PLAN.c1f4a31b1c629…\n    request_id: fg-ui-1797440493799\n  \n      \n        WHAT IT MEANS\n        The authorized claim CL.XAU.M1.SEED_BREAK carries status CANDIDATE with join status VERIFIED. It reports result M1 Seed Break: first H1 close beyond the D1-D3 directional edge; +0.25x target before the 50% D1-D3 rekey in 61/76 cases = 80.3%; +0.50x runner = 61.8%.The authorized claim CL.XAU.M1.SEED_RELOAD carries status CAND"
+    }
+  },
+  "passed": true,
+  "finished_at": "2026-12-16T17:01:34.885406+00:00"
+}

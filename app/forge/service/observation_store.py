@@ -39,6 +39,7 @@ __all__ = [
     "InMemoryObservationStore",
     "SqlObservationStore",
     "ObservationStoreUnavailable",
+    "ProviderSelectionRequired",
     "observation_identity",
     "record_from_bar",
     "SOURCE_APPLIED",
@@ -66,6 +67,17 @@ class ObservationRejected(RuntimeError):
 
 class ObservationStoreUnavailable(RuntimeError):
     """The durable observation store cannot serve reads/writes."""
+
+
+class ProviderSelectionRequired(ValueError):
+    """Multiple providers exist for a series and no provider was selected."""
+
+    def __init__(self, providers: Sequence[str]) -> None:
+        self.providers = tuple(sorted(providers))
+        super().__init__(
+            "multiple providers exist for this historical series; "
+            f"select one explicitly: {', '.join(self.providers)}"
+        )
 
 
 @dataclass(frozen=True)
@@ -362,6 +374,79 @@ class InMemoryObservationStore:
             total += len(revisions)
         return total
 
+    # -- BA-60 provider-scoped historical reads (in-memory parity) ---------
+
+    def provider_stats(
+        self,
+        instrument_id: str,
+        *,
+        timeframe: str | None = None,
+    ) -> tuple[dict[str, Any], ...]:
+        grouped: dict[tuple[str, str], list[ObservationRecord]] = {}
+        for (instrument, provider, frame, _open), revisions in self._by_series.items():
+            if instrument != instrument_id:
+                continue
+            if timeframe is not None and frame != timeframe:
+                continue
+            latest = max(revisions, key=lambda item: item.revision)
+            grouped.setdefault((provider, frame), []).append(latest)
+        rows = []
+        for (provider, frame), records in sorted(grouped.items()):
+            opens = sorted(record.open_time for record in records)
+            rows.append(
+                {
+                    "provider_id": provider,
+                    "timeframe": frame,
+                    "bars": len(records),
+                    "first_open": opens[0],
+                    "last_open": opens[-1],
+                }
+            )
+        return tuple(rows)
+
+    def series_stats(self, instrument_id: str) -> tuple[dict[str, Any], ...]:
+        return tuple(dict(row) for row in self.provider_stats(instrument_id))
+
+    def series_window(
+        self,
+        instrument_id: str,
+        timeframe: str,
+        *,
+        start: str | None = None,
+        end: str | None = None,
+        limit: int = 500,
+        provider_id: str | None = None,
+    ) -> tuple[ObservationRecord, ...]:
+        candidates = [
+            key
+            for key in self._by_series
+            if key[0] == instrument_id and key[2] == timeframe
+        ]
+        providers = tuple(sorted({key[1] for key in candidates}))
+        if provider_id is None:
+            if len(providers) > 1:
+                raise ProviderSelectionRequired(providers)
+            selected_provider = providers[0] if providers else None
+        else:
+            selected_provider = provider_id
+            if provider_id not in providers:
+                return ()
+        selected: list[ObservationRecord] = []
+        for (instrument, provider, frame, _open), revisions in self._by_series.items():
+            if instrument != instrument_id or frame != timeframe:
+                continue
+            if provider != selected_provider:
+                continue
+            latest = max(revisions, key=lambda item: item.revision)
+            if start and latest.open_time < start:
+                continue
+            if end and latest.open_time >= end:
+                continue
+            selected.append(latest)
+        selected.sort(key=lambda item: item.open_time)
+        bound = max(1, int(limit))
+        return tuple(selected[-bound:])
+
 
 class SqlObservationStore:
     """Durable observation store over one injected SQLAlchemy connection.
@@ -573,3 +658,258 @@ class SqlObservationStore:
                 "SELECT COUNT(*) FROM forge_market_observations"
             ).first()
         return int(row[0]) if row else 0
+
+    # -- BA-60: provider-scoped historical reads and bulk import -----------
+
+    def provider_stats(
+        self,
+        instrument_id: str,
+        *,
+        timeframe: str | None = None,
+    ) -> tuple[dict[str, Any], ...]:
+        """Coverage summary grouped by provider and timeframe (BA-60)."""
+
+        params: dict[str, Any] = {"instrument": instrument_id}
+        clause = ""
+        if timeframe is not None:
+            clause = " AND timeframe = :timeframe"
+            params["timeframe"] = timeframe
+        rows = self._execute(
+            "SELECT provider_id, timeframe, COUNT(DISTINCT open_time),"
+            " MIN(open_time), MAX(open_time) FROM forge_market_observations"
+            " WHERE instrument_id = :instrument"
+            + clause
+            + " GROUP BY provider_id, timeframe ORDER BY provider_id, timeframe",
+            params,
+        ).fetchall()
+        return tuple(
+            {
+                "provider_id": str(row[0]),
+                "timeframe": str(row[1]),
+                "bars": int(row[2]),
+                "first_open": str(row[3]),
+                "last_open": str(row[4]),
+            }
+            for row in rows
+            if row[3] is not None
+        )
+
+    def series_window(
+        self,
+        instrument_id: str,
+        timeframe: str,
+        *,
+        start: str | None = None,
+        end: str | None = None,
+        limit: int = 500,
+        provider_id: str | None = None,
+    ) -> tuple[ObservationRecord, ...]:
+        """Newest revision per open time for ONE provider inside a window.
+
+        Provider selection is mandatory when more than one provider has
+        observations for the series; a provider-independent read never mixes
+        Dukascopy, broker or future live rows.  When exactly one provider is
+        present it is selected deterministically.
+        """
+
+        limit = max(1, int(limit))
+        stats = self.provider_stats(instrument_id, timeframe=timeframe)
+        providers = tuple(sorted({row["provider_id"] for row in stats}))
+        if provider_id is None:
+            if len(providers) > 1:
+                raise ProviderSelectionRequired(providers)
+            selected_provider = providers[0] if providers else None
+        else:
+            selected_provider = provider_id
+            if selected_provider not in providers:
+                return ()
+        if selected_provider is None:
+            return ()
+        params: dict[str, Any] = {
+            "instrument": instrument_id,
+            "timeframe": timeframe,
+            "provider": selected_provider,
+            "bound": limit * 8,
+        }
+        clauses = ""
+        if start:
+            clauses += " AND open_time >= :start"
+            params["start"] = start
+        if end:
+            clauses += " AND open_time < :end"
+            params["end"] = end
+        rows = self._execute(
+            f"SELECT {self._COLUMNS} FROM forge_market_observations"
+            " WHERE instrument_id = :instrument AND timeframe = :timeframe"
+            " AND provider_id = :provider"
+            + clauses
+            + " ORDER BY open_time DESC, revision DESC LIMIT :bound",
+            params,
+        ).fetchall()
+        seen: set[str] = set()
+        selected: list[ObservationRecord] = []
+        for row in rows:
+            record = self._record(row)
+            if record.open_time in seen:
+                continue
+            seen.add(record.open_time)
+            selected.append(record)
+        selected.sort(key=lambda item: item.open_time)
+        return tuple(selected[-limit:])
+
+    def series_stats(self, instrument_id: str) -> tuple[dict[str, Any], ...]:
+        """Per-provider/timeframe coverage summary for one instrument."""
+
+        return self.provider_stats(instrument_id)
+
+    def ingest_many(
+        self,
+        records: Iterable[ObservationRecord],
+        *,
+        as_of: str | None = None,
+        chunk_size: int = 1000,
+    ) -> dict[str, int]:
+        """Bulk import with the same identity, dedupe and revision rules.
+
+        Identical content is deduplicated; a different body at the same open
+        time becomes the next revision.  Rows are inserted in bounded chunks
+        and each chunk is committed before the next one starts, so a partial
+        import stays resumable and never reports success for an unwritten row.
+        """
+
+        applied = 0
+        deduplicated = 0
+        revised = 0
+        pending: list[ObservationRecord] = []
+
+        def flush() -> None:
+            nonlocal applied, deduplicated, revised
+            if not pending:
+                return
+            # Existing identity state for the touched series windows.
+            keys = sorted({(r.instrument_id, r.provider_id, r.timeframe) for r in pending})
+            existing: dict[tuple[str, str, str, str], tuple[int, set[str]]] = {}
+            for instrument_id, provider_id, timeframe in keys:
+                opens = sorted(
+                    r.open_time
+                    for r in pending
+                    if (r.instrument_id, r.provider_id, r.timeframe)
+                    == (instrument_id, provider_id, timeframe)
+                )
+                rows = self._execute(
+                    "SELECT timeframe, open_time, revision, source_digest"
+                    " FROM forge_market_observations"
+                    " WHERE instrument_id = :instrument AND provider_id = :provider"
+                    " AND timeframe = :timeframe AND open_time >= :lo"
+                    " AND open_time <= :hi",
+                    {
+                        "instrument": instrument_id,
+                        "provider": provider_id,
+                        "timeframe": timeframe,
+                        "lo": opens[0],
+                        "hi": opens[-1],
+                    },
+                ).fetchall()
+                for row in rows:
+                    key = (instrument_id, provider_id, str(row[0]), str(row[1]))
+                    revision, digests = existing.get(key, (0, set()))
+                    digests.add(str(row[3]))
+                    existing[key] = (max(revision, int(row[2])), digests)
+            inserts: list[dict[str, Any]] = []
+            for record in pending:
+                key = (
+                    record.instrument_id,
+                    record.provider_id,
+                    record.timeframe,
+                    record.open_time,
+                )
+                revision, digests = existing.get(key, (0, set()))
+                if record.source_digest in digests:
+                    deduplicated += 1
+                    continue
+                next_revision = revision + 1
+                stored = record
+                if next_revision != record.revision:
+                    stored = ObservationRecord(
+                        **{
+                            **record.__dict__,
+                            "revision": next_revision,
+                            "observation_id": observation_identity(
+                                instrument_id=record.instrument_id,
+                                provider_id=record.provider_id,
+                                timeframe=record.timeframe,
+                                open_time=record.open_time,
+                                revision=next_revision,
+                            ),
+                        }
+                    )
+                if revision == 0:
+                    applied += 1
+                else:
+                    revised += 1
+                digests.add(stored.source_digest)
+                existing[key] = (next_revision, digests)
+                inserts.append(
+                    {
+                        "oid": stored.observation_id,
+                        "instrument": stored.instrument_id,
+                        "provider": stored.provider_id,
+                        "timeframe": stored.timeframe,
+                        "open_time": stored.open_time,
+                        "close_time": stored.close_time,
+                        "open": stored.open_price,
+                        "high": stored.high_price,
+                        "low": stored.low_price,
+                        "close": stored.close_price,
+                        "volume": stored.volume,
+                        "finality": stored.finality,
+                        "revision": stored.revision,
+                        "pclass": stored.provenance_class,
+                        "source_identity": stored.source_identity,
+                        "digest": stored.source_digest,
+                        "flags": json.dumps(list(stored.quality_flags)),
+                        "observed_as_of": stored.observed_as_of,
+                        "ingested_at": stored.ingested_at,
+                    }
+                )
+            if inserts:
+                from sqlalchemy import text
+
+                statement = text(
+                    "INSERT INTO forge_market_observations (observation_id,"
+                    " instrument_id, provider_id, timeframe, open_time, close_time,"
+                    " open_price, high_price, low_price, close_price, volume,"
+                    " finality, revision, provenance_class, source_identity,"
+                    " source_digest, quality_flags_json, observed_as_of, ingested_at)"
+                    " VALUES (:oid, :instrument, :provider, :timeframe, :open_time,"
+                    " :close_time, :open, :high, :low, :close, :volume, :finality,"
+                    " :revision, :pclass, :source_identity, :digest, :flags,"
+                    " :observed_as_of, :ingested_at)"
+                )
+                if self._lock is not None:
+                    self._lock.acquire()
+                try:
+                    self._connection.execute(statement, inserts)
+                    if getattr(self._connection, "in_transaction", True):
+                        self._connection.commit()
+                except Exception as exc:
+                    raise ObservationStoreUnavailable(
+                        f"bulk observation insert failed ({type(exc).__name__})"
+                    ) from None
+                finally:
+                    if self._lock is not None:
+                        self._lock.release()
+            pending.clear()
+
+        for record in records:
+            _check_cutoff(record, as_of)
+            pending.append(record)
+            if len(pending) >= max(1, int(chunk_size)):
+                flush()
+        flush()
+        return {
+            "applied": applied,
+            "deduplicated": deduplicated,
+            "revised": revised,
+            "total": applied + deduplicated + revised,
+        }

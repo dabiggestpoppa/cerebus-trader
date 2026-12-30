@@ -88,7 +88,15 @@ DECLARED_PROVENANCE_CLASSES: tuple[str, ...] = (
 )
 
 _FIXTURE_PROVIDER_NAMES = frozenset(
-    {"fake_alpha", "replay", "fixture", "deterministic_fixture", "synthetic"}
+    {
+        "fake_alpha",
+        "replay",
+        "fixture",
+        "deterministic_fixture",
+        "synthetic",
+        # Recorded operator MT5 slice: FIXTURE_REPLAY (recorded, not live).
+        "mt5_xauusd_pro",
+    }
 )
 
 
