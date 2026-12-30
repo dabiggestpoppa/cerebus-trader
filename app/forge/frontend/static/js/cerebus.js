@@ -1790,7 +1790,7 @@ function renderGoldStructure() {
         <span>M1 -25/-50/-85</span><span>${esc(m1Levels["-25"])} / ${esc(m1Levels["-50"])} / ${esc(m1Levels["-85"])}</span>
         <span>H1 acceptance counts</span><span>68:${esc(counts["68"])} 80:${esc(counts["80"])} 100:${esc(counts["100"])} 120:${esc(counts["120"])} 132:${esc(counts["132"])}</span>
         <span>promoted states</span><span>${activeStates.length ? activeStates.map((k) => chip(k, "chip-gold")).join(" ") : "none active"}</span>
-        <span>rekey</span><span>${esc(rekey.state)} · ${esc((rekey.basis || []).join("; "))}</span>
+        <span>rekey</span><span>${esc(rekey.state)}${rekey.source_state ? " · source " + esc(rekey.source_state) : ""} · ${esc((rekey.basis || []).join("; "))}</span>
         <span>setup / status</span><span>${esc(l3.setup)} · ${esc(l3.status_label)}</span>
         <span>entry</span><span>${esc(l3.entry)}</span>
         <span>invalidation / target</span><span>${esc(l3.invalidation)} / ${esc(l3.target)}</span>

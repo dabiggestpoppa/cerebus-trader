@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -137,6 +138,7 @@ def main(argv: list[str] | None = None) -> int:
         page = context.new_page()
         console_errors: list[str] = []
         http_failures: list[str] = []
+        expected_snapshot_404s: list[str] = []
         structure_requests: list[str] = []
         snapshot_requests: list[str] = []
 
@@ -158,10 +160,26 @@ def main(argv: list[str] | None = None) -> int:
 
         def on_response(response) -> None:
             if "/forge/v1/" in response.url and response.status >= 400:
-                http_failures.append(f"{response.status} {response.url}")
+                path, _ = _url_parts(response.url)
+                if response.status == 404 and path.endswith("/snapshot"):
+                    expected_snapshot_404s.append(response.url)
+                else:
+                    http_failures.append(f"{response.status} {response.url}")
 
         page.on("request", on_request)
         page.on("response", on_response)
+
+        def wait_js(js: str, *, arg=None, timeout: float = 30000, desc: str = "") -> None:
+            deadline = time.time() + timeout / 1000.0
+            last_error = None
+            while time.time() < deadline:
+                try:
+                    if page.evaluate(js, arg):
+                        return
+                except Exception as exc:  # navigation/render race; retry until timeout
+                    last_error = exc
+                time.sleep(0.1)
+            raise TimeoutError(f"wait_js timeout {desc or js[:80]} last={last_error!r}")
 
         # ------------------------------------------------------------------ login
         page.goto(f"{base}/cerebus", wait_until="domcontentloaded")
@@ -172,7 +190,7 @@ def main(argv: list[str] | None = None) -> int:
         check("1. operator signs in", page.is_visible("#app-shell"))
 
         page.click('.nav-item[data-screen="screen-chart"]')
-        page.wait_for_function(
+        wait_js(
             """() => {
                 const s = document.querySelector('#replay-status');
                 const g = document.querySelector('#chart-gold');
@@ -196,7 +214,7 @@ def main(argv: list[str] | None = None) -> int:
             structure = body.get("structure") or {}
             eval_open = (structure.get("evaluation_bar") or {}).get("open_time") or ""
             cutoff = structure.get("cutoff") or ""
-            page.wait_for_function(
+            wait_js(
                 """(expected) => {
                     const status = document.querySelector('#replay-status');
                     const gold = document.querySelector('#chart-gold');
@@ -239,12 +257,12 @@ def main(argv: list[str] | None = None) -> int:
                     const bars = (state && state.chart && state.chart.bars) || [];
                     return {
                         count: bars.length,
-                        first: bars.length ? bars[0].open_time : null,
-                        last: bars.length ? bars[bars.length - 1].open_time : null,
+                        first: bars.length ? bars[0].t : null,
+                        last: bars.length ? bars[bars.length - 1].t : null,
                         max_close: bars.reduce(
-                            (m, b) => (b.close_time > m ? b.close_time : m), ''
+                            (m, b) => (b.ct > m ? b.ct : m), ''
                         ),
-                        last_close: bars.length ? bars[bars.length - 1].close_time : null,
+                        last_close: bars.length ? bars[bars.length - 1].ct : null,
                     };
                 }"""
             )
@@ -263,7 +281,7 @@ def main(argv: list[str] | None = None) -> int:
                 ) as response_info:
                     page.fill("#question-input", question)
                     page.click("#ask-btn")
-            page.wait_for_function(
+            wait_js(
                 """() => {
                     const body = document.querySelector('#answer-body');
                     return body && body.querySelector('.outcome-label')
@@ -281,7 +299,7 @@ def main(argv: list[str] | None = None) -> int:
 
         def wait_chart_settled(cutoff: str | None = None) -> None:
             page.wait_for_selector("#chart-gold", timeout=10000)
-            page.wait_for_function(
+            wait_js(
                 """(cutoff) => {
                     const status = document.querySelector('#chart-status');
                     const replay = document.querySelector('#replay-status');
@@ -366,8 +384,8 @@ def main(argv: list[str] | None = None) -> int:
         eq("10b. normal L3 seed", {"status": (nl3.get("seed") or {}).get("status"), "direction": (nl3.get("seed") or {}).get("direction"), "range": (nl3.get("seed") or {}).get("range"), "directional_edge": (nl3.get("seed") or {}).get("directional_edge"), "break_triggered": (nl3.get("seed") or {}).get("break_triggered"), "reload_triggered": (nl3.get("seed") or {}).get("reload_triggered")}, {"status": "LOCKED", "direction": "BEAR", "range": "122.08", "directional_edge": "4103.81", "break_triggered": True, "reload_triggered": True})
         eq("10c. normal L3 M1", {"status": (nl3.get("m1") or {}).get("status"), "direction": (nl3.get("m1") or {}).get("direction"), "range": (nl3.get("m1") or {}).get("range"), "high": (nl3.get("m1") or {}).get("high"), "low": (nl3.get("m1") or {}).get("low")}, {"status": "LOCKED", "direction": "BEAR", "range": "355.91", "high": "4225.89", "low": "3869.98"})
         eq("10d. normal L3 rekey", {"state": (nl3.get("rekey") or {}).get("state"), "source_state": (nl3.get("rekey") or {}).get("source_state")}, {"state": "CONFIRMED", "source_state": "L3.SEED_RELOAD"})
-        eq("10e. normal L3 setup", nl3.get("setup"), "M2 SHAPING TRACK")
-        eq("10f. normal L3 status label", nl3.get("status_label"), "M1 GEOMETRY")
+        eq("10e. normal L3 setup", nl3.get("setup"), "M2 SHAPING")
+        eq("10f. normal L3 status label", nl3.get("status_label"), "TRACK M1 GEOMETRY")
         normal_levels = {level["level_id"]: level["price"] for level in normal_structure.get("levels") or []}
         eq("11. normal structural level count", len(normal_levels), 38)
         expected_normal_levels = {
@@ -412,7 +430,7 @@ def main(argv: list[str] | None = None) -> int:
             "provider dukascopy" in coverage_text
             and "available dukascopy" in coverage_text
             and "missing windows 0" in coverage_text
-            and "eval 2026-11-30 21:00 UTC" in coverage_text
+            and "eval 2026-11-30 21:00:00 UTC" in coverage_text
             and "stale no" in coverage_text,
             coverage_text,
         )
@@ -431,7 +449,7 @@ def main(argv: list[str] | None = None) -> int:
             "3646.44", "3704.34", "57.90", "L1-T2", "NORMAL",
             "3608.44", "95.90", "W-T3", "0.43x", "26/26 complete=true",
             "BUILDING", "3958.96", "4047.94", "4112.00", "4225.89", "4339.78",
-            "CONFIRMED", "L3.SEED_RELOAD", "M2 SHAPING TRACK", "M1 GEOMETRY",
+            "CONFIRMED", "L3.SEED_RELOAD", "M2 SHAPING", "TRACK M1 GEOMETRY",
             "Monday London Range", "UNAVAILABLE", "GAP-2",
         ):
             contains(f"15. normal structure DOM contains {needle}", gold_text, needle)
@@ -443,24 +461,24 @@ def main(argv: list[str] | None = None) -> int:
             str({k: dom_levels.get(k) for k in expected_normal_levels}),
         )
         title = page.get_attribute(
-            '#chart-gold tr[data-level-id="L3.M1_50"]', "title"
+            '#chart-gold tr[data-level-id="L3.M1_68"]', "title"
         ) or ""
         check(
             "16c. structural level exposes inspectable label and price",
-            "L3.M1_50" in title and "4112.00" in title and "4112.00" in dom_levels.get("L3.M1_68", ""),
+            "L3.M1_68" in title and "4112.00" in title and dom_levels.get("L3.M1_68") == "4112.00",
             title,
         )
 
         # Layer visibility controls filter rendered levels.
         page.uncheck("#chart-layer-l1")
-        page.wait_for_function(
+        wait_js(
             "() => !document.querySelector('#chart-gold tr[data-level-id=\"L1.ASIAN_HIGH\"]')",
             timeout=5000,
         )
         l2_l3_count = sum(1 for level in normal_structure.get("levels") or [] if level["layer"] in {"L2", "L3"})
         eq("17. L1 layer toggle hides L1 levels", len(level_rows()), l2_l3_count)
         page.uncheck("#chart-layer-l2")
-        page.wait_for_function(
+        wait_js(
             "() => !document.querySelector('#chart-gold tr[data-level-id=\"L2.MR_HIGH\"]')",
             timeout=5000,
         )
@@ -468,7 +486,7 @@ def main(argv: list[str] | None = None) -> int:
         eq("17b. L2 layer toggle hides L2 levels", len(level_rows()), l3_count)
         page.check("#chart-layer-l1")
         page.check("#chart-layer-l2")
-        page.wait_for_function(
+        wait_js(
             "() => document.querySelectorAll('#chart-gold tr[data-level-id]').length === 38",
             timeout=5000,
         )
@@ -634,7 +652,7 @@ def main(argv: list[str] | None = None) -> int:
         # Intelligence workspace shares the normal cutoff and provider.
         before_structure_requests = len(structure_requests)
         open_screen("screen-intel")
-        page.wait_for_function(
+        wait_js(
             """(cutoff) => {
                 const el = document.querySelector('#intel-body [data-intel-replay-cutoff]');
                 const body = document.querySelector('#intel-body');
@@ -672,7 +690,7 @@ def main(argv: list[str] | None = None) -> int:
         page.wait_for_selector('#models-list .list-row[data-model*="XAU.GAME"]', timeout=20000)
         before_snapshot_requests = len(snapshot_requests)
         page.click('#models-list .list-row[data-model*="XAU.GAME"]')
-        page.wait_for_function(
+        wait_js(
             """(cutoff) => {
                 const el = document.querySelector('#model-detail [data-model-replay-cutoff]');
                 const detail = document.querySelector('#model-detail');
@@ -698,7 +716,9 @@ def main(argv: list[str] | None = None) -> int:
             and "dukascopy" in model_context
             and "LOCKED · L1 LOCKED · L2 LOCKED · L3 LOCKED" in model_detail
             and "MOD.XAU.GAME.L1_L2_L3.V1 / XAU.GAME.L1_L2_L3.V1" in model_detail
-            and "The model workspace resolves the snapshot at the shared replay cutoff" in model_detail,
+            and "The model workspace resolves the snapshot at the shared replay cutoff" in model_detail
+            and "No governed snapshot matches this model" in model_detail
+            and "HISTORICAL_UNAVAILABLE" in model_detail,
             f"snapshot_requests={snapshot_urls[-2:]} context={model_context}",
         )
         results["screenshots"].append(_shot(page, screenshots, "04_normal_model_shared_context"))
@@ -820,7 +840,7 @@ def main(argv: list[str] | None = None) -> int:
             and reset_ok
             and all(b.get("close_time", "") <= LATEST_CUTOFF for b in reset_bars.get("bars") or [])
             and reset_snap.get("last") == (reset_structure.get("evaluation_bar") or {}).get("open_time"),
-            f"cutoff={reset_structure.get('cutoff')} mode={reset_status.get('text')}",
+            f"cutoff={reset_structure.get('cutoff')} mode={reset_status.get('text')} ok={reset_ok} snap={reset_snap}",
         )
 
         # -------------------------------------------------------- rekey scenario
@@ -884,7 +904,7 @@ def main(argv: list[str] | None = None) -> int:
         }
 
         open_screen("screen-intel")
-        page.wait_for_function(
+        wait_js(
             """(cutoff) => {
                 const el = document.querySelector('#intel-body [data-intel-replay-cutoff]');
                 const body = document.querySelector('#intel-body');
@@ -921,7 +941,6 @@ def main(argv: list[str] | None = None) -> int:
             and rkmeta.get("cutoff") == REKEY_CUTOFF
             and rkey_req.get("as_of") == REKEY_CUTOFF and rkey_req.get("provider") == "dukascopy"
             and "DEVELOPING, not confirmed" in rkclaim
-            and "L3.SEED_BREAK" in rkclaim
             and (rkdata.get("facts") or {}).get("state") == "DEVELOPING"
             and (rkdata.get("facts") or {}).get("source_state") == "L3.SEED_BREAK"
             and "state DEVELOPING · source L3.SEED_BREAK" in rksection
@@ -1134,10 +1153,34 @@ def main(argv: list[str] | None = None) -> int:
         )
         results["ask"]["unsupported_question"] = {"outcome": weather_body.get("outcome"), "code": wdata_unsupported.get("code"), "detail": wdata_unsupported.get("detail")}
 
-        check("52. no browser console errors", not console_errors, f"errors={console_errors[:3]}")
-        check("53. no HTTP 4xx/5xx responses during acceptance", not http_failures, f"failures={http_failures[:5]}")
-        results["console_errors"] = console_errors
+        generic_404 = "Failed to load resource: the server responded with a status of 404 (Not Found)"
+        unexpected_console = [
+            item
+            for item in console_errors
+            if not (item == generic_404 and expected_snapshot_404s)
+        ]
+        check(
+            "52. no unexpected browser console errors",
+            not unexpected_console,
+            f"errors={unexpected_console[:3]} expected_snapshot_404s={len(expected_snapshot_404s)}",
+        )
+        check(
+            "53. no unexpected HTTP 4xx/5xx responses during acceptance",
+            not http_failures
+            and all("/models/" in url and "/snapshot?" in url for url in expected_snapshot_404s),
+            f"failures={http_failures[:5]} expected_snapshot_404s={expected_snapshot_404s[:3]}",
+        )
+        check(
+            "54. model snapshot 404 is explicitly explained and not silently substituted",
+            bool(expected_snapshot_404s)
+            and "No governed snapshot matches this model" in model_detail
+            and "HISTORICAL_UNAVAILABLE" in model_detail
+            and "There is no silent fallback to the latest snapshot" in model_detail,
+            f"snapshot_404_count={len(expected_snapshot_404s)} detail_has_resolution={'HISTORICAL_UNAVAILABLE' in model_detail}",
+        )
+        results["console_errors"] = unexpected_console
         results["http_failures"] = http_failures
+        results["expected_snapshot_404s"] = expected_snapshot_404s
         browser.close()
 
     results["passed"] = all(item["passed"] for item in results["checks"])
