@@ -839,8 +839,9 @@ def main(argv: list[str] | None = None) -> int:
             and "LATEST" in reset_status.get("text", "")
             and reset_ok
             and all(b.get("close_time", "") <= LATEST_CUTOFF for b in reset_bars.get("bars") or [])
-            and reset_snap.get("last") == (reset_structure.get("evaluation_bar") or {}).get("open_time"),
-            f"cutoff={reset_structure.get('cutoff')} mode={reset_status.get('text')} ok={reset_ok} snap={reset_snap}",
+            and reset_snap.get("last") == (reset_structure.get("evaluation_bar") or {}).get("open_time")
+            and dom_text("#chart-inspect") == "crosshair: move over the chart",
+            f"cutoff={reset_structure.get('cutoff')} mode={reset_status.get('text')} ok={reset_ok} snap={reset_snap} inspect={dom_text('#chart-inspect')!r}",
         )
 
         # -------------------------------------------------------- rekey scenario
@@ -891,6 +892,11 @@ def main(argv: list[str] | None = None) -> int:
             rekey_gold[:600],
         )
         eq("37. rekey DOM level rows", len(level_rows()), 19)
+        check(
+            "37b. replay change clears the previous cutoff crosshair readout",
+            dom_text("#chart-inspect") == "crosshair: move over the chart",
+            dom_text("#chart-inspect"),
+        )
         results["screenshots"].append(_shot(page, screenshots, "06_rekey_chart_2026-10-07"))
         results["scenarios"]["rekey"] = {
             "cutoff": REKEY_CUTOFF,

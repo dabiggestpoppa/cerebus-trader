@@ -1248,6 +1248,8 @@ function renderReplayBar() {
 async function applyReplay() {
   const target = state.replay.asOf;
   state.chart.hover = null;
+  if (els["chart-tip"]) els["chart-tip"].hidden = true;
+  if (els["chart-inspect"]) els["chart-inspect"].textContent = "crosshair: move over the chart";
   if (target) {
     // Defensive no-lookahead before the request resolves: never keep a bar
     // whose close_time is after the newly selected cutoff on screen.
@@ -1508,6 +1510,9 @@ function drawChart() {
     ctx.strokeStyle = "rgba(212,175,55,0.45)";
     ctx.beginPath(); ctx.moveTo(cx, padT); ctx.lineTo(cx, padT + plotH); ctx.stroke();
     showTip(b, cx, y(b.c));
+  } else {
+    if (els["chart-tip"]) els["chart-tip"].hidden = true;
+    if (els["chart-inspect"]) els["chart-inspect"].textContent = "crosshair: move over the chart";
   }
 
   ctx.fillStyle = "#8a8a8a";
@@ -1581,16 +1586,21 @@ function drawLevelLines(ctx, min, max, y, width, padL, padR) {
     l2: { stroke: "rgba(212,175,55,0.65)", fill: "#d4af37", dash: [6, 3] },
     l3: { stroke: "rgba(232,197,82,0.55)", fill: "#e8c552", dash: [2, 3] },
   };
+  list.sort((a, b) => b.price - a.price);
+  let lastLabelY = null;
   list.forEach((level) => {
     if (level.price < min || level.price > max) return;
+    const py = y(level.price);
     const style = styles[level.kind] || styles.model;
     ctx.strokeStyle = style.stroke;
     ctx.setLineDash(style.dash);
-    ctx.beginPath(); ctx.moveTo(padL, y(level.price)); ctx.lineTo(width - padR, y(level.price)); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(padL, py); ctx.lineTo(width - padR, py); ctx.stroke();
     ctx.setLineDash([]);
+    if (lastLabelY != null && Math.abs(py - lastLabelY) < 11) return;
     ctx.fillStyle = style.fill;
     ctx.font = "10px ui-monospace, monospace";
-    ctx.fillText(level.label, padL + 4, y(level.price) - 3);
+    ctx.fillText(level.label, padL + 4, py - 3);
+    lastLabelY = py;
   });
   ctx.font = "11px ui-monospace, monospace";
 }
