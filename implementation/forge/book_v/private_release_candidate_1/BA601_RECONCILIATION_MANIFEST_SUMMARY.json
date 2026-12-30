@@ -1,0 +1,78 @@
+{
+  "aggregations": {
+    "D1": {
+      "bars": 242,
+      "complete_buckets": 242,
+      "coverage_ratio_of_expected_open_slots": 0.79085,
+      "incomplete_buckets": 67
+    },
+    "H1": {
+      "bars": 5662,
+      "complete_buckets": 5662,
+      "coverage_ratio_of_expected_open_slots": 0.965717,
+      "incomplete_buckets": 199
+    },
+    "H4": {
+      "bars": 1476,
+      "complete_buckets": 1476,
+      "coverage_ratio_of_expected_open_slots": 0.931818,
+      "incomplete_buckets": 108
+    }
+  },
+  "clock": {
+    "alignment_provenance": "INFERRED_ALIGNMENT",
+    "broker_confirmed": false,
+    "convention": "America/New_York+07:00",
+    "independent_checks": {
+      "europe_athens_violations": 236,
+      "ny_plus_7_violations": 0,
+      "utc_plus_2_violations": 1949,
+      "utc_plus_3_violations": 996
+    }
+  },
+  "conflict_ledger": {
+    "entries": 339,
+    "quarantined": 339,
+    "timestamp_policy": "no archive wins; conflicting timestamp removed from canonical price series"
+  },
+  "contract": "BA601_RECONCILIATION_MANIFEST_SUMMARY_V1",
+  "coverage_m5": {
+    "coverage_ratio_of_expected_open_slots": 0.993477,
+    "expected_open_slots": 70367,
+    "missing_expected_slots": 459
+  },
+  "m1_from_m5_forbidden": true,
+  "policy": "QUARANTINE_CONFLICTING_TIMESTAMPS_V1",
+  "provider_id": "mt5_xauusd_pro",
+  "raw_data_location": "operator-local outside Git; CEREBUS_BA60_Gold_Audit.zip not present on disk; two raw CSV archives found in Downloads and copied outside Git",
+  "reconciliation": {
+    "canonical_bars": 69908,
+    "exact_identical_overlaps_deduplicated": 2308,
+    "non_price_conflicts": 195,
+    "ohlc_conflicts": 144,
+    "overlapping_timestamps": 2647,
+    "quarantined_conflicts": 339,
+    "sum_input_rows": 72894,
+    "unique_raw_timestamps": 70247
+  },
+  "sources": [
+    {
+      "file_sha256": "4beaec5636ca868b2879234c2e2f17ce4088fa1ecf0553ad749cbd91577e8a7a",
+      "first_utc": "2026-01-01T23:00:00Z",
+      "last_utc": "2026-12-29T17:55:00Z",
+      "normalized_dataset_sha256": "b2b4b5556294d5118a657b1a10218f90025d2e47eed9e8f06ff2e468b0939148",
+      "rows": 55661,
+      "source_file": "XAUUSD.PRO_M5_202601020100_202612291955.csv",
+      "source_identity": "operator-2026-mt5:XAUUSD.PRO_M5_202601020100_202612291955.csv"
+    },
+    {
+      "file_sha256": "97a1bb6c99e6d1432226f4fbb8846a1079f461f071df8443b6c500561c80fa8d",
+      "first_utc": "2026-09-30T22:00:00Z",
+      "last_utc": "2026-12-29T17:55:00Z",
+      "normalized_dataset_sha256": "1cf0370d92064f784e3185d1990edd87c2a75058db8d8647fa0e7026fde9937a",
+      "rows": 17233,
+      "source_file": "XAUUSD.PRO_M5_202610010100_202612291955.csv",
+      "source_identity": "operator-2026-mt5:XAUUSD.PRO_M5_202610010100_202612291955.csv"
+    }
+  ]
+}

@@ -295,6 +295,15 @@ def _base_citations(structure: dict[str, Any]) -> list[dict[str, Any]]:
                 str(structure.get("timeframe", "H1")),
             )
         )
+        if (structure.get("m5_evidence") or {}).get("available"):
+            citations.append(
+                _citation(
+                    f"OBS:{structure.get('instrument_id', 'XAUUSD')}:M5:{provider}",
+                    "RECORDED_OBSERVATIONS",
+                    "RECORDED_PROVIDER_SLICE",
+                    "M5",
+                )
+            )
     return citations
 
 
@@ -536,14 +545,27 @@ def answer_historical_state(
                 "building_session": building,
                 "setup": l1.get("setup"),
                 "action": l1.get("action"),
+                "source_timeframe": l1.get("source_timeframe"),
+                "final_m5_candle": l1.get("final_m5_candle"),
+                "m5_refinement": l1.get("m5_refinement"),
+                "m5_evidence": structure.get("m5_evidence"),
+                "concepts": l1.get("concepts"),
             }
         )
         status = l1.get("status")
+        source_tf = l1.get("source_timeframe") or "H1"
         if status == "LOCKED":
+            final_m5 = l1.get("final_m5_candle") or {}
             text = (
                 f"At cutoff {cutoff}, the L1 Asian session {l1.get('session_date')} is LOCKED: "
                 f"range {ar.get('low')}–{ar.get('high')} (size {ar.get('size')}, mid {ar.get('mid')}), "
-                f"tier {l1.get('tier')}, relative state {l1.get('relative_state')}."
+                f"tier {l1.get('tier')}, relative state {l1.get('relative_state')}, "
+                f"range source {source_tf}."
+                + (
+                    f" Final M5 candle opened {final_m5.get('open_time_ny')} and closed {final_m5.get('close_time')}."
+                    if source_tf == "M5" and final_m5.get("open_time_ny")
+                    else ""
+                )
             )
             claims.append(_claim(text, label="OBSERVED_HISTORICAL_STATE", layer="L1", refs=model_refs))
             sections.append(
@@ -553,6 +575,8 @@ def answer_historical_state(
                         f"session {l1.get('session_date')} · low {ar.get('low')} · high {ar.get('high')} · size {ar.get('size')} · mid {ar.get('mid')}",
                         f"tier {l1.get('tier')} · relative {l1.get('relative_state')} (lookback {l1.get('relative_lookback_sessions')}/20 complete={str(bool(l1.get('relative_lookback_complete'))).lower()})",
                         f"frozen Pine interface state: {l1.get('setup')} / {l1.get('action')}",
+                        f"range source timeframe {source_tf} · final M5 candle {final_m5.get('open_time') or '—'} → {final_m5.get('close_time') or '—'} (open {final_m5.get('open') or '—'}, close {final_m5.get('close') or '—'})",
+                        f"structural concepts: setup recognized={((l1.get('concepts') or {}).get('structural_setup_recognition') or {}).get('recognized')} · structural rekey status {((l1.get('concepts') or {}).get('structural_rekey_status')) or '—'} · required confirmation {((l1.get('concepts') or {}).get('required_confirmation_timeframe')) or '—'} · confirmation status {(((l1.get('concepts') or {}).get('observed_confirmation_evidence') or {}).get('status')) or '—'} · entry eligibility {((l1.get('concepts') or {}).get('entry_eligibility')) or '—'}",
                     ],
                 )
             )
@@ -561,7 +585,7 @@ def answer_historical_state(
             if building:
                 parts.append(
                     f"Current session {building.get('session_date')} provisional high {building.get('high')} low {building.get('low')} size {building.get('size')} "
-                    f"({building.get('observed_slots')}/{building.get('expected_slots')} slots observed)."
+                    f"({building.get('observed_slots')}/{building.get('expected_slots')} {building.get('source') or source_tf} slots observed)."
                 )
             if ar:
                 parts.append(
@@ -612,7 +636,7 @@ def answer_historical_state(
             claims.append(
                 _claim(
                     f"At cutoff {cutoff}, the L1 Asian session {l1.get('session_date')} is INCOMPLETE: "
-                    f"{comp.get('present_slots')}/{comp.get('expected_slots')} expected H1 slots present, {comp.get('missing_slots')} missing. "
+                    f"{comp.get('present_slots')}/{comp.get('expected_slots')} expected {source_tf} slots present, {comp.get('missing_slots')} missing. "
                     f"No finalized tier or setup signal is claimed.",
                     label="INCOMPLETE_DATA",
                     layer="L1",
@@ -844,48 +868,120 @@ def answer_historical_state(
         seed = l3.get("seed") or {}
         m1 = l3.get("m1") or {}
         m1_levels = m1.get("levels") or {}
+        l1_concepts = l1.get("concepts") or {}
+        confirmation_evidence = rekey.get("confirmation_evidence") or {}
+        seed_events = seed.get("events") or []
         facts.update(
             {
                 "rekey": rekey,
                 "state": rekey.get("state"),
                 "basis": rekey.get("basis"),
                 "source_state": rekey.get("source_state"),
+                "structural_setup_recognition": l1_concepts.get("structural_setup_recognition"),
+                "structural_rekey_status": rekey.get("structural_state"),
+                "required_confirmation_timeframe": rekey.get("required_confirmation_timeframe"),
+                "observed_confirmation_evidence": confirmation_evidence,
+                "confirmation_status": rekey.get("confirmation_status"),
+                "confirmation_observed": rekey.get("confirmation_observed"),
+                "entry_eligibility": rekey.get("entry_eligibility"),
+                "entry_eligibility_reason": rekey.get("entry_eligibility_reason"),
+                "invalidation": rekey.get("invalidation"),
                 "l1_setup": l1.get("setup"),
+                "l1_action": l1.get("action"),
+                "l1_source_timeframe": l1.get("source_timeframe"),
+                "l1_final_m5_candle": l1.get("final_m5_candle"),
                 "seed_status": seed.get("status"),
                 "seed_break_triggered": seed.get("break_triggered"),
                 "seed_reload_visited": seed.get("reload_visited"),
                 "seed_reload_triggered": seed.get("reload_triggered"),
+                "seed_reload_invalidated": seed.get("reload_invalidated"),
+                "seed_events": seed_events,
+                "seed_break_event": seed.get("break_event"),
+                "seed_revisit_event": seed.get("revisit_event"),
+                "seed_recovery_event": seed.get("recovery_event"),
+                "seed_completion_event": seed.get("completion_event"),
+                "seed_invalidation_event": seed.get("reload_invalidation_event") or seed.get("break_invalidation_event"),
+                "seed_chronology_policy": seed.get("chronology_policy"),
                 "m1_status": m1.get("status"),
                 "m1_levels": {key: m1_levels.get(key) for key in ("25", "50", "68")},
                 "close": eval_bar.get("close"),
+                "m5_evidence": structure.get("m5_evidence"),
+                "quarter_zone": structure.get("quarter_zone"),
             }
         )
         state = rekey.get("state") or "NOT_ACTIVE"
         basis = "; ".join(rekey.get("basis") or []) or "No basis recorded."
+        structural_status = rekey.get("structural_state") or "—"
+        required_tf = rekey.get("required_confirmation_timeframe") or "—"
+        confirmation_status = rekey.get("confirmation_status") or "—"
+        entry = rekey.get("entry_eligibility") or "NOT_ELIGIBLE"
+        invalidation = rekey.get("invalidation") or {}
+        invalidation_text = (
+            f"invalidation {invalidation.get('price')} ({invalidation.get('rule') or invalidation.get('timeframe') or '—'})"
+            if invalidation.get("price")
+            else "no numeric invalidation defined"
+        )
+        evidence_time = confirmation_evidence.get("timestamp") or confirmation_evidence.get("candle_close") or "—"
         if state == "CONFIRMED":
             label = "OBSERVED_HISTORICAL_STATE"
-            text = f"Rekey state at cutoff {cutoff} is CONFIRMED. Basis: {basis}."
+            text = (
+                f"Rekey state at cutoff {cutoff} is CONFIRMED (source {rekey.get('source_state') or '—'}); "
+                f"structural setup: {l1.get('setup') or '—'} / {l1.get('action') or '—'}; "
+                f"structural rekey status {structural_status}; required confirmation timeframe {required_tf}; "
+                f"observed confirmation evidence {confirmation_status} on candle closing {evidence_time}; "
+                f"entry eligibility {entry} ({rekey.get('entry_eligibility_reason') or '—'}); {invalidation_text}. "
+                f"Basis: {basis}."
+            )
         elif state == "DEVELOPING":
             label = "OBSERVED_HISTORICAL_STATE"
-            text = f"Rekey state at cutoff {cutoff} is DEVELOPING, not confirmed. Basis: {basis}."
+            text = (
+                f"Rekey state at cutoff {cutoff} is DEVELOPING, not confirmed. "
+                f"Structural setup: {l1.get('setup') or '—'} / {l1.get('action') or '—'}; "
+                f"structural rekey status {structural_status}; required confirmation timeframe {required_tf}; "
+                f"observed confirmation status {confirmation_status} ({confirmation_evidence.get('reason') or 'not observed'}); "
+                f"entry eligibility {entry} ({rekey.get('entry_eligibility_reason') or '—'}); {invalidation_text}. "
+                + (
+                    "H1 structure is never treated as M5 confirmation. "
+                    if required_tf == "M5"
+                    else ""
+                )
+                + f"Basis: {basis}."
+            )
         elif state in {"INCOMPLETE", "STALE", "UNAVAILABLE"}:
             label = "INCOMPLETE_DATA"
-            text = f"Rekey state at cutoff {cutoff} is {state}; confirmation is not available. Basis: {basis}."
+            text = (
+                f"Rekey state at cutoff {cutoff} is {state}; confirmation is not available. "
+                f"required confirmation timeframe {required_tf}; confirmation status {confirmation_status}; "
+                f"entry eligibility {entry}. Basis: {basis}."
+            )
         else:
             label = "OBSERVED_HISTORICAL_STATE"
-            text = f"No rekey state is active/confirmed at cutoff {cutoff}. Basis: {basis}."
-        claims.append(_claim(text, label=label, layer="L3", refs=model_refs))
-        sections.append(
-            _section(
-                "Rekey status",
-                [
-                    f"state {state} · source {rekey.get('source_state') or '—'}",
-                    f"basis: {basis}",
-                    f"seed break {bool(seed.get('break_triggered'))} · reload visited {bool(seed.get('reload_visited'))} · reload triggered {bool(seed.get('reload_triggered'))}",
-                    f"M1 25/50/68: {m1_levels.get('25') or '—'} / {m1_levels.get('50') or '—'} / {m1_levels.get('68') or '—'} · close {eval_bar.get('close') or '—'}",
-                ],
+            text = (
+                f"No rekey state is active/confirmed at cutoff {cutoff}. "
+                f"Structural setup: {l1.get('setup') or '—'}; required confirmation timeframe {required_tf}; "
+                f"confirmation status {confirmation_status}; entry eligibility {entry}. Basis: {basis}."
             )
-        )
+        claims.append(_claim(text, label=label, layer="L3", refs=model_refs))
+        bullets = [
+            f"state {state} · source {rekey.get('source_state') or '—'}",
+            f"basis: {basis}",
+            f"structural setup recognition: {l1.get('setup') or '—'} / {l1.get('action') or '—'} (recognized={((l1_concepts.get('structural_setup_recognition') or {}).get('recognized'))})",
+            f"structural rekey status: {structural_status}",
+            f"required confirmation timeframe: {required_tf} · observed confirmation status: {confirmation_status} (observed={bool(rekey.get('confirmation_observed'))})",
+            f"confirmation evidence: {confirmation_evidence.get('event') or confirmation_evidence.get('rule_status') or '—'} · candle open {confirmation_evidence.get('candle_open') or '—'} → close {confirmation_evidence.get('candle_close') or evidence_time}",
+            f"entry eligibility: {entry} ({rekey.get('entry_eligibility_reason') or '—'}) · {invalidation_text}",
+            f"seed break {bool(seed.get('break_triggered'))} · reload visited {bool(seed.get('reload_visited'))} · reload triggered {bool(seed.get('reload_triggered'))} · reload invalidated {bool(seed.get('reload_invalidated'))}",
+            f"M1 25/50/68: {m1_levels.get('25') or '—'} / {m1_levels.get('50') or '—'} / {m1_levels.get('68') or '—'} · close {eval_bar.get('close') or '—'}",
+        ]
+        if seed.get("chronology_policy"):
+            bullets.append(f"seed chronology: {seed.get('chronology_policy')}")
+        for event in seed_events:
+            ev = event.get("evidence") or {}
+            bullets.append(
+                f"seed event {event.get('event')} at {event.get('timestamp')} "
+                f"(candle {event.get('candle_open')} → {event.get('candle_close')}; evidence {', '.join(f'{k}={v}' for k, v in ev.items())})"
+            )
+        sections.append(_section("Rekey status", bullets))
     else:  # missing_data
         missing = list(quality.get("missing_required_windows") or [])
         structure_reason = structure.get("reason")
@@ -938,7 +1034,16 @@ def answer_historical_state(
                     else:
                         bullets.append(f"missing required window: {window}")
             else:
-                bullets.append("No missing required H1 window was detected for the selected H1-only evaluation.")
+                bullets.append("No missing required evaluation window was detected for the selected evaluation.")
+            m5_ev = structure.get("m5_evidence") or {}
+            bullets.append(
+                f"M5 evidence: available={bool(m5_ev.get('available'))} · completed bars by cutoff {m5_ev.get('bars_completed_by_cutoff') or 0} · "
+                f"L1 source {m5_ev.get('source_timeframe') or 'H1'} · final Asian M5 candle {(m5_ev.get('final_asian_candle') or {}).get('open_time') or '—'} → {(m5_ev.get('final_asian_candle') or {}).get('close_time') or '—'} · "
+                f"L1 confirmation rule {m5_ev.get('l1_confirmation_rule_status') or '—'} / status {m5_ev.get('l1_confirmation_status') or '—'}"
+            )
+            if structure.get("quarter_zone"):
+                qz = structure.get("quarter_zone") or {}
+                bullets.append(f"quarter zone: {qz.get('status')} — {qz.get('reason')}: {qz.get('note')}")
             for item in structure.get("limitations") or []:
                 if "M5" in item or "London" in item:
                     bullets.append(f"disclosed evidence not evaluated/missing: {item}")

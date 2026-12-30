@@ -753,7 +753,8 @@ async function openModel(modelId) {
   detail.innerHTML = emptyState("Loading model workspace…");
   const instrument = currentInstrumentFor(modelId);
   const replayCutoff = state.replay.cutoff;
-  const snapQuery = `instrument_id=${encodeURIComponent(instrument)}${replayCutoff ? `&as_of=${encodeURIComponent(replayCutoff)}` : ""}`;
+  const replayProvider = state.replay.provider;
+  const snapQuery = `instrument_id=${encodeURIComponent(instrument)}${replayCutoff ? `&as_of=${encodeURIComponent(replayCutoff)}` : ""}${replayProvider ? `&provider=${encodeURIComponent(replayProvider)}` : ""}`;
   try {
     const [detailRes, snapRes] = await Promise.all([
       api(CONFIG.modelPath(modelId)),
@@ -889,7 +890,8 @@ async function resolveSnapshot(modelId) {
   if (!asOf) { out.textContent = "Enter an ISO-8601 cutoff first."; return; }
   out.textContent = "resolving…";
   try {
-    const res = await api(`${CONFIG.snapshotPath(modelId)}?instrument_id=${encodeURIComponent(instrument)}&as_of=${encodeURIComponent(asOf)}`);
+    const provider = state.replay.provider;
+    const res = await api(`${CONFIG.snapshotPath(modelId)}?instrument_id=${encodeURIComponent(instrument)}&as_of=${encodeURIComponent(asOf)}${provider ? `&provider=${encodeURIComponent(provider)}` : ""}`);
     const body = await res.json().catch(() => ({}));
     if (res.ok && body.snapshot) {
       const s = body.snapshot;
@@ -967,7 +969,7 @@ async function loadIntelligence() {
     let snapshot = null;
     let snapshotCode = "";
     if (modelId) {
-      const query = `instrument_id=${encodeURIComponent(instrument)}${asOf ? `&as_of=${encodeURIComponent(asOf)}` : ""}`;
+      const query = `instrument_id=${encodeURIComponent(instrument)}${asOf ? `&as_of=${encodeURIComponent(asOf)}` : ""}${replay.provider ? `&provider=${encodeURIComponent(replay.provider)}` : ""}`;
       const snapRes = await api(`${CONFIG.snapshotPath(modelId)}?${query}`);
       const snapBody = await snapRes.json().catch(() => ({}));
       snapshot = snapBody.snapshot || null;
@@ -1027,13 +1029,16 @@ function renderIntelligence(market, snapshot, snapshotCode, status, instrument, 
         <span>available providers</span><span>${esc2((replay.availableProviders || []).join(", "))}</span>
         <span>structure status</span><span>${structure ? `${esc2(structure.state || structure.status)} · L1 ${esc2(histL1.status)} · L2 ${esc2(histL2.status)} · L3 ${esc2(histL3.status)}` : "no Gold structure response"}</span>
         <span>evaluation bar</span><span>${esc2(structure && structure.evaluation_bar ? `${structure.evaluation_bar.open_time} → ${structure.evaluation_bar.close_time}` : "")}</span>
-        <span>L1 Asian range</span><span>${histL1.asian_range ? `${esc2(histL1.asian_range.low)} – ${esc2(histL1.asian_range.high)} · tier ${esc2(histL1.tier)} · ${esc2(histL1.status)}` : `${esc2(histL1.status)}${histL1.reason ? ` (${esc2(histL1.reason)})` : ""}`}</span>
+        <span>L1 Asian range</span><span>${histL1.asian_range ? `${esc2(histL1.asian_range.low)} – ${esc2(histL1.asian_range.high)} · tier ${esc2(histL1.tier)} · ${esc2(histL1.status)}` : `${esc2(histL1.status)}${histL1.reason ? ` (${esc2(histL1.reason)})` : ""}`} · source ${esc2(histL1.source_timeframe || "H1")}</span>
+        <span>L1 final M5 candle</span><span>${(() => { const fc = histL1.final_m5_candle || {}; const mr5 = histL1.m5_refinement || {}; return `${esc2(mr5.final_candle_expected_open_ny || "—")} NY expected · ${fc.open_time || "—"} → ${fc.close_time || "—"} (O ${esc2(fc.open)} H ${esc2(fc.high)} L ${esc2(fc.low)} C ${esc2(fc.close)}) · session ${esc2(mr5.session_present_slots)}/${esc2(mr5.session_expected_slots)} M5 slots`; })()}</span>
+        <span>L1 structural concepts</span><span>${(() => { const c = histL1.concepts || {}; const e = c.observed_confirmation_evidence || {}; const pc = (c.structural_setup_recognition || {}).pattern_candle || {}; return `setup recognized ${esc2((c.structural_setup_recognition || {}).recognized)} (pattern candle ${pc.close_time || "—"} O ${pc.open} H ${pc.high} L ${pc.low} C ${pc.close}) · structural rekey ${esc2(c.structural_rekey_status)} · required confirmation ${esc2(c.required_confirmation_timeframe)} · observed ${esc2(e.status)} (${esc2(e.reason)}) · entry ${esc2(c.entry_eligibility)} · invalidation ${esc2((c.invalidation || {}).price)}`; })()}</span>
         <span>L2 weekly tier</span><span>${esc2(histL2.tier || (histL2.monday_range || {}).tier)} · Monday Range ${esc2((histL2.monday_range || {}).status)} · ${esc2(histL2.status)}</span>
-        <span>L3 rekey / seed</span><span>rekey ${esc2((histL3.rekey || {}).state)} · seed ${esc2((histL3.seed || {}).status)} · ${esc2(histL3.status)}</span>
+        <span>L3 rekey / seed</span><span>rekey ${esc2((histL3.rekey || {}).state)} · structural ${esc2((histL3.rekey || {}).structural_state)} · required confirmation ${esc2((histL3.rekey || {}).required_confirmation_timeframe)} · observed ${esc2((histL3.rekey || {}).confirmation_status)} · entry ${esc2((histL3.rekey || {}).entry_eligibility)} · seed ${esc2((histL3.seed || {}).status)} · ${esc2(histL3.status)}</span>
+        <span>Seed events</span><span>${((histL3.seed || {}).events || []).length ? (histL3.seed.events || []).map((ev) => `${esc2(ev.event)} @ ${esc2(ev.timestamp)} (candle ${esc2(ev.candle_open)} → ${esc2(ev.candle_close)})`).join("; ") : "none recorded"}</span>
         <span>missing required windows</span><span>${esc2(String(histMissing.length))}</span>
       </div>
       ${structure && structure.status === "AVAILABLE"
-        ? `<div class="card-note">Historical values are computed from completed H1 bars at this cutoff for the selected provider. Missing windows: ${histMissing.length ? histMissing.map((w) => esc2(typeof w === "string" ? w : `${w.layer || ""} ${w.window || ""}`)).join("; ") : "none detected"}.</div>`
+        ? `<div class="card-note">Historical values use completed H1 bars at this cutoff for the selected provider, with verified M5 refining L1 when present. Missing windows: ${histMissing.length ? histMissing.map((w) => esc2(typeof w === "string" ? w : `${w.layer || ""} ${w.window || ""}`)).join("; ") : "none detected"}.</div>`
         : `<div class="unavailable-note">UNAVAILABLE — ${esc2((structure && (structure.reason_text || structure.reason)) || "no historical Gold structure at this cutoff")}. No level, tier or state is invented.</div>`}
       <div class="card-note">The chart, model workspace, intelligence workspace and Ask CEREBUS share this cutoff and provider. Monday London Range remains UNAVAILABLE (canonical gap GAP-2) and is never substituted by Monday Range.</div>
     </div>` : "";
@@ -1418,7 +1423,7 @@ async function loadChart(force) {
     const modelId = state.intel.model || (preferred || {}).model_id;
     state.chart.snapshot = null;
     if (modelId && instrument === "XAUUSD") {
-      const snapQuery = `instrument_id=${encodeURIComponent(instrument)}${requestedAsOf ? `&as_of=${encodeURIComponent(requestedAsOf)}` : ""}`;
+      const snapQuery = `instrument_id=${encodeURIComponent(instrument)}${requestedAsOf ? `&as_of=${encodeURIComponent(requestedAsOf)}` : ""}${provider ? `&provider=${encodeURIComponent(provider)}` : ""}`;
       const snapRes = await api(`${CONFIG.snapshotPath(modelId)}?${snapQuery}`);
       const snapBody = await snapRes.json().catch(() => ({}));
       if (state.sessionActive && seq === state.chart.requestSeq && snapRes.ok) state.chart.snapshot = snapBody.snapshot || null;
@@ -1669,6 +1674,7 @@ function renderChartOverlays() {
         <span>evaluation bar</span><span>${escapeHtml(evalBar ? `${evalBar.open_time} → ${evalBar.close_time}` : "—")}</span>
         <span>structure state</span><span>${escapeHtml(stateText)}</span>
         <span>stale</span><span>${escapeHtml(dq.stale ? "yes" : "no")}</span>
+        <span>M5 evidence</span><span>${escapeHtml((() => { const m5 = (structure && structure.m5_evidence) || {}; const fc = m5.final_asian_candle || {}; return m5.available ? `available · ${m5.bars_completed_by_cutoff} completed bars · L1 source ${m5.source_timeframe} · final Asian M5 ${fc.open_time_ny || "—"} → ${fc.close_time || "—"} · confirmation ${m5.l1_confirmation_status || "—"}` : "not available for this provider/cutoff"; })())}</span>
         <span>missing required windows</span><span>${escapeHtml(String(missing.length))}</span>
         <span>loaded window</span><span>${escapeHtml(cursor.first_bar ? fmtTime(cursor.first_bar) + " → " + fmtTime(cursor.last_bar) : (bars.length ? fmtTime(bars[0].t) + " → " + fmtTime(bars[bars.length - 1].t) : "—"))}</span>
         <span>next evaluation cutoff</span><span>${escapeHtml(cursor.next_eval_close ? fmtTime(cursor.next_eval_close) : "none (latest)")}</span>
@@ -1719,7 +1725,7 @@ function renderGoldStructure() {
         <span>available providers</span><span>${esc((s.available_providers || []).join(", "))}</span>
         <span>replay mode</span><span>${esc(state.replay.asOf ? "REPLAY" : "LATEST RECORDED")}</span>
       </div>
-      <div class="card-note">Calculations stay unavailable until the required recorded H1 observations exist for ONE selected provider at or before this cutoff. Select a provider in the shared replay bar when more than one exists.</div></div>`;
+      <div class="card-note">Calculations stay unavailable until the required recorded observations exist for ONE selected provider at or before this cutoff (H1 structure, plus verified M5 for L1 refinement). Select a provider in the shared replay bar when more than one exists.</div></div>`;
     return;
   }
   const l1 = (s.layers || {}).L1 || {};
@@ -1739,6 +1745,18 @@ function renderGoldStructure() {
   const activeStates = Object.keys(states).filter((k) => states[k] && states[k].active);
   const m1Levels = m1.levels || {};
   const rekey = l3.rekey || {};
+  const l1Concepts = l1.concepts || {};
+  const l1Conf = l1Concepts.observed_confirmation_evidence || {};
+  const l1Recognition = l1Concepts.structural_setup_recognition || {};
+  const l1Pattern = l1Recognition.pattern_candle || {};
+  const finalM5 = l1.final_m5_candle || {};
+  const rekeyEvidence = rekey.confirmation_evidence || {};
+  const rekeyInvalidation = rekey.invalidation || {};
+  const seedEvents = seed.events || [];
+  const seedEventRows = seedEvents.map((ev) => {
+    const data = ev.evidence || {};
+    return `<li data-seed-event="${esc(ev.event)}">${esc(ev.event)} @ ${esc(ev.timestamp)} · candle ${esc(ev.candle_open)} → ${esc(ev.candle_close)} · ${esc(Object.entries(data).map(([k, v]) => `${k}=${v}`).join(", "))}</li>`;
+  }).join("");
   const layersVisible = state.chart.layers || { L1: true, L2: true, L3: true };
   const levelRows = (s.levels || []).filter((l) => layersVisible[l.layer] !== false).map((l) => `<tr data-level-id="${esc(l.level_id)}" data-layer="${esc(l.layer)}" title="${esc(l.level_id)} · ${esc(l.layer)} · ${esc(l.label)} = ${esc(l.price)}"><td>${esc(l.layer)}</td><td class="mono">${esc(l.level_id)}</td><td>${esc(l.label)}</td><td class="num">${esc(l.price)}</td><td>${esc(l.kind)}</td></tr>`).join("");
   const activeLabel = (name, info) => info && info.active ? chip(`${name} ACTIVE`, "chip-gold") : "";
@@ -1762,10 +1780,18 @@ function renderGoldStructure() {
         <span>tier</span><span>${esc(l1.tier)}</span>
         <span>relative state</span><span>${esc(l1.relative_state)} ${l1.relative_ratio ? `(${esc(l1.relative_ratio)}x median of ${esc(l1.relative_lookback_sessions)} sessions, lookback complete=${esc(l1.relative_lookback_complete)})` : `(lookback ${esc(l1.relative_lookback_sessions)}/20 complete=${esc(l1.relative_lookback_complete)})`}</span>
         <span>+32% / -32%</span><span>${esc((l1.extensions || {}).up_32)} / ${esc((l1.extensions || {}).down_32)}</span>
+        <span>range source</span><span>${esc(l1.source_timeframe || "H1")} · session window 19:00–03:00 America/New_York</span>
+        <span>final M5 candle (02:55 NY)</span><span>${finalM5.close_time ? `open ${esc(finalM5.open_time)} (${esc(finalM5.open_time_ny)}) → close ${esc(finalM5.close_time)} · O ${esc(finalM5.open)} H ${esc(finalM5.high)} L ${esc(finalM5.low)} C ${esc(finalM5.close)}` : `not present · expected open ${esc((l1.m5_refinement || {}).final_candle_expected_open_ny)} NY (${esc((l1.m5_refinement || {}).final_candle_expected_open)})`}</span>
+        <span>M5 session slots</span><span>${esc((l1.m5_refinement || {}).session_present_slots)}/${esc((l1.m5_refinement || {}).session_expected_slots)} completed · M5 refinement available=${esc((l1.m5_refinement || {}).available)}</span>
         <span>setup</span><span>${esc(l1.setup)}</span>
         <span>action</span><span>${esc(l1.action)}${l1.m5_required_for_action ? " " + chip("M5 REQUIRED", "chip-warn") : ""}</span>
+        <span>pattern candle</span><span>${l1Pattern.close_time ? `${esc(l1Pattern.open_time)} → ${esc(l1Pattern.close_time)} · O ${esc(l1Pattern.open)} H ${esc(l1Pattern.high)} L ${esc(l1Pattern.low)} C ${esc(l1Pattern.close)}` : "—"}</span>
+        <span>structural rekey status</span><span>${esc(l1Concepts.structural_rekey_status)}</span>
+        <span>required confirmation</span><span>${esc(l1Concepts.required_confirmation_timeframe)} · observed ${esc(l1Conf.status)} (${esc(l1Conf.reason)})</span>
+        <span>confirmation evidence</span><span>${esc(l1Conf.rule_status)} · M5 available=${esc(l1Conf.m5_available)} · M5 observations after pattern ${esc(l1Conf.m5_observations_after_pattern)} · latest completed M5 ${esc((l1Conf.latest_completed_m5_before_cutoff || {}).close_time)}</span>
+        <span>entry eligibility</span><span>${esc(l1Concepts.entry_eligibility)} (${esc(l1Concepts.entry_eligibility_reason)})</span>
+        <span>invalidation</span><span>${esc((l1Concepts.invalidation || {}).price || l1.invalidation)}</span>
         <span>target</span><span>${esc(l1.target)}</span>
-        <span>invalidation</span><span>${esc(l1.invalidation)}</span>
       </div>
       ${building ? `<div class="card-note">Provisional building session ${esc(building.session_date)}: ${esc(building.low)} – ${esc(building.high)} (${esc(building.observed_slots)}/${esc(building.expected_slots)} slots) — BUILDING, not finalized.</div>` : ""}
       <div class="card-note">${esc(l1.research_status)}</div>`;
@@ -1775,6 +1801,7 @@ function renderGoldStructure() {
         <span>week start</span><span>${esc(l2.week_start)}</span>
         <span>Monday range</span><span>${mr.low != null ? `${esc(mr.low)} – ${esc(mr.high)} (size ${esc(mr.size)})` : "—"} ${esc(mr.status)} · ${mr.locked ? "locked" : "not locked"}</span>
         <span>Monday range slots</span><span>${esc(mr.observed_mr_slots)}/${esc(mr.expected_mr_slots)} ${mr.completeness ? `· missing ${esc(mr.completeness.missing_slots)}` : ""}</span>
+        <span>Monday range final candle</span><span>${mr.final_candle ? `expected open ${esc(mr.final_expected_open_ny)} NY (${esc(mr.final_expected_open)}) → close ${esc(mr.final_candle.close_time)} · O ${esc(mr.final_candle.open)} H ${esc(mr.final_candle.high)} L ${esc(mr.final_candle.low)} C ${esc(mr.final_candle.close)}` : `final candle not present · expected open ${esc(mr.final_expected_open_ny)} NY (${esc(mr.final_expected_open)})`}</span>
         <span>tier</span><span>${esc(l2.tier || mr.tier)}</span>
         <span>weekly pace</span><span>${esc(l2.weekly_pace)} · consumption ${esc(l2.weekly_consumption)}x median ${esc(l2.normal_week_median)}</span>
         <span>26-week lookback</span><span>${esc(l2.normal_week_lookback_weeks)}/26 complete=${esc(l2.normal_week_lookback_complete)}</span>
@@ -1801,12 +1828,18 @@ function renderGoldStructure() {
         <span>H1 acceptance counts</span><span>68:${esc(counts["68"])} 80:${esc(counts["80"])} 100:${esc(counts["100"])} 120:${esc(counts["120"])} 132:${esc(counts["132"])}</span>
         <span>promoted states</span><span>${activeStates.length ? activeStates.map((k) => chip(k, "chip-gold")).join(" ") : "none active"}</span>
         <span>rekey</span><span>${esc(rekey.state)}${rekey.source_state ? " · source " + esc(rekey.source_state) : ""} · ${esc((rekey.basis || []).join("; "))}</span>
+        <span>rekey structural / required TF</span><span>structural ${esc(rekey.structural_state)} · required confirmation ${esc(rekey.required_confirmation_timeframe)} · observed ${esc(rekey.confirmation_status)} (observed=${esc(rekey.confirmation_observed)})</span>
+        <span>rekey confirmation evidence</span><span>${esc(rekeyEvidence.event || rekeyEvidence.rule_status)} · candle ${esc(rekeyEvidence.candle_open)} → ${esc(rekeyEvidence.candle_close || rekeyEvidence.timestamp)} · ${esc(Object.entries(rekeyEvidence.evidence || {}).map(([k, v]) => `${k}=${v}`).join(", "))}</span>
+        <span>rekey entry eligibility / invalidation</span><span>${esc(rekey.entry_eligibility)} (${esc(rekey.entry_eligibility_reason)}) · invalidation ${esc(rekeyInvalidation.price)} (${esc(rekeyInvalidation.rule || rekeyInvalidation.timeframe)})</span>
+        <span>seed reload invalidation / break invalidation</span><span>${seed.reload_invalidated ? "RELOAD INVALIDATED" : "not invalidated"} / ${seed.break_invalidated ? "BREAK INVALIDATED" : "not invalidated"} · seed dates ${esc((seed.seed_dates || []).join(", "))}</span>
         <span>setup / status</span><span>${esc(l3.setup)} · ${esc(l3.status_label)}</span>
         <span>entry</span><span>${esc(l3.entry)}</span>
         <span>invalidation / target</span><span>${esc(l3.invalidation)} / ${esc(l3.target)}</span>
         <span>benchmark</span><span>${esc(l3.benchmark)}</span>
       </div>
       <div class="card-note">${esc(l3.entry_rule)}</div>
+      <div class="card-note">${esc(seed.chronology_policy || "")}</div>
+      ${seedEventRows ? `<div class="sub-head">Seed reload chronology (each event has its own candle and timestamp)</div><ul class="bullets">${seedEventRows}</ul>` : `<div class="card-note">No seed event is recorded at this cutoff.</div>`}
       <div class="card-note">${esc(l3.research_status)}</div>
       ${activeLabel("68+8h→80", states["68+8h->80"])} ${activeLabel("80+8h→100", states["80+8h->100"])} ${activeLabel("80+24h→100", states["80+24h->100"])} ${activeLabel("120+8h→132", states["120+8h->132"])} ${activeLabel("132 decision · no automatic 168", states["132_decision"])}`;
   box.innerHTML = `

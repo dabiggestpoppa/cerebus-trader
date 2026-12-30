@@ -432,7 +432,11 @@ def build_app_composition(
         snapshot_store = snapshots
         snapshots_durable = isinstance(snapshot_store, SqlGovernedSnapshotStore)
     elif durable_ready:
-        snapshot_store = SqlGovernedSnapshotStore(runtime.connection, lock=runtime.lock)
+        snapshot_store = SqlGovernedSnapshotStore(
+            runtime.connection,
+            lock=runtime.lock,
+            max_history=max(1, _int_env(env, "CEREBUS_SNAPSHOT_MAX_HISTORY", 32)),
+        )
         try:
             snapshot_store.verify_ready()
             snapshots_durable = True

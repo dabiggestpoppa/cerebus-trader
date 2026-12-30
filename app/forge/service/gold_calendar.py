@@ -347,6 +347,22 @@ def expected_asian_session_slots(session_date: date) -> tuple[datetime, ...]:
     return expected_h1_slots_ny(start, end)
 
 
+def expected_asian_session_m5_slots(session_date: date) -> tuple[datetime, ...]:
+    """Expected M5 opens for the 19:00-03:00 NY Asian session labelled ``session_date``."""
+
+    start = _ny_datetime(session_date - timedelta(days=1), 19)
+    end = _ny_datetime(session_date, 3)
+    start_utc = start.astimezone(UTC)
+    end_utc = end.astimezone(UTC)
+    slots: list[datetime] = []
+    cursor = start_utc
+    while cursor < end_utc:
+        if is_market_open_at(cursor):
+            slots.append(cursor)
+        cursor += timedelta(minutes=5)
+    return tuple(slots)
+
+
 def expected_monday_range_slots(week_key: date) -> tuple[datetime, ...]:
     """Expected H1 opens for the Monday Range of a week (Sunday 17 -> Mon 17)."""
 

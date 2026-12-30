@@ -19,7 +19,7 @@ import csv
 import hashlib
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
@@ -44,6 +44,8 @@ __all__ = [
     "parse_broker_clock",
     "parse_mt5_csv_text",
     "validate_mt5_csv_file",
+    "reconcile_mt5_reports",
+    "ReconciliationResult",
     "aggregate_m5",
     "build_coverage_manifest",
     "quantize_xau",
@@ -91,6 +93,9 @@ class HistoryBar:
     low: Decimal
     close: Decimal
     volume: Decimal = Decimal("0")
+    tick_volume: Decimal | None = None
+    value_volume: Decimal | None = None
+    spread: Decimal | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "open_time", _utc(self.open_time))
@@ -124,21 +129,64 @@ class AggregationError(ValueError):
         self.detail = detail
 
 
+CLOCK_PROVENANCE_DECLARED = "DECLARED_CONVENTION"
+CLOCK_PROVENANCE_INFERRED = "INFERRED_ALIGNMENT"
+CLOCK_PROVENANCE_CONFIRMED = "BROKER_CONFIRMED"
+CLOCK_PROVENANCES = frozenset(
+    {CLOCK_PROVENANCE_DECLARED, CLOCK_PROVENANCE_INFERRED, CLOCK_PROVENANCE_CONFIRMED}
+)
+
+
 @dataclass(frozen=True)
 class BrokerClock:
-    """Declared broker server clock convention for naive MT5 timestamps."""
+    """Declared broker server clock convention for naive MT5 timestamps.
+
+    ``ny_plus`` implements the calendar-checked broker convention
+    ``broker wall time = America/New_York wall time + offset``.  Subtracting
+    the offset first and then interpreting the result in America/New_York
+    handles US DST transitions in both directions.  The alignment provenance
+    is kept separate: an inferred alignment (from calendar checks) is never
+    reported as broker-confirmed provenance.
+    """
 
     identifier: str
-    tz: Any
+    tz: Any = None
+    ny_plus: timedelta | None = None
+    alignment_provenance: str = CLOCK_PROVENANCE_DECLARED
+    broker_confirmed: bool = False
 
     def to_utc(self, naive: datetime) -> datetime:
         if naive.tzinfo is not None:
             raise ValueError("MT5 CSV timestamps must be naive broker-local values")
+        if self.ny_plus is not None:
+            ny_wall = naive - self.ny_plus
+            return ny_wall.replace(tzinfo=NY).astimezone(_UTC)
         return naive.replace(tzinfo=self.tz).astimezone(_UTC)
 
+    def with_provenance(self, provenance: str) -> "BrokerClock":
+        if provenance not in CLOCK_PROVENANCES:
+            raise MT5ValidationError(
+                "BROKER_CLOCK_PROVENANCE_INVALID",
+                f"unsupported clock alignment provenance {provenance!r}",
+            )
+        return replace(
+            self,
+            alignment_provenance=provenance,
+            broker_confirmed=provenance == CLOCK_PROVENANCE_CONFIRMED,
+        )
 
-def parse_broker_clock(spec: str) -> BrokerClock:
-    """Parse an IANA zone or fixed UTC offset (e.g. ``Europe/Athens``, ``UTC+3``)."""
+
+def parse_broker_clock(
+    spec: str,
+    *,
+    provenance: str | None = None,
+) -> BrokerClock:
+    """Parse an IANA zone, a fixed offset, or ``America/New_York+07:00``.
+
+    The New York plus-offset convention is marked ``INFERRED_ALIGNMENT`` by
+    default; pass ``--broker-confirmed`` at import time only when the broker
+    explicitly confirms the offset.
+    """
 
     raw = (spec or "").strip()
     if not raw:
@@ -146,15 +194,38 @@ def parse_broker_clock(spec: str) -> BrokerClock:
             "BROKER_CLOCK_REQUIRED",
             "a broker clock convention (--broker-timezone) is required for naive MT5 timestamps",
         )
+    ny_match = re.fullmatch(
+        r"(?:America/New_York|NEW_YORK|NY)\s*([+-])\s*(\d{1,2})(?::?(\d{2}))?",
+        raw,
+        re.IGNORECASE,
+    )
+    if ny_match:
+        sign = 1 if ny_match.group(1) == "+" else -1
+        hours = int(ny_match.group(2))
+        minutes = int(ny_match.group(3) or 0)
+        if hours > 14 or minutes >= 60:
+            raise MT5ValidationError("BROKER_CLOCK_INVALID", f"offset out of range: {raw!r}")
+        delta = sign * timedelta(hours=hours, minutes=minutes)
+        identifier = f"America/New_York{ny_match.group(1)}{hours:02d}:{minutes:02d}"
+        return BrokerClock(
+            identifier,
+            NY,
+            ny_plus=delta,
+            alignment_provenance=(
+                provenance if provenance is not None else CLOCK_PROVENANCE_INFERRED
+            ),
+            broker_confirmed=provenance == CLOCK_PROVENANCE_CONFIRMED,
+        )
     try:
-        return BrokerClock(raw, ZoneInfo(raw))
+        clock = BrokerClock(raw, ZoneInfo(raw))
+        return clock.with_provenance(provenance) if provenance is not None else clock
     except (ZoneInfoNotFoundError, ValueError):
         pass
     match = re.fullmatch(r"(?:UTC|GMT)?\s*([+-])\s*(\d{1,2})(?::?(\d{2}))?", raw, re.IGNORECASE)
     if not match:
         raise MT5ValidationError(
             "BROKER_CLOCK_INVALID",
-            f"unrecognized broker clock {raw!r}; use an IANA zone or fixed offset such as UTC+3",
+            f"unrecognized broker clock {raw!r}; use an IANA zone, NY+7 or fixed offset such as UTC+3",
         )
     sign = 1 if match.group(1) == "+" else -1
     hours = int(match.group(2))
@@ -162,7 +233,8 @@ def parse_broker_clock(spec: str) -> BrokerClock:
     if hours > 14 or minutes >= 60:
         raise MT5ValidationError("BROKER_CLOCK_INVALID", f"offset out of range: {raw!r}")
     offset = timezone(sign * timedelta(hours=hours, minutes=minutes))
-    return BrokerClock(f"UTC{match.group(1)}{hours:02d}:{minutes:02d}", offset)
+    clock = BrokerClock(f"UTC{match.group(1)}{hours:02d}:{minutes:02d}", offset)
+    return clock.with_provenance(provenance) if provenance is not None else clock
 
 
 def _normalise_header(value: str) -> str:
@@ -259,6 +331,8 @@ class MT5ArchiveReport:
     last_utc: str | None
     validation: dict[str, Any]
     bars: tuple[HistoryBar, ...] = field(repr=False)
+    broker_clock_provenance: str = CLOCK_PROVENANCE_DECLARED
+    broker_clock_confirmed: bool = False
 
     def receipt(self) -> dict[str, Any]:
         return {
@@ -275,6 +349,8 @@ class MT5ArchiveReport:
             },
             "broker_clock": self.broker_clock,
             "broker_clock_verified": self.broker_clock_verified,
+            "broker_clock_provenance": self.broker_clock_provenance,
+            "broker_clock_confirmed": self.broker_clock_confirmed,
             "rows": {
                 "total": self.total_rows,
                 "accepted_unique": self.accepted_rows,
@@ -326,6 +402,10 @@ def parse_mt5_csv_text(
         )
     symbol_col = header_map.get("symbol") or header_map.get("ticker")
     volume_col = header_map.get("tickvol") or header_map.get("tickvolume") or header_map.get("volume")
+    value_volume_col = header_map.get("vol")
+    if value_volume_col is not None and value_volume_col == volume_col:
+        value_volume_col = None
+    spread_col = header_map.get("spread")
 
     errors: list[str] = []
     by_open: dict[datetime, HistoryBar] = {}
@@ -374,12 +454,28 @@ def parse_mt5_csv_text(
             ):
                 raise ValueError("OHLC inconsistent: high/low do not bound open/close")
             volume = Decimal("0")
+            tick_volume: Decimal | None = None
             if volume_col:
                 raw_volume = str(row.get(volume_col, "")).strip()
                 if raw_volume:
                     volume = _parse_decimal(raw_volume, "volume")
                     if volume < 0:
                         raise ValueError("volume must be non-negative")
+                tick_volume = volume
+            value_volume: Decimal | None = None
+            if value_volume_col:
+                raw_value = str(row.get(value_volume_col, "")).strip()
+                if raw_value:
+                    value_volume = _parse_decimal(raw_value, "value volume")
+                    if value_volume < 0:
+                        raise ValueError("value volume must be non-negative")
+            spread: Decimal | None = None
+            if spread_col:
+                raw_spread = str(row.get(spread_col, "")).strip()
+                if raw_spread:
+                    spread = _parse_decimal(raw_spread, "spread")
+                    if spread < 0:
+                        raise ValueError("spread must be non-negative")
             bar = HistoryBar(
                 open_time=open_time,
                 open=quantize_xau(open_raw),
@@ -387,6 +483,9 @@ def parse_mt5_csv_text(
                 low=quantize_xau(low_raw),
                 close=quantize_xau(close_raw),
                 volume=volume,
+                tick_volume=tick_volume,
+                value_volume=value_volume,
+                spread=spread,
             )
         except Exception as exc:
             errors.append(f"line {line_number}: {exc}")
@@ -402,6 +501,8 @@ def parse_mt5_csv_text(
                 and existing.low == bar.low
                 and existing.close == bar.close
                 and existing.volume == bar.volume
+                and existing.value_volume == bar.value_volume
+                and existing.spread == bar.spread
             ):
                 duplicates_identical += 1
                 continue
@@ -463,6 +564,8 @@ def parse_mt5_csv_text(
     validation = {
         "timestamp_naive_local": True,
         "broker_clock_applied": broker_clock.identifier,
+        "broker_clock_provenance": broker_clock.alignment_provenance,
+        "broker_clock_confirmed": broker_clock.broker_confirmed,
         "timestamp_convention_verified": True,
         "closed_slots_inside_span": closed_slots_between,
         "ohlc_consistent": True,
@@ -491,6 +594,8 @@ def parse_mt5_csv_text(
         last_utc=_iso(bars[-1].open_time),
         validation=validation,
         bars=bars,
+        broker_clock_provenance=broker_clock.alignment_provenance,
+        broker_clock_confirmed=broker_clock.broker_confirmed,
     )
 
 
@@ -534,6 +639,189 @@ def validate_mt5_csv_file(
             "source_file": file_path.name,
             "file_sha256": raw_digest,
         }
+    )
+
+
+RECONCILIATION_POLICY = "QUARANTINE_CONFLICTING_TIMESTAMPS_V1"
+
+
+@dataclass(frozen=True)
+class ReconciliationResult:
+    """Deterministic multi-archive reconciliation result.
+
+ ``bars`` is the canonical price series; ``conflict_ledger`` preserves both
+ source observations for every quarantined timestamp; ``summary`` is the
+ serializable receipt.  Exact-identical overlaps are de-duplicated.  Any
+ price or non-price disagreement between archives is quarantined rather than
+ selecting one archive silently.
+ """
+
+    bars: tuple[HistoryBar, ...] = field(repr=False)
+    conflict_ledger: tuple[dict[str, Any], ...] = ()
+    summary: dict[str, Any] = field(default_factory=dict)
+    canonical_dataset_sha256: str = ""
+
+
+def _nonprice_signature(bar: HistoryBar) -> tuple[Any, ...]:
+    return (bar.volume, bar.value_volume, bar.spread)
+
+
+def _observation_payload(report: MT5ArchiveReport, bar: HistoryBar) -> dict[str, Any]:
+    return {
+        "source_identity": report.source_identity,
+        "source_file": report.source_file,
+        "file_sha256": report.file_sha256,
+        "open_time_utc": _iso(bar.open_time),
+        "open": format(bar.open, "f"),
+        "high": format(bar.high, "f"),
+        "low": format(bar.low, "f"),
+        "close": format(bar.close, "f"),
+        "tick_volume": format(bar.volume, "f"),
+        "value_volume": format(bar.value_volume, "f") if bar.value_volume is not None else None,
+        "spread": format(bar.spread, "f") if bar.spread is not None else None,
+    }
+
+
+def reconcile_mt5_reports(
+    reports: Sequence[MT5ArchiveReport],
+    *,
+    policy: str = RECONCILIATION_POLICY,
+) -> ReconciliationResult:
+    """Reconcile validated MT5 archives without silent overwrite.
+
+ Policy ``QUARANTINE_CONFLICTING_TIMESTAMPS_V1``:
+
+ * a timestamp present in one archive is accepted;
+ * a timestamp present in several archives with identical OHLC and identical
+   non-price fields is de-duplicated (all source refs stay in the ledger
+   metadata);
+ * a timestamp with any OHLC or non-price disagreement is quarantined from
+   the canonical series and both raw observations are retained in
+   ``conflict_ledger``.  Resulting M5 gaps propagate through aggregation and
+   coverage completeness checks.
+ """
+
+    if not reports:
+        raise MT5ValidationError("RECONCILIATION_EMPTY", "at least one validated archive is required")
+    if policy != RECONCILIATION_POLICY:
+        raise MT5ValidationError("RECONCILIATION_POLICY_UNSUPPORTED", f"unsupported policy {policy!r}")
+    instruments = {report.instrument_id for report in reports}
+    symbols = {report.source_symbol.upper() for report in reports}
+    if len(instruments) != 1 or len(symbols) != 1:
+        raise MT5ValidationError(
+            "RECONCILIATION_IDENTITY_MISMATCH",
+            "archives must share one instrument and source symbol",
+        )
+    by_time: dict[datetime, list[tuple[MT5ArchiveReport, HistoryBar]]] = {}
+    for report in reports:
+        for bar in report.bars:
+            by_time.setdefault(bar.open_time, []).append((report, bar))
+    canonical: list[HistoryBar] = []
+    ledger: list[dict[str, Any]] = []
+    overlaps = 0
+    identical_overlaps = 0
+    ohlc_conflicts = 0
+    nonprice_conflicts = 0
+    quarantined = 0
+    accepted_observations: list[dict[str, Any]] = []
+    exact_sources: dict[str, list[dict[str, Any]]] = {}
+    for open_time in sorted(by_time):
+        observations = by_time[open_time]
+        if len(observations) == 1:
+            canonical.append(observations[0][1])
+            continue
+        overlaps += 1
+        first = observations[0][1]
+        price_equal = all(
+            bar.open == first.open
+            and bar.high == first.high
+            and bar.low == first.low
+            and bar.close == first.close
+            for _, bar in observations[1:]
+        )
+        nonprice_equal = all(
+            _nonprice_signature(bar) == _nonprice_signature(first)
+            for _, bar in observations[1:]
+        )
+        if price_equal and nonprice_equal:
+            identical_overlaps += 1
+            canonical.append(first)
+            exact_sources[_iso(open_time)] = [
+                {
+                    "source_identity": report.source_identity,
+                    "source_file": report.source_file,
+                    "file_sha256": report.file_sha256,
+                }
+                for report, _ in observations
+            ]
+            continue
+        classification = "OHLC_CONFLICT" if not price_equal else "NON_PRICE_CONFLICT"
+        if classification == "OHLC_CONFLICT":
+            ohlc_conflicts += 1
+        else:
+            nonprice_conflicts += 1
+        quarantined += 1
+        ledger.append(
+            {
+                "open_time_utc": _iso(open_time),
+                "classification": classification,
+                "policy": policy,
+                "quarantined": True,
+                "observations": [
+                    _observation_payload(report, bar) for report, bar in observations
+                ],
+            }
+        )
+    bars_tuple = tuple(canonical)
+    digest = _normalized_rows_digest(bars_tuple)
+    summary = {
+        "contract": "BA601_MT5_RECONCILIATION_V1",
+        "policy": policy,
+        "provider_id": MT5_PROVIDER_ID,
+        "instrument_id": next(iter(instruments)),
+        "source_symbol": reports[0].source_symbol,
+        "sources": [
+            {
+                "source_identity": report.source_identity,
+                "source_file": report.source_file,
+                "file_sha256": report.file_sha256,
+                "normalized_dataset_sha256": report.normalized_dataset_sha256,
+                "rows": report.total_rows,
+                "accepted_unique": report.accepted_rows,
+                "first_utc": report.first_utc,
+                "last_utc": report.last_utc,
+                "broker_clock": report.broker_clock,
+                "broker_clock_provenance": report.broker_clock_provenance,
+                "broker_clock_confirmed": report.broker_clock_confirmed,
+                "broker_clock_verified": report.broker_clock_verified,
+            }
+            for report in reports
+        ],
+        "rows": {
+            "sum_input_rows": sum(report.total_rows for report in reports),
+            "unique_raw_timestamps": len(by_time),
+            "overlapping_timestamps": overlaps,
+            "exact_identical_overlaps_deduplicated": identical_overlaps,
+            "ohlc_conflicts": ohlc_conflicts,
+            "non_price_conflicts": nonprice_conflicts,
+            "quarantined_conflicts": quarantined,
+            "canonical_bars": len(bars_tuple),
+        },
+        "conflict_ledger": {
+            "entries": len(ledger),
+            "quarantined": quarantined,
+            "timestamp_policy": "no archive wins; conflicting timestamp removed from canonical price series",
+        },
+        "canonical_dataset_sha256": digest,
+        "exact_overlap_sources": exact_sources,
+        "first_utc": _iso(bars_tuple[0].open_time) if bars_tuple else None,
+        "last_utc": _iso(bars_tuple[-1].open_time) if bars_tuple else None,
+    }
+    return ReconciliationResult(
+        bars=bars_tuple,
+        conflict_ledger=tuple(ledger),
+        summary=summary,
+        canonical_dataset_sha256=digest,
     )
 
 

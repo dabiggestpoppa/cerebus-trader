@@ -35,6 +35,7 @@ from app.forge.service.gold_calendar import (
     H1_DELTA,
     NY,
     asian_session_date_for_bar,
+    expected_asian_session_m5_slots,
     expected_asian_session_slots,
     expected_h1_slots,
     expected_h1_slots_ny,
@@ -70,6 +71,7 @@ L1_T3_MAX = Decimal("95.0")
 L1_REL_LOOKBACK = 20
 L1_REL_UNDER_MAX = Decimal("0.75")
 L1_REL_NORMAL_MAX = Decimal("1.25")
+M5_DELTA = timedelta(minutes=5)
 
 L2_T1_MAX = Decimal("18.13")
 L2_T2_MAX = Decimal("51.70")
@@ -102,7 +104,7 @@ GOLD_MODEL_CARD = {
 }
 
 GOLD_CALCULATION_REQUIREMENTS: dict[str, Any] = {
-    "evaluation_basis": "Completed H1 bars in the America/New_York clock; no intrabar refinement.",
+    "evaluation_basis": "Completed H1 bars in the America/New_York clock drive L2/L3 and the L1 structural interface; completed verified M5 bars refine the L1 19:00-03:00 NY Asian range and its final 02:55 candle without manufacturing M1.",
     "h1_sufficient": [
         "L1 Asian session range, 32/58/95 absolute tiers, 20-session median relative state and extension levels",
         "L1 setup/action/invalidation text computed from the daily/Asian range state",
@@ -111,10 +113,15 @@ GOLD_CALCULATION_REQUIREMENTS: dict[str, Any] = {
         "L3 H1 acceptance counters beyond 68/80/100/120/132 and the promoted 68/80/120/132 states",
         "L3 Seed Break / Seed Reload / M3 continuation trigger detection from completed H1 closes/high-low ranges",
     ],
+    "m5_supported_when_verified": [
+        "L1 Asian session range 19:00-03:00 America/New_York from completed M5 observations",
+        "L1 final M5 candle opening at 02:55 America/New_York and session completeness over expected M5 slots",
+        "M5 evidence availability and latest completed M5 candle at the cutoff",
+        "Propagation of quarantined M5 timestamp gaps into L1 session completeness and aggregated H1/H4/D1 buckets",
+    ],
     "m5_required_not_evaluated": [
-        "L1 M5 re-entry confirmation ('M5 RE-ENTRY' action) and intrabar rejection of Asian extensions",
-        "Exact M5 Asian-session high/low refinement (H1 high/low only here)",
-        "Quarter-zone operator entry confirmation (requires 5-minute close outside zone and local confirmation)",
+        "L1 'M5 RE-ENTRY' confirmation predicate: frozen Pine names the action but gives no numerical M5 predicate, so H1 structure is never reported as M5 confirmation and entry eligibility stays NOT_ELIGIBLE",
+        "Quarter-zone operator entry confirmation (requires a canonical quarter mapping and 5-minute close rule; mapping is not materialised)",
         "Any intrabar touch/rejection sequence used by a manual operator",
     ],
     "not_computed": [
@@ -125,8 +132,9 @@ GOLD_CALCULATION_REQUIREMENTS: dict[str, Any] = {
 }
 
 _LIMITATIONS: tuple[str, ...] = (
-    "Calculations use one recorded provider's completed H1 bars only; no intrabar M5 refinement and no live feed.",
-    "M5-required entry confirmations are documented but not evaluated from H1 data.",
+    "Calculations use one recorded provider's completed bars; completed M5 bars refine L1 Asian range and final candle when present, otherwise L1 stays H1-based; no live feed.",
+    "The frozen Pine 'M5 RE-ENTRY' label has no numerical M5 confirmation predicate; H1 rekey recognition is structural only and never implies M5 confirmation or entry eligibility.",
+    "Quarter-zone mapping and ladder are not canonically materialised; no quarter-zone entry price is emitted.",
     "Quarter zone ladder and quarter mapping are not canonically materialised; no quarter-zone entry price is emitted.",
     "Completion statistics are research context, not trade probabilities.",
     "Monday London Range is unavailable (canonical gap GAP-2); the Gold Monday Range is never substituted for it.",
@@ -166,10 +174,11 @@ class GoldBar:
     high: Decimal
     low: Decimal
     close: Decimal
+    duration: timedelta = H1_DELTA
 
     @property
     def close_time(self) -> datetime:
-        return self.open_time + H1_DELTA
+        return self.open_time + self.duration
 
 
 def _median(values: Sequence[Decimal]) -> Decimal | None:
@@ -186,7 +195,9 @@ def _level_ext(edge: Decimal, m1_range: Decimal, direction: int, mult: str) -> D
     return edge + Decimal(direction) * m1_range * Decimal(mult)
 
 
-def _parse_bars(records: Sequence[Any]) -> list[GoldBar]:
+def _parse_bars(
+    records: Sequence[Any], *, duration: timedelta = H1_DELTA
+) -> list[GoldBar]:
     bars: list[GoldBar] = []
     for record in records:
         if isinstance(record, GoldBar):
@@ -214,6 +225,7 @@ def _parse_bars(records: Sequence[Any]) -> list[GoldBar]:
                 high=_d(_get("high_price", "high")),
                 low=_d(_get("low_price", "low")),
                 close=_d(_get("close_price", "close")),
+                duration=duration,
             )
         )
     bars.sort(key=lambda bar: bar.open_time)
@@ -327,8 +339,15 @@ def compute_gold_structure(
     cutoff: datetime | None = None,
     available_providers: Sequence[str] = (),
     replay_cursor: dict[str, Any] | None = None,
+    m5_records: Sequence[Any] = (), 
 ) -> dict[str, Any]:
-    """Compute the supported Gold L1/L2/L3 structural state from H1 bars."""
+    """Compute the supported Gold L1/L2/L3 structural state from H1 bars.
+
+    Completed H1 bars drive L2/L3 and the L1 structural interface.  When
+    verified completed M5 records for the same provider are supplied, L1
+    Asian ranges use the canonical 19:00-03:00 NY M5 session and its final
+    M5 candle (02:55 NY open); H1-only providers retain their H1 L1 path.
+    """
 
     if timeframe != "H1":
         return _unavailable_payload(
@@ -381,6 +400,17 @@ def compute_gold_structure(
         cutoff_dt = datetime.now(UTC)
 
     bars = [bar for bar in all_bars if bar.close_time <= cutoff_dt]
+    m5_input: list[Any] = []
+    for record in m5_records:
+        rec_provider = str(
+            getattr(record, "provider_id", "") or getattr(record, "provider", "")
+            or (record.get("provider_id") or record.get("provider") if isinstance(record, dict) else "")
+        )
+        if provider is not None and rec_provider and rec_provider != provider:
+            continue
+        m5_input.append(record)
+    m5_all_bars = _parse_bars(m5_input, duration=M5_DELTA) if m5_input else []
+    m5_bars = [bar for bar in m5_all_bars if bar.close_time <= cutoff_dt]
     if not all_bars:
         return _unavailable_payload(
             instrument_id=instrument_id,
@@ -456,6 +486,19 @@ def compute_gold_structure(
     seed_break_triggered = False
     seed_reload_visited = False
     seed_reload_triggered = False
+    seed_reload_invalidated = False
+    seed_break_invalidated = False
+    seed_dates: set[date] = set()
+    seed_last_bar: GoldBar | None = None
+    seed_break_bar_open: datetime | None = None
+    seed_revisit_bar_open: datetime | None = None
+    seed_established_event: dict[str, Any] | None = None
+    seed_break_event: dict[str, Any] | None = None
+    seed_revisit_event: dict[str, Any] | None = None
+    seed_recovery_event: dict[str, Any] | None = None
+    seed_completion_event: dict[str, Any] | None = None
+    seed_reload_invalidation_event: dict[str, Any] | None = None
+    seed_break_invalidation_event: dict[str, Any] | None = None
     m3_continuation_triggered = False
     last_ny_date: date | None = None
     prev_close: Decimal | None = None
@@ -617,6 +660,19 @@ def compute_gold_structure(
             seed_break_triggered = False
             seed_reload_visited = False
             seed_reload_triggered = False
+            seed_reload_invalidated = False
+            seed_break_invalidated = False
+            seed_dates = set()
+            seed_last_bar = None
+            seed_break_bar_open = None
+            seed_revisit_bar_open = None
+            seed_established_event = None
+            seed_break_event = None
+            seed_revisit_event = None
+            seed_recovery_event = None
+            seed_completion_event = None
+            seed_reload_invalidation_event = None
+            seed_break_invalidation_event = None
             m3_continuation_triggered = False
             last_ny_date = None
             prev_month_pos = None
@@ -630,12 +686,34 @@ def compute_gold_structure(
                 m1_open = bar.open
             if q_trade_day == 2:
                 d2_open = bar.open
+            if 1 <= q_trade_day <= 3:
+                seed_dates.add(ny_date)
             if q_trade_day == 4 and not seed_locked and seed_high is not None and seed_low is not None:
                 seed_range = seed_high - seed_low
                 seed_dir = 1 if (seed_close is not None and seed_open is not None and seed_close >= seed_open) else -1
                 seed_locked = True
                 expected = expected_quarter_seed_slots(ny.year, quarter_num)
                 seed_complete_at_lock = _completeness(expected, seen_slots)["complete"]
+                seed_established_event = (
+                    {
+                        "event": "SEED_ESTABLISHED",
+                        "timestamp": _iso(seed_last_bar.close_time) if seed_last_bar is not None else _iso(bar.open_time),
+                        "candle_open": _iso(seed_last_bar.open_time) if seed_last_bar is not None else None,
+                        "candle_close": _iso(seed_last_bar.close_time) if seed_last_bar is not None else None,
+                        "evidence": {
+                            "seed_dates": sorted(day.isoformat() for day in seed_dates),
+                            "high": _fmt(seed_high),
+                            "low": _fmt(seed_low),
+                            "range": _fmt(seed_range),
+                            "open": _fmt(seed_open),
+                            "close": _fmt(seed_close),
+                            "direction": "BULL" if seed_dir == 1 else "BEAR",
+                            "directional_edge": _fmt(seed_high if seed_dir == 1 else seed_low),
+                        },
+                    }
+                    if seed_complete_at_lock
+                    else None
+                )
             if q_trade_day == 12 and not quarter_prior_locked and d2_open is not None and prev_close is not None:
                 quarter_prior_dir = 1 if prev_close >= d2_open else -1
                 quarter_prior_locked = True
@@ -648,10 +726,11 @@ def compute_gold_structure(
         if month_pos == 1:
             m1_high_work = bar.high if m1_high_work is None else max(m1_high_work, bar.high)
             m1_low_work = bar.low if m1_low_work is None else min(m1_low_work, bar.low)
-            if 1 <= q_trade_day <= 3:
+            if 1 <= q_trade_day <= 3 and ny_date in seed_dates:
                 seed_high = bar.high if seed_high is None else max(seed_high, bar.high)
                 seed_low = bar.low if seed_low is None else min(seed_low, bar.low)
                 seed_close = bar.close
+                seed_last_bar = bar
 
         if (
             month_pos == 2
@@ -689,34 +768,125 @@ def compute_gold_structure(
             seed_x25 = seed_dir_edge + Decimal(seed_dir) * seed_range * Decimal("0.25")
             seed_x50 = seed_dir_edge + Decimal(seed_dir) * seed_range * Decimal("0.50")
 
-        # Seed break / reload (month 1, completed H1 closes = prev_close).
-        # Gated on a complete D1-D3 seed window.
-        if (
-            seed_locked
-            and seed_complete_at_lock
-            and month_pos == 1
-            and prev_close is not None
-        ):
+        # Seed events are evaluated chronologically on completed H1 bars.
+        # The break close, revisit range and recovery close each carry their
+        # own candle.  An earlier close (including the break close) can never
+        # satisfy a later revisit's recovery requirement.
+        if seed_locked and seed_complete_at_lock and month_pos == 1:
             if not seed_break_triggered and seed_dir_edge is not None:
-                if (seed_dir == 1 and prev_close > seed_dir_edge) or (
-                    seed_dir == -1 and prev_close < seed_dir_edge
-                ):
+                broke = (seed_dir == 1 and bar.close > seed_dir_edge) or (
+                    seed_dir == -1 and bar.close < seed_dir_edge
+                )
+                if broke:
                     seed_break_triggered = True
+                    seed_break_bar_open = bar.open_time
+                    seed_break_event = {
+                        "event": "DIRECTIONAL_BREAK",
+                        "timestamp": _iso(bar.close_time),
+                        "candle_open": _iso(bar.open_time),
+                        "candle_close": _iso(bar.close_time),
+                        "evidence": {
+                            "close": _fmt(bar.close),
+                            "directional_edge": _fmt(seed_dir_edge),
+                            "direction": "BULL" if seed_dir == 1 else "BEAR",
+                        },
+                    }
             if (
                 seed_break_triggered
                 and not seed_reload_triggered
+                and not seed_reload_invalidated
                 and seed25 is not None
                 and seed50 is not None
+                and seed68 is not None
+                and seed_break_bar_open is not None
+                and bar.open_time > seed_break_bar_open
             ):
                 if seed_dir == 1:
                     visited = bar.low <= seed25 and bar.high >= seed50
                 else:
                     visited = bar.high >= seed25 and bar.low <= seed50
-                seed_reload_visited = seed_reload_visited or visited
+                if visited and not seed_reload_visited:
+                    seed_reload_visited = True
+                    seed_revisit_bar_open = bar.open_time
+                    seed_revisit_event = {
+                        "event": "RELOAD_REVISIT",
+                        "timestamp": _iso(bar.close_time),
+                        "candle_open": _iso(bar.open_time),
+                        "candle_close": _iso(bar.close_time),
+                        "evidence": {
+                            "high": _fmt(bar.high),
+                            "low": _fmt(bar.low),
+                            "close": _fmt(bar.close),
+                            "zone_low": _fmt(min(seed25, seed50)),
+                            "zone_high": _fmt(max(seed25, seed50)),
+                            "qualifying_revisit": True,
+                        },
+                    }
                 if seed_reload_visited:
-                    recovered25 = prev_close > seed25 if seed_dir == 1 else prev_close < seed25
-                    if recovered25:
+                    invalidated = (
+                        bar.close < seed68 if seed_dir == 1 else bar.close > seed68
+                    )
+                    recovered25 = (
+                        bar.close > seed25 if seed_dir == 1 else bar.close < seed25
+                    )
+                    if invalidated:
+                        seed_reload_invalidated = True
+                        seed_reload_invalidation_event = {
+                            "event": "RELOAD_INVALIDATED",
+                            "timestamp": _iso(bar.close_time),
+                            "candle_open": _iso(bar.open_time),
+                            "candle_close": _iso(bar.close_time),
+                            "evidence": {
+                                "close": _fmt(bar.close),
+                                "invalidation_68": _fmt(seed68),
+                                "direction": "BULL" if seed_dir == 1 else "BEAR",
+                            },
+                        }
+                    elif recovered25:
                         seed_reload_triggered = True
+                        same_bar = bool(
+                            seed_revisit_bar_open is not None
+                            and bar.open_time == seed_revisit_bar_open
+                        )
+                        seed_recovery_event = {
+                            "event": "RELOAD_RECOVERY",
+                            "timestamp": _iso(bar.close_time),
+                            "candle_open": _iso(bar.open_time),
+                            "candle_close": _iso(bar.close_time),
+                            "evidence": {
+                                "close": _fmt(bar.close),
+                                "recovery_25": _fmt(seed25),
+                                "direction": "BULL" if seed_dir == 1 else "BEAR",
+                                "same_bar_as_revisit": same_bar,
+                            },
+                        }
+                        seed_completion_event = {
+                            "event": "RELOAD_COMPLETED",
+                            "timestamp": _iso(bar.close_time),
+                            "candle_open": _iso(bar.open_time),
+                            "candle_close": _iso(bar.close_time),
+                            "evidence": {
+                                "close": _fmt(bar.close),
+                                "recovery_25": _fmt(seed25),
+                                "same_bar_as_revisit": same_bar,
+                            },
+                        }
+                elif not seed_break_invalidated and (
+                    (seed_dir == 1 and bar.close < seed50)
+                    or (seed_dir == -1 and bar.close > seed50)
+                ):
+                    seed_break_invalidated = True
+                    seed_break_invalidation_event = {
+                        "event": "BREAK_INVALIDATED",
+                        "timestamp": _iso(bar.close_time),
+                        "candle_open": _iso(bar.open_time),
+                        "candle_close": _iso(bar.close_time),
+                        "evidence": {
+                            "close": _fmt(bar.close),
+                            "invalidation_50": _fmt(seed50),
+                            "direction": "BULL" if seed_dir == 1 else "BEAR",
+                        },
+                    }
 
         # M3 continuation (completed H1 close beyond full-M1 edge).
         if (
@@ -772,6 +942,89 @@ def compute_gold_structure(
                 "expected_slots": len(expected),
                 "observed_completeness": observed,
             }
+
+    # -- M5 L1 refinement (only when completed verified M5 bars exist) ----
+    l1_source_timeframe = "H1"
+    m5_l1_sessions: list[dict[str, Any]] = []
+    m5_l1_building: dict[str, Any] | None = None
+    m5_l1_used = False
+    if m5_bars:
+        grouped: dict[date, dict[str, Any]] = {}
+        for mbar in m5_bars:
+            if not in_asian_session(mbar.open_time):
+                continue
+            sdate = asian_session_date_for_bar(mbar.open_time)
+            if sdate is None:
+                continue
+            entry = grouped.setdefault(
+                sdate, {"high": None, "low": None, "slots": {}}
+            )
+            entry["high"] = mbar.high if entry["high"] is None else max(entry["high"], mbar.high)
+            entry["low"] = mbar.low if entry["low"] is None else min(entry["low"], mbar.low)
+            entry["slots"][mbar.open_time] = mbar
+        locked_m5: list[dict[str, Any]] = []
+        for sdate in sorted(grouped):
+            entry = grouped[sdate]
+            expected_m5 = expected_asian_session_m5_slots(sdate)
+            comp_m5 = _completeness(expected_m5, set(entry["slots"]))
+            final_open = max(expected_m5) if expected_m5 else None
+            final_bar = entry["slots"].get(final_open) if final_open is not None else None
+            session_end = (expected_m5[-1] + M5_DELTA) if expected_m5 else None
+            base = {
+                "session_date": sdate,
+                "high": entry["high"],
+                "low": entry["low"],
+                "size": entry["high"] - entry["low"],
+                "complete": comp_m5["complete"],
+                "completeness": comp_m5,
+                "source": "M5",
+                "expected_slots": len(expected_m5),
+                "final_candle_expected_open": _iso(final_open) if final_open else None,
+                "final_candle_expected_open_ny": final_open.astimezone(NY).strftime("%H:%M") if final_open else None,
+                "final_candle_present": final_bar is not None,
+                "final_candle": {
+                    "open_time": _iso(final_bar.open_time),
+                    "close_time": _iso(final_bar.close_time),
+                    "open_time_ny": final_bar.open_time.astimezone(NY).isoformat(),
+                    "open": _fmt(final_bar.open),
+                    "high": _fmt(final_bar.high),
+                    "low": _fmt(final_bar.low),
+                    "close": _fmt(final_bar.close),
+                } if final_bar is not None else None,
+            }
+            if session_end is not None and cutoff_dt < session_end:
+                m5_l1_building = {
+                    **base,
+                    "status": "BUILDING",
+                    "observed_slots": len(entry["slots"]),
+                    "observed_completeness": comp_m5,
+                }
+            else:
+                locked_m5.append(base)
+        if locked_m5:
+            asian_locked = locked_m5
+            last_locked_asian = locked_m5[-1]
+            m5_l1_sessions = locked_m5
+            m5_l1_used = True
+            l1_source_timeframe = "M5"
+            building_asian = m5_l1_building
+        elif m5_l1_building is not None:
+            building_asian = m5_l1_building
+            l1_source_timeframe = "M5"
+            m5_l1_used = True
+
+    def m5_bar_payload(bar: GoldBar | None) -> dict[str, Any] | None:
+        if bar is None:
+            return None
+        return {
+            "open_time": _iso(bar.open_time),
+            "close_time": _iso(bar.close_time),
+            "open_time_ny": bar.open_time.astimezone(NY).isoformat(),
+            "open": _fmt(bar.open),
+            "high": _fmt(bar.high),
+            "low": _fmt(bar.low),
+            "close": _fmt(bar.close),
+        }
 
     levels: list[dict[str, Any]] = []
 
@@ -934,13 +1187,22 @@ def compute_gold_structure(
             l1_reason = "ASIAN_SESSION_IN_PROGRESS"
         elif not l1_complete:
             l1_status = "INCOMPLETE"
-            l1_reason = "ASIAN_SESSION_MISSING_BARS"
+            l1_reason = (
+                "ASIAN_SESSION_M5_INCOMPLETE"
+                if l1_source_timeframe == "M5"
+                else "ASIAN_SESSION_MISSING_BARS"
+            )
             missing_required_windows.append(
                 {
                     "layer": "L1",
-                    "window": f"Asian session {session_date.isoformat()}",
+                    "window": (
+                        f"Asian M5 session {session_date.isoformat()}"
+                        if l1_source_timeframe == "M5"
+                        else f"Asian session {session_date.isoformat()}"
+                    ),
                     "missing_slots": l1_completeness["missing_slots"],
                     "missing_slot_samples": l1_completeness["missing_slot_samples"],
+                    "source_timeframe": l1_source_timeframe,
                 }
             )
         elif not relative_lookback_complete:
@@ -962,6 +1224,89 @@ def compute_gold_structure(
                 }
             )
 
+        # Defect A: keep the H1 structural pattern separate from the M5
+        # confirmation requirement, observed evidence and entry eligibility.
+        l1_structural_rekey = bool(l1_complete and "REKEY" in setup)
+        required_confirmation_tf = (
+            "M5"
+            if action == "M5 RE-ENTRY" or "REKEY" in setup
+            else ("H1" if l1_complete else None)
+        )
+        m5_observations_after_pattern = [
+            b for b in m5_bars if b.open_time >= last.close_time
+        ]
+        if required_confirmation_tf == "M5":
+            confirmation_status = "NOT_OBSERVED"
+            confirmation_observed = False
+            confirmation_reason = (
+                "M5_CONFIRMATION_PREDICATE_UNSPECIFIED_IN_FROZEN_SOURCE_NOT_CONFIRMED"
+                if m5_bars
+                else "NO_VERIFIED_M5_OBSERVATIONS_FOR_CUTOFF"
+            )
+        elif required_confirmation_tf == "H1" and l1_status == "LOCKED":
+            confirmation_status = "OBSERVED"
+            confirmation_observed = True
+            confirmation_reason = "H1_STRUCTURAL_INTERFACE_ONLY_NOT_A_TRADE_INSTRUCTION"
+        else:
+            confirmation_status = "NOT_OBSERVED"
+            confirmation_observed = False
+            confirmation_reason = "L1_NOT_LOCKED"
+        if required_confirmation_tf == "M5":
+            entry_eligibility = "NOT_ELIGIBLE"
+            entry_eligibility_reason = "M5_CONFIRMATION_REQUIRED_NOT_OBSERVED"
+        elif l1_status == "LOCKED":
+            entry_eligibility = "NOT_ELIGIBLE"
+            entry_eligibility_reason = "FROZEN_INTERFACE_NOT_TRADE_INSTRUCTION"
+        else:
+            entry_eligibility = "NOT_ELIGIBLE"
+            entry_eligibility_reason = "L1_NOT_LOCKED"
+        l1_concepts = {
+            "structural_setup_recognition": {
+                "recognized": bool(l1_complete and setup not in ("WAIT FOR ASIAN LOCK", "INCOMPLETE DATA — WAIT FOR COMPLETE ASIAN SESSION")),
+                "setup": setup,
+                "action": action,
+                "pattern_candle": {
+                    "open_time": _iso(last.open_time),
+                    "close_time": _iso(last.close_time),
+                    "open": _fmt(last.open),
+                    "high": _fmt(last.high),
+                    "low": _fmt(last.low),
+                    "close": _fmt(last.close),
+                },
+            },
+            "structural_rekey_status": (
+                "STRUCTURAL_CONFIRMED"
+                if l1_structural_rekey
+                else ("NOT_ACTIVE" if l1_complete else "INCOMPLETE")
+            ),
+            "required_confirmation_timeframe": required_confirmation_tf,
+            "observed_confirmation_evidence": {
+                "status": confirmation_status,
+                "observed": confirmation_observed,
+                "reason": confirmation_reason,
+                "required_timeframe": required_confirmation_tf,
+                "rule_status": (
+                    "M5_REENTRY_PREDICATE_UNSPECIFIED_IN_FROZEN_SOURCE"
+                    if required_confirmation_tf == "M5"
+                    else "H1_CLOSE_PATTERN"
+                ),
+                "rule_note": (
+                    "Frozen Pine names 'M5 RE-ENTRY' but gives no numerical M5 confirmation predicate; H1 structure is never treated as M5 confirmation."
+                    if required_confirmation_tf == "M5"
+                    else "H1 structural evaluation only; never a trade instruction."
+                ),
+                "m5_available": bool(m5_bars),
+                "m5_observations_after_pattern": len(m5_observations_after_pattern),
+                "latest_completed_m5_before_cutoff": m5_bar_payload(m5_bars[-1] if m5_bars else None),
+            },
+            "entry_eligibility": entry_eligibility,
+            "entry_eligibility_reason": entry_eligibility_reason,
+            "invalidation": {
+                "price": _fmt(invalidation),
+                "status": "DEFINED" if invalidation is not None else "NONE",
+                "timeframe": required_confirmation_tf,
+            },
+        }
         l1 = {
             "status": l1_status,
             "reason": l1_reason,
@@ -1001,6 +1346,35 @@ def compute_gold_structure(
             "target": _fmt(target),
             "invalidation": _fmt(invalidation),
             "m5_required_for_action": action == "M5 RE-ENTRY",
+            "source_timeframe": l1_source_timeframe,
+            "final_m5_candle": (
+                asian_display.get("final_candle")
+                if l1_source_timeframe == "M5" and asian_display is not None
+                else None
+            ),
+            "m5_refinement": {
+                "available": bool(m5_bars) and l1_source_timeframe == "M5",
+                "source_timeframe": l1_source_timeframe,
+                "asian_session_window": "19:00-03:00 America/New_York",
+                "final_candle_expected_open": (
+                    asian_display.get("final_candle_expected_open")
+                    if l1_source_timeframe == "M5" and asian_display is not None
+                    else None
+                ),
+                "final_candle_expected_open_ny": (
+                    asian_display.get("final_candle_expected_open_ny")
+                    if l1_source_timeframe == "M5" and asian_display is not None
+                    else None
+                ),
+                "final_candle_present": bool(
+                    l1_source_timeframe == "M5"
+                    and asian_display is not None
+                    and asian_display.get("final_candle_present")
+                ),
+                "session_expected_slots": l1_completeness["expected_slots"],
+                "session_present_slots": l1_completeness["present_slots"],
+            },
+            "concepts": l1_concepts,
             "building_session": (
                 {
                     "session_date": building_asian["session_date"].isoformat(),
@@ -1055,6 +1429,38 @@ def compute_gold_structure(
             ),
             "setup": "WAIT FOR ASIAN LOCK",
             "action": "WAIT",
+            "source_timeframe": l1_source_timeframe,
+            "final_m5_candle": None,
+            "m5_refinement": {
+                "available": bool(m5_bars) and l1_source_timeframe == "M5",
+                "source_timeframe": l1_source_timeframe,
+                "final_candle_expected_open": None,
+                "final_candle_expected_open_ny": None,
+                "final_candle_present": False,
+            },
+            "concepts": {
+                "structural_setup_recognition": {
+                    "recognized": False,
+                    "setup": "WAIT FOR ASIAN LOCK",
+                    "action": "WAIT",
+                    "pattern_candle": None,
+                },
+                "structural_rekey_status": "NOT_ACTIVE" if l1_source_timeframe else "INCOMPLETE",
+                "required_confirmation_timeframe": None,
+                "observed_confirmation_evidence": {
+                    "status": "NOT_OBSERVED",
+                    "observed": False,
+                    "reason": "NO_LOCKED_ASIAN_SESSION",
+                    "required_timeframe": None,
+                    "rule_status": "NOT_APPLICABLE",
+                    "m5_available": bool(m5_bars),
+                    "m5_observations_after_pattern": 0,
+                    "latest_completed_m5_before_cutoff": m5_bar_payload(m5_bars[-1] if m5_bars else None),
+                },
+                "entry_eligibility": "NOT_ELIGIBLE",
+                "entry_eligibility_reason": "NO_LOCKED_ASIAN_SESSION",
+                "invalidation": {"price": None, "status": "NONE", "timeframe": None},
+            },
             "research_status": "FROZEN_INTERFACE_TIERS",
         }
 
@@ -1101,6 +1507,11 @@ def compute_gold_structure(
         else:
             status = "INCOMPLETE"
             locked = False
+        final_open = max(expected) if expected else None
+        final_bar = next(
+            (bar for bar in entry["bars"] if final_open is not None and bar.open_time == final_open),
+            None,
+        )
         return {
             "week_key": week_key,
             "status": status,
@@ -1112,6 +1523,20 @@ def compute_gold_structure(
             "completeness": comp,
             "observed_mr_slots": len(present_mr),
             "expected_mr_slots": len(expected),
+            "final_expected_open": final_open,
+            "final_candle": (
+                {
+                    "open_time": _iso(final_bar.open_time),
+                    "close_time": _iso(final_bar.close_time),
+                    "open_time_ny": final_bar.open_time.astimezone(NY).isoformat(),
+                    "open": _fmt(final_bar.open),
+                    "high": _fmt(final_bar.high),
+                    "low": _fmt(final_bar.low),
+                    "close": _fmt(final_bar.close),
+                }
+                if final_bar is not None
+                else None
+            ),
         }
 
     current_mr = week_mr_record(cur_week_key, True)
@@ -1441,6 +1866,13 @@ def compute_gold_structure(
         "completeness": current_mr["completeness"],
         "observed_mr_slots": current_mr["observed_mr_slots"],
         "expected_mr_slots": current_mr["expected_mr_slots"],
+        "final_expected_open": _iso(current_mr["final_expected_open"]) if current_mr["final_expected_open"] else None,
+        "final_expected_open_ny": current_mr["final_expected_open"].astimezone(NY).strftime("%H:%M") if current_mr["final_expected_open"] else None,
+        "final_candle": current_mr["final_candle"],
+        "established_by": {
+            "rule": "lock on completed H1 candle closing at Monday 17:00 America/New_York",
+            "final_candle": current_mr["final_candle"],
+        },
     }
     l2 = {
         "status": l2_status,
@@ -1792,11 +2224,19 @@ def compute_gold_structure(
 
     # Rekey assessment from frozen states only (no new thresholds).
     l1_setup_text = str(l1.get("setup") or "")
-    l1_rekey_confirmed = l1.get("status") == "LOCKED" and "REKEY" in l1_setup_text
-    if l1_rekey_confirmed:
+    l1_concepts_view = l1.get("concepts") or {}
+    l1_rekey_structural = bool(
+        l1.get("status") == "LOCKED"
+        and "REKEY" in l1_setup_text
+        and l1_concepts_view.get("structural_rekey_status") == "STRUCTURAL_CONFIRMED"
+    )
+    if l1_rekey_structural:
         rekey = {
-            "state": "CONFIRMED",
-            "basis": [f"L1 setup is {l1_setup_text} (frozen Pine setup interface; not a trade signal)"],
+            "state": "DEVELOPING",
+            "basis": [
+                f"L1 H1 structure recognized {l1_setup_text}; this is structural recognition only and not M5 confirmation",
+                "Required confirmation timeframe is M5; observed confirmation evidence is not sufficient and entry eligibility is NOT_ELIGIBLE",
+            ],
             "source_state": "L1",
         }
     elif seed_complete and seed_reload_triggered:
@@ -1884,6 +2324,85 @@ def compute_gold_structure(
         l3_status = "BUILDING"
         l3_reason = "BUILDING_QUARTER"
 
+    def _decorate_rekey(entry: dict[str, Any]) -> dict[str, Any]:
+        out = dict(entry)
+        source = str(entry.get("source_state") or "NONE")
+        if source == "L1":
+            evidence = dict(l1_concepts_view.get("observed_confirmation_evidence") or {})
+            out.update(
+                {
+                    "structural_state": l1_concepts_view.get("structural_rekey_status"),
+                    "required_confirmation_timeframe": l1_concepts_view.get("required_confirmation_timeframe"),
+                    "confirmation_status": evidence.get("status"),
+                    "confirmation_observed": bool(evidence.get("observed")),
+                    "confirmation_evidence": evidence,
+                    "entry_eligibility": l1_concepts_view.get("entry_eligibility", "NOT_ELIGIBLE"),
+                    "entry_eligibility_reason": l1_concepts_view.get("entry_eligibility_reason"),
+                    "invalidation": l1_concepts_view.get("invalidation"),
+                }
+            )
+        elif source == "L3.SEED_RELOAD":
+            evidence = seed_recovery_event or seed_completion_event
+            out.update(
+                {
+                    "structural_state": "CONFIRMED",
+                    "required_confirmation_timeframe": "H1",
+                    "confirmation_status": "OBSERVED",
+                    "confirmation_observed": True,
+                    "confirmation_evidence": evidence,
+                    "entry_eligibility": "NOT_ELIGIBLE",
+                    "entry_eligibility_reason": "L3_STRUCTURAL_STATE_ONLY_REQUIRES_L1_EXECUTION",
+                    "invalidation": {
+                        "price": _fmt(seed68),
+                        "status": "DEFINED" if seed68 is not None else "NONE",
+                        "rule": "seed 68%",
+                    },
+                }
+            )
+        elif source in ("L3.M1", "L3.SEED_BREAK"):
+            evidence = seed_break_event if source == "L3.SEED_BREAK" else {
+                "event": "M1_H1_CLOSE_PATTERN",
+                "timestamp": _iso(last.close_time),
+                "candle_open": _iso(last.open_time),
+                "candle_close": _iso(last.close_time),
+                "evidence": {"close": _fmt(last.close)},
+            }
+            out.update(
+                {
+                    "structural_state": "DEVELOPING",
+                    "required_confirmation_timeframe": "H1",
+                    "confirmation_status": "NOT_CONFIRMED",
+                    "confirmation_observed": False,
+                    "confirmation_evidence": evidence,
+                    "entry_eligibility": "NOT_ELIGIBLE",
+                    "entry_eligibility_reason": "REKEY_DEVELOPING_NOT_CONFIRMED",
+                    "invalidation": {
+                        "price": _fmt(l3_invalid),
+                        "status": "DEFINED" if l3_invalid is not None else "NONE",
+                        "rule": "frozen setup interface",
+                    },
+                }
+            )
+        else:
+            out.update(
+                {
+                    "structural_state": entry.get("state"),
+                    "required_confirmation_timeframe": None,
+                    "confirmation_status": "NOT_APPLICABLE",
+                    "confirmation_observed": False,
+                    "confirmation_evidence": None,
+                    "entry_eligibility": "NOT_ELIGIBLE",
+                    "entry_eligibility_reason": "NO_CONFIRMED_REKEY_STATE",
+                    "invalidation": {
+                        "price": _fmt(l3_invalid),
+                        "status": "DEFINED" if l3_invalid is not None else "NONE",
+                    },
+                }
+            )
+        return out
+
+    rekey = _decorate_rekey(rekey)
+
     l3: dict[str, Any] = {
         "status": l3_status,
         "reason": l3_reason,
@@ -1914,6 +2433,32 @@ def compute_gold_structure(
             "break_triggered": bool(seed_complete and seed_break_triggered),
             "reload_visited": bool(seed_complete and seed_reload_visited),
             "reload_triggered": bool(seed_complete and seed_reload_triggered),
+            "reload_invalidated": bool(seed_complete and seed_reload_invalidated),
+            "break_invalidated": bool(seed_complete and seed_break_invalidated),
+            "seed_dates": sorted(day.isoformat() for day in seed_dates),
+            "established_event": seed_established_event,
+            "break_event": seed_break_event,
+            "revisit_event": seed_revisit_event,
+            "recovery_event": seed_recovery_event,
+            "completion_event": seed_completion_event,
+            "reload_invalidation_event": seed_reload_invalidation_event,
+            "break_invalidation_event": seed_break_invalidation_event,
+            "events": [
+                event
+                for event in (
+                    seed_established_event,
+                    seed_break_event,
+                    seed_revisit_event,
+                    seed_recovery_event,
+                    seed_completion_event,
+                    seed_break_invalidation_event,
+                    seed_reload_invalidation_event,
+                )
+                if event is not None
+            ],
+            "chronology_policy": (
+                "Each event is evaluated on its completed H1 candle; break, revisit and recovery each carry timestamp and evidence. A recovery close must be on the revisit candle or a later candle; an earlier close (including the break close) can never satisfy recovery."
+            ),
             "completeness": seed_final,
             "required_window": "D1-D3 of quarter first month",
         },
@@ -2048,6 +2593,24 @@ def compute_gold_structure(
             "reason": "CANONICAL_GAP_LONDON_MLR",
             "canonical_gap": "GAP-2",
             "note": "Monday London Range has no canonical bounds in sessions_canonical.json; Gold Monday Range (Sunday 17:00 -> Monday 17:00 NY) is a different object and is never substituted.",
+        },
+        "m5_evidence": {
+            "provider": provider,
+            "available": bool(m5_bars),
+            "bars_completed_by_cutoff": len(m5_bars),
+            "source_timeframe": l1_source_timeframe,
+            "first_completed": m5_bar_payload(m5_bars[0] if m5_bars else None),
+            "last_completed": m5_bar_payload(m5_bars[-1] if m5_bars else None),
+            "final_asian_candle": l1.get("final_m5_candle"),
+            "final_asian_candle_rule": "19:00-03:00 America/New_York session; final M5 candle opens at 02:55 NY and closes at 03:00 NY",
+            "l1_confirmation_status": (l1.get("concepts") or {}).get("observed_confirmation_evidence", {}).get("status"),
+            "l1_confirmation_rule_status": (l1.get("concepts") or {}).get("observed_confirmation_evidence", {}).get("rule_status"),
+            "note": "M5 bars are used only from the selected provider and only after bar close <= cutoff; no M1 candles are manufactured from M5.",
+        },
+        "quarter_zone": {
+            "status": "UNAVAILABLE",
+            "reason": "CANONICAL_QUARTER_MAPPING_UNAVAILABLE",
+            "note": "Canonical quarter-zone mapping is not materialised; no quarter-zone ladder price, entry or completion probability is invented.",
         },
         "sources": list(GOLD_SOURCES),
         "limitations": list(_LIMITATIONS),
@@ -2283,9 +2846,41 @@ class GoldStructureService:
             last_text = _iso(last)
         else:
             last_text = last
+        # Completed M5 bars from the same provider/cutoff refine L1 (Asian
+        # 19:00-03:00 NY range and final 02:55 candle).  A bounded 60-day
+        # window is enough for the 20-session L1 relative lookback.
+        m5_records: tuple[Any, ...] = ()
+        m5_window_start = cutoff - timedelta(days=min(max(1, int(lookback_days)), 60))
+        if selected is not None and hasattr(self._store, "series_window"):
+            try:
+                raw_m5 = self._store.series_window(
+                    self._instrument_id,
+                    "M5",
+                    start=_iso(m5_window_start),
+                    end=_iso(cutoff),
+                    limit=30000,
+                    provider_id=selected,
+                )
+            except Exception:
+                raw_m5 = []
+            completed_m5: list[Any] = []
+            for record in raw_m5:
+                close_raw = getattr(record, "close_time", None)
+                if close_raw is None:
+                    continue
+                close_dt = (
+                    close_raw
+                    if isinstance(close_raw, datetime)
+                    else _parse_datetime(str(close_raw))
+                )
+                if close_dt.astimezone(UTC) <= cutoff:
+                    completed_m5.append(record)
+            m5_records = tuple(completed_m5)
+
         note = (
             f"Recorded {selected or 'unknown'} H1 bars; imported window "
-            f"{first_text} .. {last_text}; cutoff {_iso(cutoff)}."
+            f"{first_text} .. {last_text}; cutoff {_iso(cutoff)}; "
+            f"completed M5 bars in 60-day refinement window: {len(m5_records)}."
             if records
             else None
         )
@@ -2298,4 +2893,5 @@ class GoldStructureService:
             cutoff=cutoff,
             available_providers=providers,
             replay_cursor=cursor,
+            m5_records=m5_records,
         )

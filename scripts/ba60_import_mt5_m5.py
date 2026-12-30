@@ -48,8 +48,11 @@ from app.forge.service.gold_history import (  # noqa: E402
     AggregationError,
     HistoryBar,
     MT5ValidationError,
+    BrokerClock,
     aggregate_m5,
     build_coverage_manifest,
+    parse_broker_clock,
+    reconcile_mt5_reports,
     validate_mt5_csv_file,
 )
 from app.forge.service.model_materialization import XAU_QUALITY_POLICY  # noqa: E402
@@ -149,12 +152,18 @@ def _records_for_series(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--csv", required=True)
+    parser.add_argument("--csv", required=True, action="append", dest="csv_files", help="MT5 M5 CSV archive (repeat for multi-archive reconciliation)")
     parser.add_argument(
         "--broker-timezone",
         required=True,
-        help="Broker server clock for naive MT5 timestamps (IANA zone or UTC+3)",
+        help="Broker server clock for naive MT5 timestamps (IANA zone, UTC+3 or America/New_York+07:00)",
     )
+    parser.add_argument(
+        "--broker-confirmed",
+        action="store_true",
+        help="Mark the clock convention as broker-confirmed provenance instead of inferred/declared",
+    )
+    parser.add_argument("--conflict-ledger", default=None, help="Write the reconciliation conflict ledger JSON outside Git")
     parser.add_argument("--source-identity", required=True)
     parser.add_argument("--source-symbol", default=MT5_SOURCE_SYMBOL)
     parser.add_argument("--instrument", default="XAUUSD")
@@ -185,13 +194,26 @@ def main(argv: list[str] | None = None) -> int:
         "M1_FROM_M5_FORBIDDEN": True,
     }
     try:
-        report = validate_mt5_csv_file(
-            args.csv,
-            broker_clock=args.broker_timezone,
-            source_identity=args.source_identity,
-            source_symbol=args.source_symbol,
-            instrument_id=args.instrument,
+        clock = parse_broker_clock(
+            args.broker_timezone,
+            provenance="BROKER_CONFIRMED" if args.broker_confirmed else None,
         )
+        reports = []
+        csv_paths = list(args.csv_files or [])
+        for csv_path in csv_paths:
+            per_identity = args.source_identity
+            if len(csv_paths) > 1:
+                per_identity = f"{args.source_identity}:{Path(csv_path).name}"
+            reports.append(
+                validate_mt5_csv_file(
+                    csv_path,
+                    broker_clock=clock,
+                    source_identity=per_identity,
+                    source_symbol=args.source_symbol,
+                    instrument_id=args.instrument,
+                )
+            )
+        reconciliation = reconcile_mt5_reports(reports)
     except MT5ValidationError as exc:
         receipt["status"] = "REFUSED"
         receipt["code"] = exc.code
@@ -204,9 +226,30 @@ def main(argv: list[str] | None = None) -> int:
         print(text, file=sys.stderr)
         return 2
 
-    receipt["validation"] = report.receipt()
+    report = reports[0]
+    canonical_bars = reconciliation.bars
+    canonical_digest = reconciliation.canonical_dataset_sha256
+    canonical_source_file = "+".join(item.source_file for item in reports)
+    canonical_identity = args.source_identity if len(reports) == 1 else f"{args.source_identity}:reconciled"
+    receipt["source_identity"] = canonical_identity
+    receipt["sources"] = [item.receipt() for item in reports]
+    receipt["validation"] = report.receipt() if len(reports) == 1 else {
+        "archives": [item.receipt() for item in reports],
+        "reconciliation": reconciliation.summary,
+    }
+    receipt["reconciliation"] = reconciliation.summary
+    receipt["conflict_ledger_entries"] = len(reconciliation.conflict_ledger)
+    if args.conflict_ledger:
+        ledger_path = Path(args.conflict_ledger)
+        ledger_path.parent.mkdir(parents=True, exist_ok=True)
+        ledger_path.write_text(
+            json.dumps(list(reconciliation.conflict_ledger), indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+    receipt["broker_clock_provenance"] = clock.alignment_provenance
+    receipt["broker_clock_confirmed"] = clock.broker_confirmed
     receipt["coverage_m5"] = build_coverage_manifest(
-        report.bars,
+        canonical_bars,
         timeframe="M5",
         provider_id=MT5_PROVIDER_ID,
         instrument_id=args.instrument,
@@ -215,7 +258,7 @@ def main(argv: list[str] | None = None) -> int:
     aggregated: dict[str, tuple[HistoryBar, ...]] = {}
     for target in targets:
         try:
-            result = aggregate_m5(report.bars, target)
+            result = aggregate_m5(canonical_bars, target)
         except AggregationError as exc:
             receipt["status"] = "REFUSED"
             receipt["code"] = exc.code
@@ -271,17 +314,17 @@ def main(argv: list[str] | None = None) -> int:
     receipt["store"] = {}
     try:
         store = SqlObservationStore(runtime.connection, lock=runtime.lock)
-        series: list[tuple[str, tuple[HistoryBar, ...]]] = [("M5", report.bars)]
+        series: list[tuple[str, tuple[HistoryBar, ...]]] = [("M5", canonical_bars)]
         series.extend((target, aggregated[target]) for target in targets)
         for timeframe, bars in series:
             records, refused = _records_for_series(
                 bars,
                 timeframe=timeframe,
                 instrument_id=args.instrument,
-                source_identity=args.source_identity,
+                source_identity=canonical_identity,
                 source_symbol=args.source_symbol,
-                dataset_sha256=report.normalized_dataset_sha256,
-                source_file=report.source_file,
+                dataset_sha256=canonical_digest,
+                source_file=canonical_source_file,
                 observation_cutoff=observation_cutoff,
             )
             outcome = store.ingest_many(records, as_of=cutoff_iso, chunk_size=args.batch)
