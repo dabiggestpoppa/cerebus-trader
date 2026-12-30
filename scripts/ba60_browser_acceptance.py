@@ -1139,7 +1139,8 @@ def main(argv: list[str] | None = None) -> int:
             and "UNRATIFIED_HISTORICAL_STATISTIC" in stat_rendered
             and "GOVERNED REFUSAL / ERROR" in stat_rendered
             and "VALIDATED HISTORICAL-STATE ANSWER" not in stat_rendered
-            and "statistics: unratified / not promoted" in stat_rendered,
+            and "statistics: unratified / not promoted" in stat_rendered
+            and "observed state · cutoff" not in stat_rendered,
             stat_rendered[:500],
         )
         results["ask"]["unsupported_statistic"] = {"outcome": stat_body.get("outcome"), "code": sdata.get("code"), "detail": sdata.get("detail"), "meta": smeta}

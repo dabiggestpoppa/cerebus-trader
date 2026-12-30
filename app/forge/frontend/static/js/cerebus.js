@@ -464,7 +464,7 @@ function renderAnswer(envelope, placeholder) {
   strip.innerHTML = `
     <span class="outcome-label ${answered ? "ok" : "bad"}">${answered ? (historical ? "VALIDATED HISTORICAL-STATE ANSWER" : "VALIDATED SOURCE-BACKED ANSWER") : "GOVERNED REFUSAL / ERROR"}</span>
     ${mode ? chip(`inference: ${mode}`, "chip-gold") : ""}
-    ${historical ? chip(`observed state · cutoff ${historical.cutoff || "—"} · ${historical.provider || "—"}`, "chip-gold") : ""}
+    ${historical && answered ? chip(`observed state · cutoff ${historical.cutoff || "—"} · ${historical.provider || "—"}`, "chip-gold") : ""}
     ${historical && historical.statistics_policy ? chip("statistics: unratified / not promoted", "chip-warn") : ""}
     ${data.plan_id ? chip(`plan: ${String(data.plan_id).slice(0, 18)}…`) : ""}
     ${envelope.request_id ? `<span class="req-id">request_id: ${escapeHtml(envelope.request_id)}</span>` : ""}
