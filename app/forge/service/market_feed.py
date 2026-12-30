@@ -57,6 +57,7 @@ from app.forge.service.model_materialization import (
     ModelSnapshot,
     materializer_for,
 )
+from app.forge.service.observation_store import ProviderSelectionRequired
 from app.forge.service.replay_feed import ReplayProvider, build_replay_provider
 from app.forge.service.snapshot_store import GovernedSnapshotStore
 
@@ -290,17 +291,39 @@ class MarketDataFeed:
         except Exception:
             return ()
 
-    def latest_recorded_close(self, instrument_id: str, timeframe: str):
+    def history_providers(
+        self, instrument_id: str, timeframe: str | None = None
+    ) -> tuple[dict[str, Any], ...]:
+        """Provider/timeframe coverage inventory for recorded history (BA-60)."""
+
+        if self._history is None or not hasattr(self._history, "providers"):
+            return ()
+        try:
+            return tuple(self._history.providers(instrument_id, timeframe))
+        except Exception:
+            return ()
+
+    def latest_recorded_close(
+        self,
+        instrument_id: str,
+        timeframe: str,
+        *,
+        provider: str | None = None,
+    ):
         """Close time of the newest recorded bar, or None if unavailable."""
 
         if self._history is None:
             return None
         try:
-            rows = self._history.bars(instrument_id, timeframe, limit=1)
+            rows = self._history.bars(
+                instrument_id, timeframe, limit=1, provider=provider
+            )
             if not rows:
                 return None
             raw = str(rows[-1]["close_time"]).replace("Z", "+00:00")
             return datetime.fromisoformat(raw).astimezone(timezone.utc)
+        except ProviderSelectionRequired:
+            raise
         except Exception:
             return None
 
@@ -849,11 +872,15 @@ class MarketDataFeed:
         start: datetime | None = None,
         end: datetime | None = None,
         limit: int = 500,
+        provider: str | None = None,
+        as_of: datetime | None = None,
     ) -> tuple[BarSummary, ...]:
         """Return bounded, canonical bar summaries for one instrument.
 
         No raw provider payloads are returned; every bar is a normalized
-        III.1 Bar with provider identity as provenance only.
+        III.1 Bar with provider identity as provenance only.  BA-60 recorded
+        reads are provider-scoped and completed-by-cutoff (``close_time`` at
+        or before ``as_of`` / ``end``).
         """
         self._registry.get(instrument_id)  # fail closed on unknown
         key = (instrument_id, timeframe)
@@ -865,14 +892,21 @@ class MarketDataFeed:
                 start=start,
                 end=end,
                 limit=limit,
+                provider=provider,
+                as_of=as_of,
             )
             return tuple(BarSummary(**row) for row in rows)
+        if provider is not None:
+            bars = tuple(b for b in bars if b.provider == provider)
         if start is not None:
             start_utc = start.astimezone(timezone.utc)
             bars = tuple(b for b in bars if b.open_time >= start_utc)
         if end is not None:
             end_utc = end.astimezone(timezone.utc)
             bars = tuple(b for b in bars if b.open_time < end_utc)
+        if as_of is not None:
+            cutoff = as_of.astimezone(timezone.utc)
+            bars = tuple(b for b in bars if b.close_time <= cutoff)
         bars = bars[-limit:]
         return tuple(
             BarSummary(

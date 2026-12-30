@@ -1,4 +1,4 @@
-"""Recorded historical bar reader for the connected application (BA-59).
+"""Recorded historical bar reader for the connected application (BA-59/BA-60).
 
 The durable observation store (migration 007) is the only place real
 historical observations live.  This module exposes a *read-only* port over the
@@ -6,16 +6,19 @@ existing :class:`SqlObservationStore` so the governed market surface can serve
 recorded historical bars without an in-memory copy of the whole archive and
 without inventing a provider schema.
 
-Nothing here promotes recorded history to live data: every summary it returns
-carries the recorded provider identity and ``SOURCE_SLICE`` provenance, and the
-feed layer keeps ``data_source = RECORDED_REPLAY`` / ``provider_qualified =
-False``.
+BA-60 makes provider selection explicit: recorded Dukascopy, broker and future
+live observations are never silently combined.  When more than one provider
+exists for a series, the caller must select one; when exactly one exists it is
+selected deterministically.  Every query is also completed-by-cutoff: a bar is
+visible only when its ``close_time`` is at or before the requested cutoff.
 """
 
 from __future__ import annotations
 
 from datetime import datetime, timezone
 from typing import Any
+
+from app.forge.service.observation_store import ProviderSelectionRequired
 
 __all__ = ["HistoricalBarHistory"]
 
@@ -27,63 +30,111 @@ def _iso(value: str) -> str:
     return moment.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+def _parse(value: str | datetime) -> datetime:
+    if isinstance(value, datetime):
+        moment = value
+    else:
+        moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(timezone.utc)
+
+
 class HistoricalBarHistory:
-    """Bounded reader over recorded observations in the durable store."""
+    """Bounded, provider-scoped reader over recorded durable observations."""
 
     def __init__(self, store: Any) -> None:
         self._store = store
-        self._stats_cache: dict[str, dict[str, dict[str, Any]]] = {}
+        self._stats_cache: dict[str, tuple[dict[str, Any], ...]] = {}
 
-    # -- queries -----------------------------------------------------------
+    # -- coverage / provider inventory ------------------------------------
 
-    def _stats(self, instrument_id: str) -> dict[str, dict[str, Any]]:
-        cached = self._stats_cache.get(instrument_id)
-        if cached is not None:
-            return cached
+    def _stats_rows(self, instrument_id: str) -> tuple[dict[str, Any], ...]:
+        # Provider inventory is read live from the store: a newly imported
+        # provider must become visible to provider-selection checks without a
+        # process restart, and a stale cache could hide a second provider.
         if not hasattr(self._store, "series_stats"):
-            return {}
-        rows = self._store.series_stats(instrument_id)
-        stats: dict[str, dict[str, Any]] = {}
-        for row in rows:
-            timeframe = str(row["timeframe"])
-            stats[timeframe] = {
-                "bars": int(row["bars"]),
-                "first_open": str(row["first_open"]),
-                "last_open": str(row["last_open"]),
-            }
-        self._stats_cache[instrument_id] = stats
-        return stats
+            return ()
+        return tuple(dict(row) for row in self._store.series_stats(instrument_id))
 
     def invalidate(self) -> None:
         self._stats_cache.clear()
 
     def timeframes(self, instrument_id: str) -> tuple[str, ...]:
-        return tuple(sorted(self._stats(instrument_id)))
+        return tuple(sorted({str(row["timeframe"]) for row in self._stats_rows(instrument_id)}))
 
-    def summary(self, instrument_id: str, timeframe: str) -> dict[str, Any] | None:
-        entry = self._stats(instrument_id).get(timeframe)
-        if entry is None:
+    def providers(
+        self, instrument_id: str, timeframe: str | None = None
+    ) -> tuple[dict[str, Any], ...]:
+        """Provider/timeframe coverage rows without mixing providers."""
+
+        rows = []
+        for row in self._stats_rows(instrument_id):
+            if timeframe is not None and str(row["timeframe"]) != timeframe:
+                continue
+            rows.append(
+                {
+                    "provider_id": str(row.get("provider_id") or row.get("provider") or ""),
+                    "timeframe": str(row["timeframe"]),
+                    "bars": int(row["bars"]),
+                    "first_open": _iso(str(row["first_open"])),
+                    "last_open": _iso(str(row["last_open"])),
+                }
+            )
+        rows.sort(key=lambda item: (item["provider_id"], item["timeframe"]))
+        return tuple(rows)
+
+    def select_provider(
+        self,
+        instrument_id: str,
+        timeframe: str,
+        provider: str | None,
+    ) -> str | None:
+        rows = self.providers(instrument_id, timeframe)
+        providers = tuple(sorted({row["provider_id"] for row in rows if row["provider_id"]}))
+        if provider:
+            return provider if provider in providers else None
+        if len(providers) > 1:
+            raise ProviderSelectionRequired(providers)
+        return providers[0] if providers else None
+
+    def summary(
+        self, instrument_id: str, timeframe: str, *, provider: str | None = None
+    ) -> dict[str, Any] | None:
+        selected = self.select_provider(instrument_id, timeframe, provider)
+        if selected is None:
             return None
-        return {
-            "bars": entry["bars"],
-            "first_open": _iso(entry["first_open"]),
-            "last_open": _iso(entry["last_open"]),
-        }
+        for row in self.providers(instrument_id, timeframe):
+            if row["provider_id"] == selected:
+                return {
+                    "provider": selected,
+                    "bars": row["bars"],
+                    "first_open": row["first_open"],
+                    "last_open": row["last_open"],
+                }
+        return None
 
-    def latest(self, instrument_id: str) -> dict[str, Any] | None:
-        """Most recent recorded bar across all stored timeframes."""
+    def latest(
+        self, instrument_id: str, *, provider: str | None = None
+    ) -> dict[str, Any] | None:
+        """Most recent recorded bar across stored timeframes (one provider)."""
 
-        stats = self._stats(instrument_id)
-        if not stats:
-            return None
         candidates: list[dict[str, Any]] = []
-        for timeframe in sorted(stats):
-            rows = self._store.series_window(instrument_id, timeframe, limit=1)
-            if rows:
-                candidates.append(self._summarise(rows[-1]))
+        for row in self._stats_rows(instrument_id):
+            provider_id = str(row.get("provider_id") or row.get("provider") or "")
+            if provider is not None and provider_id != provider:
+                continue
+            timeframe = str(row["timeframe"])
+            records = self._store.series_window(
+                instrument_id, timeframe, limit=1, provider_id=provider_id
+            )
+            if records:
+                candidates.append(self._summarise(records[-1]))
         if not candidates:
             return None
-        return max(candidates, key=lambda row: str(row["close_time"]))
+        return max(candidates, key=lambda item: str(item["close_time"]))
+
+    # -- bars --------------------------------------------------------------
 
     def bars(
         self,
@@ -93,15 +144,30 @@ class HistoricalBarHistory:
         start: datetime | None = None,
         end: datetime | None = None,
         limit: int = 500,
+        provider: str | None = None,
+        as_of: datetime | None = None,
     ) -> tuple[dict[str, Any], ...]:
+        selected = self.select_provider(instrument_id, timeframe, provider)
+        if selected is None:
+            return ()
+        requested = max(1, int(limit))
+        upper = as_of if as_of is not None else end
         rows = self._store.series_window(
             instrument_id,
             timeframe,
             start=_iso_dt(start),
-            end=_iso_dt(end),
-            limit=limit,
+            end=_iso_dt(upper),
+            limit=min(requested + 8, 5000),
+            provider_id=selected,
         )
-        return tuple(self._summarise(row) for row in rows)
+        if upper is not None:
+            cutoff = _parse(upper)
+            rows = tuple(
+                record
+                for record in rows
+                if _parse(record.close_time) <= cutoff
+            )
+        return tuple(self._summarise(row) for row in rows[-requested:])
 
     @staticmethod
     def _summarise(record: Any) -> dict[str, Any]:

@@ -39,6 +39,7 @@ __all__ = [
     "InMemoryObservationStore",
     "SqlObservationStore",
     "ObservationStoreUnavailable",
+    "ProviderSelectionRequired",
     "observation_identity",
     "record_from_bar",
     "SOURCE_APPLIED",
@@ -66,6 +67,17 @@ class ObservationRejected(RuntimeError):
 
 class ObservationStoreUnavailable(RuntimeError):
     """The durable observation store cannot serve reads/writes."""
+
+
+class ProviderSelectionRequired(ValueError):
+    """Multiple providers exist for a series and no provider was selected."""
+
+    def __init__(self, providers: Sequence[str]) -> None:
+        self.providers = tuple(sorted(providers))
+        super().__init__(
+            "multiple providers exist for this historical series; "
+            f"select one explicitly: {', '.join(self.providers)}"
+        )
 
 
 @dataclass(frozen=True)
@@ -362,6 +374,79 @@ class InMemoryObservationStore:
             total += len(revisions)
         return total
 
+    # -- BA-60 provider-scoped historical reads (in-memory parity) ---------
+
+    def provider_stats(
+        self,
+        instrument_id: str,
+        *,
+        timeframe: str | None = None,
+    ) -> tuple[dict[str, Any], ...]:
+        grouped: dict[tuple[str, str], list[ObservationRecord]] = {}
+        for (instrument, provider, frame, _open), revisions in self._by_series.items():
+            if instrument != instrument_id:
+                continue
+            if timeframe is not None and frame != timeframe:
+                continue
+            latest = max(revisions, key=lambda item: item.revision)
+            grouped.setdefault((provider, frame), []).append(latest)
+        rows = []
+        for (provider, frame), records in sorted(grouped.items()):
+            opens = sorted(record.open_time for record in records)
+            rows.append(
+                {
+                    "provider_id": provider,
+                    "timeframe": frame,
+                    "bars": len(records),
+                    "first_open": opens[0],
+                    "last_open": opens[-1],
+                }
+            )
+        return tuple(rows)
+
+    def series_stats(self, instrument_id: str) -> tuple[dict[str, Any], ...]:
+        return tuple(dict(row) for row in self.provider_stats(instrument_id))
+
+    def series_window(
+        self,
+        instrument_id: str,
+        timeframe: str,
+        *,
+        start: str | None = None,
+        end: str | None = None,
+        limit: int = 500,
+        provider_id: str | None = None,
+    ) -> tuple[ObservationRecord, ...]:
+        candidates = [
+            key
+            for key in self._by_series
+            if key[0] == instrument_id and key[2] == timeframe
+        ]
+        providers = tuple(sorted({key[1] for key in candidates}))
+        if provider_id is None:
+            if len(providers) > 1:
+                raise ProviderSelectionRequired(providers)
+            selected_provider = providers[0] if providers else None
+        else:
+            selected_provider = provider_id
+            if provider_id not in providers:
+                return ()
+        selected: list[ObservationRecord] = []
+        for (instrument, provider, frame, _open), revisions in self._by_series.items():
+            if instrument != instrument_id or frame != timeframe:
+                continue
+            if provider != selected_provider:
+                continue
+            latest = max(revisions, key=lambda item: item.revision)
+            if start and latest.open_time < start:
+                continue
+            if end and latest.open_time >= end:
+                continue
+            selected.append(latest)
+        selected.sort(key=lambda item: item.open_time)
+        bound = max(1, int(limit))
+        return tuple(selected[-bound:])
+
 
 class SqlObservationStore:
     """Durable observation store over one injected SQLAlchemy connection.
@@ -574,7 +659,40 @@ class SqlObservationStore:
             ).first()
         return int(row[0]) if row else 0
 
-    # -- BA-59: bounded historical reads and bulk import -------------------
+    # -- BA-60: provider-scoped historical reads and bulk import -----------
+
+    def provider_stats(
+        self,
+        instrument_id: str,
+        *,
+        timeframe: str | None = None,
+    ) -> tuple[dict[str, Any], ...]:
+        """Coverage summary grouped by provider and timeframe (BA-60)."""
+
+        params: dict[str, Any] = {"instrument": instrument_id}
+        clause = ""
+        if timeframe is not None:
+            clause = " AND timeframe = :timeframe"
+            params["timeframe"] = timeframe
+        rows = self._execute(
+            "SELECT provider_id, timeframe, COUNT(DISTINCT open_time),"
+            " MIN(open_time), MAX(open_time) FROM forge_market_observations"
+            " WHERE instrument_id = :instrument"
+            + clause
+            + " GROUP BY provider_id, timeframe ORDER BY provider_id, timeframe",
+            params,
+        ).fetchall()
+        return tuple(
+            {
+                "provider_id": str(row[0]),
+                "timeframe": str(row[1]),
+                "bars": int(row[2]),
+                "first_open": str(row[3]),
+                "last_open": str(row[4]),
+            }
+            for row in rows
+            if row[3] is not None
+        )
 
     def series_window(
         self,
@@ -584,17 +702,33 @@ class SqlObservationStore:
         start: str | None = None,
         end: str | None = None,
         limit: int = 500,
+        provider_id: str | None = None,
     ) -> tuple[ObservationRecord, ...]:
-        """Newest revision per open time inside a bounded window.
+        """Newest revision per open time for ONE provider inside a window.
 
-        The SQL read is bounded (``limit * 8`` rows) and only the last
-        ``limit`` unique open times are returned in ascending order.
+        Provider selection is mandatory when more than one provider has
+        observations for the series; a provider-independent read never mixes
+        Dukascopy, broker or future live rows.  When exactly one provider is
+        present it is selected deterministically.
         """
 
         limit = max(1, int(limit))
+        stats = self.provider_stats(instrument_id, timeframe=timeframe)
+        providers = tuple(sorted({row["provider_id"] for row in stats}))
+        if provider_id is None:
+            if len(providers) > 1:
+                raise ProviderSelectionRequired(providers)
+            selected_provider = providers[0] if providers else None
+        else:
+            selected_provider = provider_id
+            if selected_provider not in providers:
+                return ()
+        if selected_provider is None:
+            return ()
         params: dict[str, Any] = {
             "instrument": instrument_id,
             "timeframe": timeframe,
+            "provider": selected_provider,
             "bound": limit * 8,
         }
         clauses = ""
@@ -607,6 +741,7 @@ class SqlObservationStore:
         rows = self._execute(
             f"SELECT {self._COLUMNS} FROM forge_market_observations"
             " WHERE instrument_id = :instrument AND timeframe = :timeframe"
+            " AND provider_id = :provider"
             + clauses
             + " ORDER BY open_time DESC, revision DESC LIMIT :bound",
             params,
@@ -623,24 +758,9 @@ class SqlObservationStore:
         return tuple(selected[-limit:])
 
     def series_stats(self, instrument_id: str) -> tuple[dict[str, Any], ...]:
-        """Per-timeframe coverage summary for one instrument."""
+        """Per-provider/timeframe coverage summary for one instrument."""
 
-        rows = self._execute(
-            "SELECT timeframe, COUNT(DISTINCT open_time), MIN(open_time),"
-            " MAX(open_time) FROM forge_market_observations"
-            " WHERE instrument_id = :instrument GROUP BY timeframe",
-            {"instrument": instrument_id},
-        ).fetchall()
-        return tuple(
-            {
-                "timeframe": str(row[0]),
-                "bars": int(row[1]),
-                "first_open": str(row[2]),
-                "last_open": str(row[3]),
-            }
-            for row in rows
-            if row[2] is not None
-        )
+        return self.provider_stats(instrument_id)
 
     def ingest_many(
         self,

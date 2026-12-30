@@ -472,6 +472,7 @@ def build_bundle(
     provision_dev_operator: bool | None = None,
     store: Any = None,
     ask_provider: str | None = None,
+    historical_state_provider: Callable[..., dict[str, Any]] | None = None,
 ) -> AskBundle:
     """Wire the connected path over one explicit corpus composition.
 
@@ -555,6 +556,7 @@ def build_bundle(
         presenter=PresentationAdapter(),
         interpreter=interpret,
         inference_mode=inference_mode,
+        historical_state_provider=historical_state_provider,
     )
     application = AskCerebusApplication(dependencies)
 

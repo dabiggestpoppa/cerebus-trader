@@ -475,32 +475,51 @@ def build_app_composition(
         notes.append(
             "development operator not provisioned: durable persistence is not ready"
         )
+    # -- observations ------------------------------------------------------
+    gold_structure: Any = None
+    if durable_ready:
+        observations = SqlObservationStore(runtime.connection, lock=runtime.lock)
+    else:
+        observations = InMemoryObservationStore()
+        if rules.durable_persistence_required:
+            notes.append("market observation store is in-memory because persistence is not ready")
+    # BA-59/BA-60: recorded historical observations are served read-only as
+    # RECORDED_REPLAY.  They never qualify a live feed.  The same provider-
+    # scoped service backs the structure endpoint, replay edition and
+    # historical Ask; the in-memory fallback keeps development identical.
+    from app.forge.service.gold_structure import GoldStructureService
+    from app.forge.service.historical_bars import HistoricalBarHistory
+
+    feed.attach_history(HistoricalBarHistory(observations))
+    gold_structure = GoldStructureService(observations)
+
+    # BA-60: historical Ask answers resolve the selected replay cutoff through
+    # the same read-only GoldStructureService, never a live feed.
+    def _historical_state_provider(
+        *, instrument_id: str, as_of: Any, provider: str | None
+    ) -> dict[str, Any]:
+        if gold_structure is None:
+            return {
+                "status": "UNAVAILABLE",
+                "reason": "HISTORICAL_STORE_UNAVAILABLE",
+                "reason_text": "No durable observation store is available for historical evaluation.",
+                "provider": None,
+                "available_providers": [],
+                "layers": {},
+                "limitations": [],
+            }
+        return gold_structure.compute(
+            as_of=as_of,
+            provider=provider,
+        )
+
     ask = build_bundle(
         corpus=corpus,
         store=gateway,
         snapshot_provider=snapshot_provider,
         provision_dev_operator=provision_dev_operator,
+        historical_state_provider=_historical_state_provider,
     )
-
-    # -- observations ------------------------------------------------------
-    gold_structure: Any = None
-    if durable_ready:
-        observations = SqlObservationStore(runtime.connection, lock=runtime.lock)
-        # BA-59: recorded historical observations in the durable store are
-        # served read-only as RECORDED_REPLAY.  They never qualify a live feed.
-        from app.forge.service.gold_structure import GoldStructureService
-        from app.forge.service.historical_bars import HistoricalBarHistory
-
-        feed.attach_history(HistoricalBarHistory(observations))
-        gold_structure = GoldStructureService(observations)
-    else:
-        observations = (
-            InMemoryObservationStore()
-            if not rules.durable_persistence_required
-            else InMemoryObservationStore()
-        )
-        if rules.durable_persistence_required:
-            notes.append("market observation store is in-memory because persistence is not ready")
 
     return AppComposition(
         corpus=corpus,

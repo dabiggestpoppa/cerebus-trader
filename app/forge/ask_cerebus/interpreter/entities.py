@@ -131,6 +131,18 @@ _SESSIONS: tuple[tuple[str, str], ...] = (
     ("new york", "SESSION.NEW_YORK"),
 )
 
+#: BA-60 explicit canonical Gold model identifiers. Legacy unprefixed IDs map
+#: to the frozen MOD-prefixed canonical object (backfill mappings.py).
+_MODEL_ID_ALIASES: dict[str, str] = {
+    "XAU.GAME.L1_L2_L3.V1": "MOD.XAU.GAME.L1_L2_L3.V1",
+    "MOD.XAU.GAME.L1_L2_L3.V1": "MOD.XAU.GAME.L1_L2_L3.V1",
+    "MOD.XAU.GAME": "MOD.XAU.GAME.L1_L2_L3.V1",
+    "XAU.GAME": "XAU.GAME",
+}
+_EXPLICIT_MODEL_ID = re.compile(
+    r"\b(?:MOD|XAU)\.[A-Z0-9][A-Z0-9_.-]*", re.IGNORECASE
+)
+
 _KNOWN_SETUP = re.compile(r"\bSET\.[A-Z0-9][A-Z0-9_.-]*", re.IGNORECASE)
 _VERSION = re.compile(r"\bv(\d+)\b")
 
@@ -168,7 +180,12 @@ def _generation(model_id: str, text: str) -> str | None:
 
 
 def known_model_ids() -> tuple[str, ...]:
-    return tuple(sorted(_MODEL_IDS))
+    return tuple(
+        sorted(
+            _MODEL_IDS
+            | {"MOD.XAU.GAME.L1_L2_L3.V1", "XAU.GAME.L1_L2_L3.V1"}
+        )
+    )
 
 
 def resolve_entities(text: str) -> tuple[EntityRef, ...]:
@@ -189,9 +206,20 @@ def resolve_entities(text: str) -> tuple[EntityRef, ...]:
         if match:
             add(EntityRef(EntityKind.INSTRUMENT, match.group(0), canonical))
 
+    explicit_spans: list[tuple[int, int]] = []
+    for match in _EXPLICIT_MODEL_ID.finditer(text):
+        token = match.group(0).upper().rstrip(".-_,?")
+        canonical = _MODEL_ID_ALIASES.get(token)
+        if canonical and canonical.startswith("MOD."):
+            add(EntityRef(EntityKind.MODEL, match.group(0), canonical))
+            explicit_spans.append(match.span())
+
     for pattern, canonical in _MODEL_PATTERNS:
         match = pattern.search(text)
-        if match:
+        if match and not any(
+            start <= match.start() and match.end() <= end
+            for start, end in explicit_spans
+        ):
             add(
                 EntityRef(
                     EntityKind.MODEL,
@@ -237,11 +265,18 @@ def resolve_entities(text: str) -> tuple[EntityRef, ...]:
 
 
 def model_ids(entities: tuple[EntityRef, ...]) -> tuple[str, ...]:
-    return tuple(
-        entity.canonical_id
-        for entity in entities
-        if entity.kind is EntityKind.MODEL and entity.canonical_id
+    values = list(
+        dict.fromkeys(
+            entity.canonical_id
+            for entity in entities
+            if entity.kind is EntityKind.MODEL and entity.canonical_id
+        )
     )
+    # Reconcile the generic family alias when an explicit canonical Gold
+    # identifier is present in the same question.
+    if any(value.startswith("MOD.XAU.") for value in values):
+        values = [value for value in values if value != "XAU.GAME"]
+    return tuple(values)
 
 
 def setup_ids(entities: tuple[EntityRef, ...]) -> tuple[str, ...]:
@@ -284,8 +319,12 @@ def unknown_model_ids(text: str) -> tuple[str, ...]:
     for match in re.finditer(
         r"\bMOD\.[A-Z0-9][A-Z0-9_.-]*", text, re.IGNORECASE
     ):
-        value = match.group(0).upper()
-        if value not in _MODEL_IDS and value not in unknown:
+        value = match.group(0).upper().rstrip(".-_,?")
+        if (
+            value not in _MODEL_IDS
+            and value not in _MODEL_ID_ALIASES
+            and value not in unknown
+        ):
             unknown.append(value)
     return tuple(unknown)
 

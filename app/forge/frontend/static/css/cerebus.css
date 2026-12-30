@@ -87,10 +87,25 @@ input::placeholder { color: var(--text-dim); }
 .app {
   display: grid;
   grid-template-columns: 240px 1fr;
-  grid-template-rows: 62px 1fr;
-  grid-template-areas: "header header" "sidebar main";
+  grid-template-rows: 62px auto 1fr;
+  grid-template-areas: "header header" "replay replay" "sidebar main";
   height: 100vh; overflow: hidden;
 }
+.replay-bar {
+  grid-area: replay;
+  display: flex; align-items: center; gap: 0.55rem; flex-wrap: wrap;
+  background: var(--surface-lift); border-bottom: 1px solid var(--border);
+  padding: 0.4rem 1rem; font-size: 0.78rem; z-index: 8;
+}
+.replay-title { color: var(--gold); font-weight: 800; letter-spacing: 0.12em; font-size: 0.72rem; }
+.replay-status { color: var(--gold); font-weight: 700; }
+.replay-coverage { color: var(--text-muted); font-size: 0.72rem; }
+.replay-bar input[type="text"] { padding: 0.32rem 0.5rem; font-size: 0.8rem; }
+.replay-bar .btn { padding: 0.32rem 0.65rem; font-size: 0.78rem; }
+.replay-bar .btn[aria-pressed="true"] { border-color: var(--gold); color: var(--gold); }
+.ask-replay-context { font-size: 0.74rem; color: var(--text-muted); margin-bottom: 0.45rem; }
+.chart-pan-note { color: var(--text-dim); font-size: 0.7rem; }
+.unavailable-note { border-left: 3px solid var(--amber); padding-left: 0.6rem; color: var(--text-muted); font-size: 0.8rem; }
 header {
   grid-area: header;
   background: var(--surface);
@@ -262,7 +277,10 @@ main { grid-area: main; background: var(--bg); overflow-y: auto; padding: 1.1rem
 }
 @media (max-width: 768px) {
   html, body { font-size: 14px; }
-  .app { grid-template-columns: 1fr; grid-template-rows: 56px 1fr; grid-template-areas: "header" "main"; }
+  .app { grid-template-columns: 1fr; grid-template-rows: 56px auto 1fr; grid-template-areas: "header" "replay" "main"; }
+  .replay-bar { padding: 0.35rem 0.6rem; gap: 0.35rem; }
+  .replay-bar .field { flex: 1 1 100%; }
+  .replay-coverage { flex: 1 1 100%; }
   .menu-toggle { display: block; }
   .brand-sub { display: none; }
   aside.sidebar { position: fixed; top: 56px; left: 0; bottom: 0; width: 250px; z-index: 20; transform: translateX(-102%); transition: transform 0.2s ease; }

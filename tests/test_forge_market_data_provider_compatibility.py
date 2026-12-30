@@ -1008,6 +1008,12 @@ def test_only_authorized_frozen_files_changed():
         "app/forge/ask_cerebus/interpreter/entities.py",
         "app/forge/service/gold_structure.py",
         "app/forge/service/historical_bars.py",
+        # BA-60 authorized additions (historical data integrity, true replay,
+        # historical Ask extension): calendar/completeness, MT5 validation and
+        # aggregation/coverage, deterministic historical-state answers.
+        "app/forge/ask_cerebus/historical_state.py",
+        "app/forge/service/gold_calendar.py",
+        "app/forge/service/gold_history.py",
     }
     changed = set(_git_diff_head("app/forge").splitlines()) if _git_diff_head("app/forge") else set()
     unexpected = changed - BA43_AUTHORIZED

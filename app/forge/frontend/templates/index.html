@@ -45,6 +45,22 @@
     </div>
   </header>
 
+  <div id="replay-bar" class="replay-bar" role="group" aria-label="Shared historical replay cursor">
+    <span class="replay-title">REPLAY</span>
+    <label class="field"><span>Provider</span>
+      <select id="replay-provider" aria-label="Historical provider"><option value="">— none —</option></select>
+    </label>
+    <label class="field"><span>Cutoff (UTC)</span>
+      <input type="text" id="replay-date" placeholder="YYYY-MM-DDTHH:MMZ" size="20" autocomplete="off" spellcheck="false">
+    </label>
+    <button id="replay-apply" class="btn" type="button">Set cutoff</button>
+    <button id="replay-back" class="btn" type="button" title="Recalculate the chart, structure and Ask context at the previous completed H1 cutoff">◀ Back</button>
+    <button id="replay-forward" class="btn" type="button" title="Recalculate at the next completed H1 cutoff">Forward ▶</button>
+    <button id="replay-reset" class="btn" type="button" title="Return to the latest recorded cutoff">Latest / Reset</button>
+    <span id="replay-status" class="replay-status">cutoff —</span>
+    <span id="replay-coverage" class="replay-coverage">provider — · coverage —</span>
+  </div>
+
   <aside class="sidebar">
     <nav>
       <button class="nav-item active" data-screen="screen-ask">
@@ -87,6 +103,7 @@
             <span id="ask-spinner" class="spinner" style="display:none;"></span>
           </form>
           <div id="ask-status" class="ask-status"></div>
+          <div id="ask-replay-context" class="ask-replay-context">historical state context: —</div>
           <div id="answer-area" class="answer-area">
             <div id="answer-body"></div>
           </div>
@@ -114,9 +131,10 @@
           <label class="field"><span>Model</span>
             <select id="intel-model"><option value="">— no model —</option></select>
           </label>
-          <label class="field"><span>As of (UTC)</span>
-            <input type="text" id="intel-asof" placeholder="latest" size="18">
+          <label class="field"><span>Replay cutoff (UTC)</span>
+            <input type="text" id="intel-asof" placeholder="shared replay cutoff" size="20" readonly>
           </label>
+          <span id="intel-replay-context" class="chip chip-muted">replay: —</span>
           <button id="intel-load" class="btn">Load</button>
         </div>
       </div>
@@ -143,8 +161,7 @@
               <option value="D1">D1</option>
             </select>
           </label>
-          <button id="chart-replay-back" class="btn">◀ Replay</button>
-          <button id="chart-reset" class="btn">Reset view</button>
+          <button id="chart-reset" class="btn" title="Reset viewport panning only; use the shared replay bar to change historical time">Reset pan</button>
           <button id="chart-reload" class="btn btn-gold">Load bars</button>
         </div>
       </div>
@@ -155,6 +172,7 @@
       <div class="chart-legend">
         <span id="chart-status" class="chart-status">no bars loaded</span>
         <span id="chart-inspect" class="chart-inspect">crosshair: move over the chart</span>
+        <span id="chart-pan-note" class="chart-pan-note">pan/view: drag or wheel only (does not change replay cutoff)</span>
         <span class="layer-toggles">
           <label><input type="checkbox" id="chart-layer-l1" checked> L1 Asian</label>
           <label><input type="checkbox" id="chart-layer-l2" checked> L2 Weekly</label>
@@ -170,6 +188,7 @@
       <div class="panel-head page-head">
         <div class="panel-title">Models</div>
         <div class="panel-meta">
+          <span id="model-replay-context" class="chip chip-muted">replay: —</span>
           <label class="field"><span>Search</span>
             <input type="text" id="model-search" placeholder="model id or title" autocomplete="off">
           </label>

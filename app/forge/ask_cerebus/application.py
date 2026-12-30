@@ -27,6 +27,7 @@ from typing import Any, Callable
 from app.forge.ask_cerebus.answer.schema import ValidatedAnswer
 from app.forge.ask_cerebus.answer.service import validate_answer
 from app.forge.ask_cerebus.context.service import ContextPackager
+from app.forge.ask_cerebus.historical_state import resolve_historical_state
 from app.forge.ask_cerebus.interpreter.interpret import interpret
 from app.forge.ask_cerebus.llm_gateway.draft import GatewayDraft, GatewayRefusal
 from app.forge.ask_cerebus.retrieval.service import AskCerebusRetrievalService
@@ -70,6 +71,10 @@ class AskDependencies:
     #: intelligence router refuses with its existing bounded codes, so no
     #: current-market answer can be produced without a materialized snapshot.
     snapshot_context_factory: Callable[[Any], Any] | None = None
+    #: BA-60: optional recorded-historical-state resolver used only for the
+    #: six explicit historical-state Ask capabilities. BA-59 research
+    #: questions continue through the unchanged governed corpus chain.
+    historical_state_provider: Callable[..., dict[str, Any]] | None = None
 
 
 def _plan_id(plan: Any) -> str:
@@ -107,8 +112,26 @@ class AskCerebusApplication:
         principal: Any,
         context: Any,
         correlation_id: str = "",
+        historical_context: Any = None,
     ) -> AskOutcome:
         deps = self._deps
+        historical = resolve_historical_state(
+            query,
+            historical_context,
+            deps.historical_state_provider,
+            inference_mode=deps.inference_mode,
+        )
+        if historical is not None:
+            answered = historical.outcome == "ANSWER"
+            return AskOutcome(
+                outcome=OUTCOME_ANSWER if answered else OUTCOME_REFUSAL,
+                http_status=historical.http_status,
+                payload=historical.payload,
+                route_id=str(historical.payload.get("route_id", "") or ""),
+                inference_mode=deps.inference_mode,
+                code=None if answered else historical.code,
+                stage=historical.stage,
+            )
         plan = deps.interpreter(query)
         plan_id = _plan_id(plan)
 

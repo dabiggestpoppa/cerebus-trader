@@ -1256,6 +1256,12 @@ def test_bv_auth_frozen_upstream_integrity() -> None:
             "app/forge/ask_cerebus/interpreter/entities.py",
             "app/forge/service/gold_structure.py",
             "app/forge/service/historical_bars.py",
+            # BA-60 authorized additions (historical data integrity, true
+            # replay, historical Ask extension).  Additive modules only; no
+            # frozen kernel, model, statistic or governance authority changes.
+            "app/forge/ask_cerebus/historical_state.py",
+            "app/forge/service/gold_calendar.py",
+            "app/forge/service/gold_history.py",
         }
 
         # Book II is not broadly excluded: its tree may differ from the BA-44
